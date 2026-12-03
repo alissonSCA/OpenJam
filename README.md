@@ -43,7 +43,9 @@ python -m openjam ~/Musicas/minha_musica.zip       # zip com as faixas separadas
 | `ESPAÇO` | tocar / pausar |
 | `R` | recomeçar |
 | `← →` | voltar / avançar 5 s |
-| `1`…`9`, `TAB` | escolher qual voz você vai cantar |
+| `1`…`9`, `TAB` | escolher qual voz você vai cantar (no dueto: o cantor 1) |
+| `SHIFT`+`1`…`9` | (dueto) escolher a voz do cantor 2 |
+| `X` | (dueto) trocar as vozes entre os dois cantores |
 | `V` | volume da **sua** faixa (faixas separadas): mudo → 20% → 100% |
 | `B` | volume do acompanhamento: 100% → 50% → mudo |
 | `G` | voz-guia sintetizada: desligada → só a sua voz → todas as vozes |
@@ -100,6 +102,26 @@ minha_musica/              (ou minha_musica.zip)
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
+
+## Dueto (dois cantores, dois microfones)
+
+Com uma **interface de áudio de 2 entradas** (ou qualquer placa com entrada estéreo), cada canal
+vira um cantor, com sua trilha, seu afinador e sua pontuação. As faixas das duas vozes abaixam.
+
+```bash
+python -m openjam --dispositivos                       # ache o número da sua interface
+python -m openjam musica --dueto --dispositivo 3       # canal 1 = cantor 1 (voz 1), canal 2 = cantor 2 (voz 2)
+python -m openjam musica --dueto --voz 2 --voz2 1      # inverte as vozes
+python -m openjam musica --dueto --canais 3,4          # outras entradas da interface
+```
+
+![dueto](exemplos/preview_dueto_10s.png)
+
+- Os dois podem cantar **a mesma voz** (`SHIFT+1` com o cantor 1 na voz 1): vira uma disputa.
+- Um microfone por pessoa: o detector segue **um** som por canal; duas vozes no mesmo microfone confundem.
+- Se aparecer "Não consegui abrir 2 canal(is)", o dispositivo padrão do sistema é mono — escolha a
+  interface com `--dispositivo`.
+- Use fones: com caixas de som, cada microfone capta o outro cantor e o playback.
 
 ## Letra (karaokê)
 
@@ -164,6 +186,8 @@ melodia de WAV.
 - [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
 - [x] Faixas separadas: tocar o resto do grupo e abaixar a sua voz
 - [x] Letra sincronizada `.lrc` em estilo karaokê
+- [x] Dueto com dois microfones (interface de 2 canais)
+- [ ] Modo "todas as vozes" para uma pessoa (segue a voz que tem nota a cada momento)
 - [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
 - [ ] Exercícios gerados: escalas, intervalos, arpejos, "repita a frase"

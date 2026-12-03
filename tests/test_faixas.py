@@ -159,6 +159,52 @@ def test_letra_na_pasta_de_faixas():
         app.draw(t)                                         # contagem, linha, depois
 
 
+def test_dueto():
+    import pygame
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.pitch import YinDetector  # noqa: F401
+    s = load_song(EX)                                   # faixas: Melodia, Harmonia, Piano
+    demo = demo_song()
+    a = simulate_singer(demo.voices[0])                  # cantor 1 afinado na melodia
+    b = simulate_singer(demo.voices[1], wrong_every=2)   # cantor 2 erra metade da harmonia
+    app = App(s, FileInput(a, SR), engine=AudioEngine(SR, "null"),
+              second_input=FileInput(b, SR), voice2=1)
+    app.init_display(headless=True)
+    assert app.duet and app.sung_voices() == [0, 1]
+    g = {t.name: t.gain for t in app.engine.tracks}
+    assert g["Melodia"] == 0.2 and g["Harmonia"] == 0.2   # as duas faixas cantadas abaixam
+    app.clock.running = True
+    t = 0.0
+    while t < 26:
+        app.update(t); t += 1 / 30
+    app.draw(12.0)
+    p1, p2 = (sg.scorer.percent() for sg in app.singers)
+    assert p1 > 80 and p2 < p1 - 20, (p1, p2)
+    app.handle_key(pygame.K_x)                            # troca as vozes
+    assert [sg.voice_idx for sg in app.singers] == [1, 0]
+    app.handle_key(pygame.K_1, pygame.KMOD_SHIFT)         # SHIFT+1: cantor 2 -> voz 1
+    assert app.singers[1].voice_idx == 0 and app.singers[0].voice_idx == 1
+    app.handle_key(pygame.K_1)                            # 1: cantor 1 -> voz 1 (os dois na mesma)
+    assert app.sung_voices() == [0]
+    app.finished = True
+    app.draw(26.0)                                        # tela de resultado do dueto
+
+
+def test_mic_multicanal_sem_hardware():
+    from openjam.audio_io import RingBuffer, MicChannel
+    class Falso:                                          # imita MicInput sem PortAudio
+        rings = {0: RingBuffer(1000), 1: RingBuffer(1000)}
+        levels = {0: 0.1, 1: 0.2}
+        def start(self): self.ok = True
+    f = Falso()
+    f.rings[0].write(np.ones(100, np.float32))
+    f.rings[1].write(np.full(100, 2.0, np.float32))
+    c0, c1 = MicChannel(f, 0), MicChannel(f, 1)
+    assert c0.latest(10)[-1] == 1.0 and c1.latest(10)[-1] == 2.0
+    assert c1.level == 0.2
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

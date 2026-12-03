@@ -65,30 +65,78 @@ class RingBuffer:
 
 
 class MicInput:
-    """Captura do microfone via sounddevice (PortAudio)."""
+    """Captura do microfone via sounddevice (PortAudio).
 
-    def __init__(self, sample_rate: int = 44100, device=None, block: int = 512):
+    `channels` escolhe quais entradas do dispositivo escutar (0 = primeira).
+    Numa interface de áudio com 2 entradas, MicInput(channels=(0, 1)) abre as
+    duas de uma vez; `channel(i)` devolve um objeto que se comporta como um
+    microfone independente (usado no modo dueto).
+    """
+
+    def __init__(self, sample_rate: int = 44100, device=None, block: int = 512,
+                 channels: tuple = (0,)):
         import sounddevice as sd
         self.sr = sample_rate
-        self.ring = RingBuffer(sample_rate)  # 1 s de histórico
-        self.level = 0.0
+        self.channels = tuple(channels)
+        n_in = max(self.channels) + 1
+        self.rings = {c: RingBuffer(sample_rate) for c in self.channels}  # 1 s de histórico
+        self.levels = {c: 0.0 for c in self.channels}
+        self._started = False
 
         def cb(indata, frames, t, status):
-            x = indata[:, 0]
-            self.ring.write(x)
-            self.level = float(np.sqrt(np.mean(x * x)))
+            for c in self.channels:
+                x = indata[:, c]
+                self.rings[c].write(x)
+                self.levels[c] = float(np.sqrt(np.mean(x * x)))
 
-        self.stream = sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32",
-                                     blocksize=block, device=device, callback=cb)
+        try:
+            self.stream = sd.InputStream(samplerate=sample_rate, channels=n_in, dtype="float32",
+                                         blocksize=block, device=device, callback=cb)
+        except Exception as e:
+            info = sd.query_devices(device, "input")
+            raise RuntimeError(
+                f"Não consegui abrir {n_in} canal(is) de entrada em '{info['name']}' "
+                f"(ele tem {info['max_input_channels']}). Escolha a interface com --dispositivo "
+                f"(veja --dispositivos). Detalhe: {e}") from e
+
+    @property
+    def level(self) -> float:
+        return self.levels[self.channels[0]]
 
     def start(self):
-        self.stream.start()
+        if not self._started:
+            self.stream.start(); self._started = True
 
     def stop(self):
-        self.stream.stop(); self.stream.close()
+        if self._started:
+            self.stream.stop(); self._started = False
+        self.stream.close()
 
     def latest(self, n: int, t: Optional[float] = None) -> np.ndarray:
-        return self.ring.latest(n)
+        return self.rings[self.channels[0]].latest(n)
+
+    def channel(self, c: int) -> "MicChannel":
+        return MicChannel(self, c)
+
+
+class MicChannel:
+    """Um canal de uma MicInput, visto como um microfone independente."""
+
+    def __init__(self, mic: MicInput, c: int):
+        self.mic, self.c = mic, c
+
+    @property
+    def level(self) -> float:
+        return self.mic.levels[self.c]
+
+    def start(self):
+        self.mic.start()
+
+    def stop(self):
+        pass  # quem fecha o stream é a MicInput
+
+    def latest(self, n: int, t: Optional[float] = None) -> np.ndarray:
+        return self.mic.rings[self.c].latest(n)
 
 
 class FileInput:

@@ -9,13 +9,14 @@ from openjam.app import App
 from openjam.engine import AudioEngine
 
 def render(times, voice=0, out="preview", wrong_every=7, octave=0, singer_voice=None, song=None,
-           sig=None, skip=True):
+           sig=None, skip=True, sig2=None, voice2=1):
     song = song or demo_song()
     sv = song.voices[voice if singer_voice is None else singer_voice]
     if sig is None:
         sig = simulate_singer(sv, wrong_every=wrong_every, octave=octave)
     app = App(song, FileInput(sig, 44100), latency=0.0, voice=voice,
-              engine=AudioEngine(44100, "null"))
+              engine=AudioEngine(44100, "null"),
+              second_input=FileInput(sig2, 44100) if sig2 is not None else None, voice2=voice2)
     app.init_display(headless=True)
     app.clock.running = True
     t, files = 0.0, []
