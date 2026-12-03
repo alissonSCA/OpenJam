@@ -1,0 +1,30 @@
+# Exemplo de manifesto de faixas separadas do OpenJam.
+# Este arquivo é OPCIONAL: sem ele, o OpenJam adivinha o papel de cada faixa
+# pelo nome do arquivo (vocal/voz/soprano... = voz; o resto = acompanhamento)
+# e extrai as notas das faixas de voz automaticamente.
+
+titulo = "Ode à Alegria (faixas)"
+artista = "L. v. Beethoven"
+
+# Opcional: de onde vêm as notas exibidas na tela (UltraStar, MusicXML ou MIDI).
+# Sem partitura, as notas são extraídas das próprias faixas de voz.
+partitura = "partitura.txt"
+
+[[faixa]]
+arquivo = "melodia.ogg"
+nome = "Melodia"
+tipo = "voz"        # "voz" = cantável (abaixa quando é a sua) | "acompanhamento"
+parte = 1           # qual voz da partitura esta faixa canta (número ou nome)
+
+[[faixa]]
+arquivo = "harmonia.ogg"
+nome = "Harmonia"
+tipo = "voz"
+parte = "Harmonia"
+
+[[faixa]]
+arquivo = "piano.ogg"
+nome = "Piano"
+tipo = "acompanhamento"
+volume = 0.8        # volume relativo desta faixa
+atraso_ms = 0       # corrige faixas exportadas desalinhadas (positivo = atrasa)

@@ -3,20 +3,24 @@
 Teclas:
   ESPAÇO  tocar/pausar        R  reiniciar        ← →  voltar/avançar 5 s
   1..9    escolher a voz que você vai cantar     TAB  próxima voz
-  G       voz-guia: desligada / só a sua voz / todas as vozes
+  V       volume da SUA faixa (faixas separadas): mudo / 20% / 100%
+  B       volume do acompanhamento: 100% / 50% / mudo
+  G       voz-guia sintetizada: desligada / só a sua voz / todas as vozes
   O       ignorar oitava (liga/desliga)          [ ]  transpor −/+ 1 semitom
   - =     latência −/+ 10 ms                     ESC  sair
 """
 from __future__ import annotations
 
 import math
+import time
 from collections import deque
 from typing import Optional
 
 import numpy as np
 import pygame
 
-from .audio_io import Clock, render_guide
+from .audio_io import render_guide
+from .engine import AudioEngine, Track, resample
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import Scorer, cents_off
@@ -33,6 +37,8 @@ NOW = (255, 255, 255)
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
 GUIDE_MODES = ["desligada", "sua voz", "todas"]
+OWN_LEVELS = [(0.0, "muda"), (0.2, "20%"), (1.0, "100%")]
+BACK_LEVELS = [(1.0, "100%"), (0.5, "50%"), (0.0, "mudo")]
 
 
 def dim(c, f=0.35):
@@ -41,22 +47,22 @@ def dim(c, f=0.35):
 
 class App:
     def __init__(self, song: Song, audio_input, sample_rate: int = 44100,
-                 latency: float = 0.06, voice: int = 0, guide_mode: int = 1,
-                 sound: bool = True, tolerance: float = 50.0):
+                 latency: float = 0.06, voice: int = 0, guide_mode: Optional[int] = None,
+                 sound: bool = True, tolerance: float = 50.0,
+                 engine: Optional[AudioEngine] = None):
         self.song = song
         self.inp = audio_input
         self.sr = sample_rate
         self.latency = latency
         self.voice_idx = min(voice, len(song.voices) - 1)
-        self.guide_mode = guide_mode
-        self.sound_enabled = sound
         self.tolerance = tolerance
         self.octave_free = True
         self.transpose = 0
         self.detector = YinDetector(sample_rate, threshold=0.15, min_rms=0.008)
         self.frame = 2048
-        self.clock = Clock()
-        self.history: deque = deque(maxlen=60 * 30)   # (t, midi|None)
+        self.engine = engine or AudioEngine(sample_rate, "sounddevice" if sound else "null")
+        self.clock = self.engine          # o relógio da música é o próprio áudio
+        self.history: deque = deque(maxlen=60 * 30)   # (t, midi|None, cents)
         self.recent: deque = deque(maxlen=5)
         self.current_pitch: Optional[float] = None
         self.current_cents: Optional[float] = None
@@ -65,38 +71,92 @@ class App:
         self.pps = 170.0          # pixels por segundo
         self.now_x = int(W * 0.30)
         self.roll = pygame.Rect(70, 92, W - 70 - 230, H - 92 - 90)
+        self.own_level = 1         # índice em OWN_LEVELS (20%)
+        self.back_level = 0        # índice em BACK_LEVELS (100%)
+        self.toast: tuple[str, float] = ("", 0.0)
+        self._load_tracks()
+        has_own_stem = any(st.voice_idx is not None for st in song.stems)
+        self.guide_mode = guide_mode if guide_mode is not None else (0 if has_own_stem else 1)
         self._update_range()
-        self.guide_sound = None
-        self.guide_channel = None
-        self._guide_cache: dict = {}
+        self._refresh_guide()
+        self._apply_mix()
 
     # ------------------------------------------------------------------ setup
     def init_display(self, headless: bool = False):
         pygame.init()
-        flags = 0
-        self.screen = pygame.display.set_mode((W, H), flags) if not headless else pygame.Surface((W, H))
+        try:
+            pygame.mixer.quit()   # o som sai pelo AudioEngine, não pelo pygame
+        except pygame.error:
+            pass
+        self.screen = pygame.display.set_mode((W, H)) if not headless else pygame.Surface((W, H))
         pygame.display.set_caption(f"OpenJam — {self.song.title}")
         f = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
         self.font = pygame.font.Font(f, 16)
         self.font_small = pygame.font.Font(f, 13)
         self.font_big = pygame.font.Font(f, 44)
         self.font_mid = pygame.font.Font(f, 24)
-        if self.sound_enabled:
-            try:
-                pygame.mixer.init(frequency=self.sr, size=-16, channels=2, buffer=512)
-            except pygame.error as e:
-                print("Aviso: sem saída de áudio:", e)
-                self.sound_enabled = False
 
     def _update_range(self):
-        lo, hi = self.song.pitch_range()
+        """Faixa vertical do piano-roll: a tessitura da voz escolhida (sem extremos raros)."""
+        v = self.song.voices[self.voice_idx]
+        ps = np.array([n.midi for n in v.notes]) if v.notes else np.array([60.0, 72.0])
+        if len(ps) > 40:
+            lo, hi = np.percentile(ps, 2), np.percentile(ps, 98)
+        else:
+            lo, hi = ps.min(), ps.max()
         lo, hi = math.floor(lo) - 3, math.ceil(hi) + 3
         if hi - lo < 14:
             mid = (hi + lo) / 2
             lo, hi = int(mid - 7), int(mid + 7)
-        self.pmin, self.pmax = lo, hi
+        self.pmin, self.pmax = int(lo), int(hi)
 
     # ----------------------------------------------------------------- áudio
+    def _load_tracks(self):
+        from .importers.stems import read_audio_any
+        sr = self.engine.sr
+        sources = []
+        if self.song.stems:
+            for st in self.song.stems:
+                sources.append((st, st.path))
+        elif self.song.audio_path:
+            sources.append((None, self.song.audio_path))
+        for st, path in sources:
+            try:
+                x, fsr = read_audio_any(path, "int16")   # 16 bits: metade da memória
+            except Exception as e:
+                print(f"Aviso: não consegui ler {path}: {e}")
+                continue
+            if fsr != sr:
+                x = resample(x.astype(np.float32) / 32768.0, fsr, sr)
+            off = (st.offset if st else self.song.audio_offset)
+            if off > 0:
+                x = np.concatenate([np.zeros((int(off * sr), x.shape[1]), x.dtype), x])
+            elif off < 0:
+                x = x[int(-off * sr):]
+            if st is None:
+                self.engine.add(Track("Acompanhamento", x))
+            else:
+                self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx))
+            del x
+        self._base_gain = {id(t): t.gain for t in self.engine.tracks}
+
+    def _apply_mix(self):
+        own = OWN_LEVELS[self.own_level][0]
+        back = BACK_LEVELS[self.back_level][0]
+        for t in self.engine.tracks:
+            if t.kind == "guia":
+                continue
+            base = self._base_gain.get(id(t), 1.0)
+            if t.voice_idx is not None and t.voice_idx == self.voice_idx:
+                t.gain = base * own
+            elif t.kind == "acompanhamento":
+                t.gain = base * back
+            else:
+                t.gain = base     # as outras vozes do grupo
+        if self.engine.tracks:
+            n = len(self.engine.tracks)
+            self.engine.master = 1.0 / max(1.0, math.sqrt(n) * 0.7)
+
     def _guide_voices(self) -> list[int]:
         if self.guide_mode == 0:
             return []
@@ -104,69 +164,55 @@ class App:
             return [self.voice_idx]
         return list(range(len(self.song.voices)))
 
-    def _start_audio(self, t: float):
-        if not self.sound_enabled:
-            return
-        self._stop_audio()
-        if self.song.audio_path:
-            try:
-                pygame.mixer.music.load(self.song.audio_path)
-                pygame.mixer.music.play(start=max(0.0, t + self.song.audio_offset))
-            except pygame.error as e:
-                print("Aviso: não consegui tocar o acompanhamento:", e)
-        voices = tuple(self._guide_voices())
+    def _refresh_guide(self):
+        self.engine.remove_kind("guia")
+        voices = self._guide_voices()
         if voices:
-            key = (voices, self.transpose)
-            if key not in self._guide_cache:
-                self._guide_cache = {key: render_guide(self.song, list(voices), self.sr)}
-            mono = self._guide_cache[key][int(t * self.sr):]
-            if len(mono):
-                st = np.repeat((mono * 32767).astype(np.int16)[:, None], 2, axis=1)
-                self.guide_sound = pygame.sndarray.make_sound(np.ascontiguousarray(st))
-                self.guide_channel = self.guide_sound.play()
+            g = render_guide(self.song, voices, self.engine.sr)
+            self.engine.add(Track("Voz-guia", g, 1.0, kind="guia"))
 
-    def _stop_audio(self):
-        if not self.sound_enabled:
-            return
-        pygame.mixer.music.stop()
-        if self.guide_channel:
-            self.guide_channel.stop()
-            self.guide_channel = None
+    def has_stems(self) -> bool:
+        return bool(self.song.stems)
+
+    def notify(self, msg: str, secs: float = 2.5):
+        self.toast = (msg, time.perf_counter() + secs)
 
     # -------------------------------------------------------------- controles
+    def _ensure_input(self):
+        if not getattr(self, "_inp_started", False):
+            self.inp.start(); self._inp_started = True
+
     def play_pause(self):
         if self.clock.running:
-            self.clock.pause(); self._stop_audio()
+            self.clock.pause()
         else:
             if self.finished:
                 self.restart(); return
-            self.clock.play(); self.inp.start() if not getattr(self, "_inp_started", False) else None
-            self._inp_started = True
-            self._start_audio(self.clock.now())
+            self._ensure_input()
+            self.clock.play()
 
     def seek(self, t: float):
         t = max(0.0, min(t, self.song.duration))
-        self.clock.reset(t)
+        self.clock.seek(t)
         self.history.clear()
-        if self.clock.running:
-            self._start_audio(t)
 
     def restart(self):
         for s in self.scorers:
             s.reset()
         self.finished = False
         self.history.clear()
-        self.clock = Clock()
+        self.clock.seek(0.0)
+        self._ensure_input()
         self.clock.play()
-        if not getattr(self, "_inp_started", False):
-            self.inp.start(); self._inp_started = True
-        self._start_audio(0.0)
 
     def set_voice(self, i: int):
         if 0 <= i < len(self.song.voices):
             self.voice_idx = i
-            if self.clock.running and self.guide_mode == 1:
-                self._start_audio(self.clock.now())
+            self._update_range()
+            self._apply_mix()
+            if self.guide_mode == 1:
+                self._refresh_guide()
+            self.notify(f"Você canta: {self.song.voices[i].name}")
 
     def handle_key(self, key) -> bool:
         if key == pygame.K_ESCAPE:
@@ -183,19 +229,33 @@ class App:
             self.set_voice((self.voice_idx + 1) % len(self.song.voices))
         elif pygame.K_1 <= key <= pygame.K_9:
             self.set_voice(key - pygame.K_1)
+        elif key == pygame.K_v:
+            self.own_level = (self.own_level + 1) % len(OWN_LEVELS)
+            self._apply_mix()
+            if not any(t.voice_idx == self.voice_idx for t in self.engine.tracks):
+                self.notify("Esta voz não tem faixa própria (use G para a voz-guia)")
+            else:
+                self.notify(f"Sua faixa: {OWN_LEVELS[self.own_level][1]}")
+        elif key == pygame.K_b:
+            self.back_level = (self.back_level + 1) % len(BACK_LEVELS)
+            self._apply_mix()
+            self.notify(f"Acompanhamento: {BACK_LEVELS[self.back_level][1]}")
         elif key == pygame.K_g:
             self.guide_mode = (self.guide_mode + 1) % 3
-            if self.clock.running:
-                self._start_audio(self.clock.now())
+            self._refresh_guide()
+            self.notify(f"Voz-guia: {GUIDE_MODES[self.guide_mode]}")
         elif key == pygame.K_o:
             self.octave_free = not self.octave_free
             for s in self.scorers:
                 s.octave_free = self.octave_free
+            self.notify(f"Oitava livre: {'sim' if self.octave_free else 'não'}")
         elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+            if self.has_stems():
+                self.notify("Com faixas gravadas não dá para transpor (o áudio ficaria em outro tom)")
+                return True
             d = 1 if key == pygame.K_RIGHTBRACKET else -1
             self.song.transpose(d); self.transpose += d; self._update_range()
-            if self.clock.running:
-                self._start_audio(self.clock.now())
+            self._refresh_guide()
         elif key in (pygame.K_MINUS, pygame.K_EQUALS, pygame.K_KP_MINUS, pygame.K_KP_PLUS):
             d = 0.01 if key in (pygame.K_EQUALS, pygame.K_KP_PLUS) else -0.01
             self.latency = max(0.0, round(self.latency + d, 3))
@@ -290,6 +350,9 @@ class App:
                 edge = (255, 215, 0) if n.golden else base
                 pygame.draw.rect(s, edge, rect, 2, border_radius=5)
 
+        # curva real da voz (quando extraída de uma faixa isolada)
+        self._draw_reference_curve(now, t0, t1)
+
         # trilha do seu canto
         pts = []
         for (t, m, c) in self.history:
@@ -323,6 +386,56 @@ class App:
         elif not self.clock.running:
             msg = self.font_mid.render("ESPAÇO para cantar", True, TEXT)
             s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
+        text, until = self.toast
+        if text and time.perf_counter() < until:
+            ts = self.font.render(text, True, TEXT)
+            box = pygame.Rect(0, 0, ts.get_width() + 28, 34)
+            box.midtop = (r.centerx, r.top + 12)
+            pygame.draw.rect(s, (40, 44, 62), box, border_radius=17)
+            s.blit(ts, (box.left + 14, box.top + 8))
+
+    def _draw_reference_curve(self, now, t0, t1):
+        v = self.song.voices[self.voice_idx]
+        if v.curve_t is None or v.curve_m is None:
+            return
+        ct, cm = v.curve_t, v.curve_m
+        i0, i1 = np.searchsorted(ct, [t0, t1])
+        col = dim(VOICE_COLORS[self.voice_idx % 8], 0.9)
+        seg = []
+        prev = None
+        for t, m in zip(ct[i0:i1], cm[i0:i1]):
+            if not np.isnan(m) and prev is not None and abs(m - prev) > 2.5:
+                if len(seg) > 1:
+                    pygame.draw.lines(self.screen, col, False, seg, 2)
+                seg = []
+            prev = None if np.isnan(m) else m
+            if np.isnan(m):
+                if len(seg) > 1:
+                    pygame.draw.lines(self.screen, col, False, seg, 2)
+                seg = []
+                continue
+            seg.append((self.x_of(float(t), now), self.y_of(float(m))))
+        if len(seg) > 1:
+            pygame.draw.lines(self.screen, col, False, seg, 2)
+
+    def _draw_mixer(self, px, top, wdt):
+        tracks = [t for t in self.engine.tracks if t.kind != "guia"]
+        if not tracks:
+            return top
+        s = self.screen
+        s.blit(self.font_small.render("faixas   (V sua voz · B acompanh.)", True, MUTED), (px, top))
+        y = top + 20
+        for t in tracks[:8]:
+            mine = t.voice_idx is not None and t.voice_idx == self.voice_idx
+            col = VOICE_COLORS[t.voice_idx % 8] if t.voice_idx is not None else (170, 176, 196)
+            name = t.name[:16] + (" ← você" if mine else "")
+            s.blit(self.font_small.render(name, True, TEXT if mine else col), (px, y))
+            g = min(1.0, t.effective_gain)
+            pygame.draw.rect(s, GRID, (px, y + 16, wdt, 5), border_radius=2)
+            if g > 0:
+                pygame.draw.rect(s, col, (px, y + 16, wdt * g, 5), border_radius=2)
+            y += 26
+        return y
 
     def _draw_trace(self, pts):
         for (x0, y0, c0), (x1, y1, c1) in zip(pts, pts[1:]):
@@ -434,10 +547,11 @@ class App:
         lab = self.font_small.render("+100", True, MUTED)
         s.blit(lab, (px + wdt - lab.get_width(), my + 30 if c is None else my + 64))
         # nível do microfone
+        self._draw_mixer(px, my + 92, wdt)
         rms = getattr(self.inp, "level", 0.0)
         db = 20 * math.log10(max(rms, 1e-6))
         lvl = max(0.0, min(1.0, (db + 60) / 60))      # -60 dB .. 0 dB
-        ly = self.roll.bottom - 40
+        ly = self.roll.bottom + 30
         s.blit(self.font_small.render("microfone", True, MUTED), (px, ly - 18))
         pygame.draw.rect(s, GRID, (px, ly, wdt, 10), border_radius=5)
         col = MUTED if db < -40 else (HIT if db < -6 else MISS)   # baixo / bom / saturando
@@ -476,10 +590,11 @@ class App:
                 if self.clock.running:
                     self.update(now)
                     if self.finished:
-                        self.clock.pause(); self._stop_audio()
+                        self.clock.pause()
                 self.draw(now)
                 pygame.display.flip()
                 fps.tick(60)
         finally:
             self.inp.stop()
+            self.engine.close()
             pygame.quit()

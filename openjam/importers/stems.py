@@ -1,0 +1,393 @@
+"""Importa uma música em FAIXAS SEPARADAS (multitrack / "kit de ensaio").
+
+Aceita uma PASTA com arquivos de áudio (wav/ogg/flac/mp3) ou um ZIP com eles.
+
+  minha_musica/
+    voz_principal.wav      ← faixas de voz: viram vozes cantáveis
+    vozes_de_apoio.wav
+    bateria.wav            ← demais faixas: acompanhamento
+    baixo.wav
+    partitura.musicxml     ← opcional: se existir, as notas vêm dela
+    openjam.toml           ← opcional: diz explicitamente o que é cada faixa
+
+Sem partitura, as notas de cada faixa de voz são EXTRAÍDAS do próprio áudio
+(o resultado fica em cache, então só demora na primeira vez).
+
+Exemplo de openjam.toml:
+
+    titulo = "Happy"
+    artista = "Pharrell Williams"
+    partitura = "happy.txt"          # opcional
+
+    [[faixa]]
+    arquivo = "lead_vocals.ogg"
+    nome = "Voz principal"
+    tipo = "voz"                     # "voz" ou "acompanhamento"
+    parte = 1                        # voz correspondente na partitura (número ou nome)
+    volume = 1.0
+    atraso_ms = 0
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import re
+import zipfile
+from typing import Optional
+
+import numpy as np
+
+from ..model import Note, Song, Stem, Voice
+from ..pitch import YinDetector, track_pitch
+
+AUDIO_EXT = (".wav", ".ogg", ".oga", ".flac", ".mp3", ".opus", ".aif", ".aiff")
+SCORE_EXT = (".musicxml", ".mxl", ".xml", ".mid", ".midi", ".txt")
+ANALYSIS_VERSION = 4
+
+VOCAL_WORDS = ["vocal", "vox", "voice", "voz", "vozes", "lead", "backing", "choir", "coro",
+               "soprano", "mezzo", "contralto", "alto", "tenor", "baritono", "barítono",
+               "canto", "sing", "melodia", "melody"]
+CHOIR_WORDS = ["soprano", "mezzo", "contralto", "alto", "tenor", "baritono", "barítono"]
+
+PT_NAMES = [  # (padrão, nome em português) — o primeiro que casar vence
+    (r"lead.?vocal|main.?vocal|voz.?principal", "Voz principal"),
+    (r"(background|backing|bg).?vocal", "Vozes de apoio"),
+    (r"^vocals?$|^vox$", "Voz"),
+    (r"drum|bateria|percuss", "Bateria"),
+    (r"^bass$|bass.?guitar|contrabaixo", "Baixo"),
+    (r"guitar|guitarra|violao|violão", "Guitarras"),
+    (r"piano|keys|teclado|synth", "Teclado"),
+    (r"^other$|^outros?$", "Outros"),
+    (r"instrumental|accomp|acomp|playback|backing.?track", "Acompanhamento"),
+]
+
+
+# ----------------------------------------------------------------- utilidades
+def read_audio_any(path: str, dtype: str = "float32") -> tuple[np.ndarray, int]:
+    """Lê áudio como (n, canais) em float32 ou int16. Usa soundfile; cai para o leitor WAV."""
+    try:
+        import soundfile as sf
+        x, sr = sf.read(path, dtype=dtype, always_2d=True)
+        return x, sr
+    except ImportError:
+        from .audio import read_audio
+        x, sr = read_audio(path)
+        if dtype == "int16":
+            x = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+        return x[:, None], sr
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9áéíóúâêôãõç]+", " ", s.lower()).strip()
+
+
+def _common_affixes(names: list[str]) -> tuple[str, str]:
+    if len(names) < 2:
+        return "", ""
+    pre = os.path.commonprefix(names)
+    suf = os.path.commonprefix([n[::-1] for n in names])[::-1]
+    # não corta no meio de uma palavra
+    m = re.search(r".*[-_ .]", pre)
+    pre = m.group(0) if m else ""
+    m = re.search(r"[-_ .].*", suf)
+    suf = m.group(0) if m else ""
+    return pre, suf
+
+
+def _pretty(raw: str) -> str:
+    base = _norm(raw)
+    for pat, pt in PT_NAMES:
+        if re.search(pat, base):
+            return pt
+    return raw.replace("_", " ").strip(" -.").title() or raw
+
+
+def _guess_title(prefix: str) -> tuple[str, str]:
+    t = prefix.replace("_", " ").strip(" -.")
+    t = re.sub(r"\s*\((official|lyric).*?\)|\s+official (video|audio)\s*$", "", t, flags=re.I)
+    t = re.sub(r"\s+official (video|audio)", "", t, flags=re.I).strip(" -")
+    if " - " in t:
+        artist, title = t.split(" - ", 1)
+        return title.strip(), artist.strip()
+    return t, ""
+
+
+def _is_vocal(name: str, choir: bool) -> bool:
+    n = _norm(name)
+    if any(w in n for w in VOCAL_WORDS):
+        return True
+    return choir and re.search(r"\b(bass|baixo)\b", n) is not None
+
+
+def _is_ultrastar(path: str) -> bool:
+    try:
+        head = open(path, "rb").read(2000).decode("utf-8", "ignore").upper()
+        return "#BPM" in head or "#TITLE" in head
+    except OSError:
+        return False
+
+
+def _cache_dir() -> str:
+    d = os.environ.get("OPENJAM_CACHE") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "openjam")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def extract_zip(path: str) -> str:
+    """Extrai um zip de faixas uma única vez para o cache e devolve a pasta."""
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:10]
+    dest = os.path.join(_cache_dir(), "zips",
+                        re.sub(r"[^\w.-]+", "_", os.path.splitext(os.path.basename(path))[0])[:60] + "-" + key)
+    if not os.path.exists(os.path.join(dest, ".ok")):
+        print(f"Extraindo {os.path.basename(path)} (só na primeira vez)...")
+        os.makedirs(dest, exist_ok=True)
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                fn = os.path.basename(info.filename)
+                if info.is_dir() or not fn or fn.startswith("."):
+                    continue
+                if not fn.lower().endswith(AUDIO_EXT + SCORE_EXT + (".toml",)):
+                    continue
+                with z.open(info) as src, open(os.path.join(dest, fn), "wb") as dst:
+                    while chunk := src.read(1 << 20):
+                        dst.write(chunk)
+        open(os.path.join(dest, ".ok"), "w").close()
+    return dest
+
+
+# ----------------------------------------------------- extração de melodia
+def estimate_tuning(m: np.ndarray) -> float:
+    """Desvio global de afinação em semitons (ex.: A=441 Hz → ~+0,04)."""
+    frac = m - np.round(m)
+    ang = np.angle(np.mean(np.exp(2j * np.pi * frac)))
+    return float(ang / (2 * np.pi))
+
+
+def analyze_vocal(x: np.ndarray, sr: int, hop_s: float = 0.01):
+    """Curva de altura + notas de uma faixa de voz isolada."""
+    mono = x.mean(axis=1) if x.ndim > 1 else x
+    hop = int(sr * hop_s)
+    # limiar de volume adaptativo: ignora vazamento/reverb baixos
+    nfr = len(mono) // hop
+    rms = np.sqrt(np.mean(mono[: nfr * hop].reshape(nfr, hop) ** 2, axis=1)) if nfr else np.zeros(1)
+    gate = max(0.004, 0.12 * float(np.percentile(rms, 95)))
+    det = YinDetector(sr, fmin=65, fmax=1100, threshold=0.15, min_rms=gate)
+    track = track_pitch(mono, sr, frame=2048, hop=hop, detector=det)
+    t = np.array([tt for tt, _ in track], np.float32)
+    m = np.array([r.midi if (r.hz and r.confidence >= 0.5) else np.nan for _, r in track], np.float32)
+    m = despike(m)
+    voiced = m[~np.isnan(m)]
+    tuning = estimate_tuning(voiced) if len(voiced) > 50 else 0.0
+    notes = segment_notes(t, m - tuning)
+    # só desloca as notas se a gravação estiver claramente fora do padrão A=440
+    # (ex.: A=432 Hz ≈ −32 cents); desvios pequenos são ruído de estimativa
+    if abs(tuning) > 0.10:
+        for n in notes:
+            n.midi += tuning
+    return notes, t, m, tuning
+
+
+def despike(m: np.ndarray, k: int = 7, max_dev: float = 2.0) -> np.ndarray:
+    """Remove pontos isolados muito longe da vizinhança (erros de oitava do YIN)
+    e trechos vozeados curtíssimos (< 40 ms)."""
+    if len(m) < k:
+        return m
+    import warnings
+    pad = np.pad(m, k // 2, mode="constant", constant_values=np.nan)
+    win = np.lib.stride_tricks.sliding_window_view(pad, k)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nanmedian(win, axis=1)
+    out = m.copy()
+    out[np.abs(m - med) > max_dev] = np.nan
+    # remove ilhas vozeadas muito curtas
+    voiced = ~np.isnan(out)
+    i = 0
+    while i < len(out):
+        if voiced[i]:
+            j = i
+            while j < len(out) and voiced[j]:
+                j += 1
+            if j - i < 4:
+                out[i:j] = np.nan
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def segment_notes(t: np.ndarray, m: np.ndarray, min_dur: float = 0.09,
+                  jump: float = 0.75, max_gap: float = 0.04) -> list[Note]:
+    """Quebra a curva em notas estáveis, arredondando para o semitom."""
+    # suaviza com mediana curta (tira saltos de oitava isolados)
+    k = 5
+    import warnings
+    pad = np.pad(m, k // 2, mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(pad, k)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        sm = np.nanmedian(win, axis=1) if len(m) else m
+    sm[np.isnan(m)] = np.nan
+    hop = float(t[1] - t[0]) if len(t) > 1 else 0.01
+    notes: list[Note] = []
+    cur_i: list[int] = []
+    gap = 0
+
+    def flush():
+        if not cur_i:
+            return
+        vals = sm[cur_i]
+        if (len(cur_i)) * hop < min_dur:
+            return
+        notes.append(Note(float(t[cur_i[0]] - hop / 2), float(t[cur_i[-1]] + hop / 2),
+                          float(np.round(np.median(vals)))))
+
+    for i in range(len(sm)):
+        v = sm[i]
+        if np.isnan(v):
+            gap += 1
+            if gap * hop > max_gap:
+                flush(); cur_i = []
+            continue
+        gap = 0
+        if cur_i:
+            ref = np.median(sm[cur_i[-8:]])
+            if abs(v - ref) > jump:
+                flush(); cur_i = []
+        cur_i.append(i)
+    flush()
+    # junta notas vizinhas iguais separadas por buraco minúsculo
+    merged: list[Note] = []
+    for n in notes:
+        if merged and merged[-1].midi == n.midi and n.start - merged[-1].end < 0.03:
+            merged[-1].end = n.end
+        else:
+            merged.append(n)
+    return merged
+
+
+def _analysis_cached(path: str, x: Optional[np.ndarray], sr: int):
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}|{ANALYSIS_VERSION}"
+                       .encode()).hexdigest()[:16]
+    cf = os.path.join(_cache_dir(), "analise", key + ".json")
+    if os.path.exists(cf):
+        d = json.load(open(cf))
+        notes = [Note(a, b, c) for a, b, c in d["notes"]]
+        m = np.array([np.nan if v is None else v for v in d["m"]], np.float32)
+        return notes, np.array(d["t"], np.float32), m, d["tuning"]
+    if x is None:
+        x, sr = read_audio_any(path)
+    print(f"Analisando a melodia de {os.path.basename(path)} (só na primeira vez)...")
+    notes, t, m, tuning = analyze_vocal(x, sr)
+    os.makedirs(os.path.dirname(cf), exist_ok=True)
+    json.dump({"notes": [[round(n.start, 4), round(n.end, 4), n.midi] for n in notes],
+               "t": np.round(t, 3).tolist(),
+               "m": [None if np.isnan(v) else round(float(v), 2) for v in m],
+               "tuning": tuning}, open(cf, "w"))
+    return notes, t, m, tuning
+
+
+# --------------------------------------------------------------- carregador
+def _load_manifest(folder: str) -> dict:
+    p = os.path.join(folder, "openjam.toml")
+    if not os.path.exists(p):
+        return {}
+    try:
+        import tomllib
+    except ImportError:  # Python < 3.11
+        import tomli as tomllib
+    with open(p, "rb") as f:
+        return tomllib.load(f)
+
+
+def _audio_duration(path: str) -> float:
+    try:
+        import soundfile as sf
+        i = sf.info(path)
+        return i.frames / i.samplerate
+    except Exception:
+        return 0.0
+
+
+def load_stems(path: str, analyze: bool = True) -> Song:
+    folder = extract_zip(path) if path.lower().endswith(".zip") else path
+    man = _load_manifest(folder)
+    files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
+    audio = [f for f in files if f.lower().endswith(AUDIO_EXT)]
+    if not audio:
+        raise ValueError(f"Nenhum arquivo de áudio em {folder}")
+
+    stems: list[Stem] = []
+    if man.get("faixa"):
+        for fx in man["faixa"]:
+            fp = os.path.join(folder, fx["arquivo"])
+            stems.append(Stem(fp, fx.get("nome") or _pretty(os.path.splitext(fx["arquivo"])[0]),
+                              fx.get("tipo", "acompanhamento"), None, float(fx.get("volume", 1.0)),
+                              float(fx.get("atraso_ms", 0)) / 1000.0))
+            stems[-1]._parte = fx.get("parte")  # type: ignore[attr-defined]
+        pre = ""
+    else:
+        bases = [os.path.splitext(f)[0] for f in audio]
+        pre, suf = _common_affixes(bases)
+        cores = [b[len(pre): len(b) - len(suf) if suf else None] or b for b in bases]
+        choir = any(w in _norm(c) for c in cores for w in CHOIR_WORDS)
+        for f, core in zip(audio, cores):
+            kind = "voz" if _is_vocal(core, choir) else "acompanhamento"
+            stems.append(Stem(os.path.join(folder, f), _pretty(core), kind))
+    for st in stems:
+        st.duration = _audio_duration(st.path)
+    if not man.get("faixa"):  # sem manifesto: voz principal primeiro, depois outras vozes
+        prio = lambda st: (st.kind != "voz", not re.search(r"principal|lead|main", _norm(st.name)))
+        stems.sort(key=prio)
+
+    title, artist = _guess_title(pre) if pre else (os.path.basename(os.path.normpath(path)), "")
+    title = man.get("titulo", title)
+    artist = man.get("artista", artist)
+
+    # partitura (opcional)
+    score_file = man.get("partitura")
+    if not score_file:
+        cands = [f for f in files if f.lower().endswith(SCORE_EXT)
+                 and (not f.lower().endswith(".txt") or _is_ultrastar(os.path.join(folder, f)))]
+        score_file = cands[0] if cands else None
+
+    if score_file:
+        from . import load_song
+        song = load_song(os.path.join(folder, score_file))
+        song.audio_path = None
+        names = [_norm(v.name) for v in song.voices]
+        for st in stems:
+            if st.kind != "voz":
+                continue
+            parte = getattr(st, "_parte", None)
+            if isinstance(parte, int):
+                st.voice_idx = parte - 1 if 0 < parte <= len(song.voices) else None
+            else:
+                target = _norm(str(parte) if parte else st.name)
+                best = difflib.get_close_matches(target, names, n=1, cutoff=0.3)
+                if best:
+                    st.voice_idx = names.index(best[0])
+                elif len(song.voices) == 1:
+                    st.voice_idx = 0
+    else:
+        song = Song(title=title, artist=artist)
+        for st in stems:
+            if st.kind != "voz":
+                continue
+            v = Voice(name=st.name)
+            if analyze:
+                notes, t, m, _tun = _analysis_cached(st.path, None, 0)
+                for n in notes:
+                    n.start += st.offset; n.end += st.offset
+                v.notes, v.curve_t, v.curve_m = notes, t + st.offset, m
+            st.voice_idx = len(song.voices)
+            song.voices.append(v)
+    song.title = man.get("titulo", song.title if score_file else title)
+    song.artist = man.get("artista", song.artist or artist)
+    song.stems = stems
+    return song

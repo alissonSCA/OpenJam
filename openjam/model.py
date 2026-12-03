@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+import numpy as np
+
 
 @dataclass
 class Note:
@@ -26,10 +28,25 @@ class Note:
 
 
 @dataclass
+class Stem:
+    """Uma faixa de áudio separada (voz isolada, bateria, piano...)."""
+    path: str
+    name: str
+    kind: str = "acompanhamento"     # "voz" (cantável) ou "acompanhamento"
+    voice_idx: Optional[int] = None  # voz da música a que esta faixa corresponde
+    gain: float = 1.0
+    offset: float = 0.0              # segundos (positivo = faixa começa depois)
+    duration: float = 0.0
+
+
+@dataclass
 class Voice:
     name: str
     notes: list[Note] = field(default_factory=list)
     instrument: str = "voz"   # futuro: "guitarra", "baixo", "teclado", "bateria"
+    # curva de altura real (ex.: extraída da faixa isolada): tempos (s) e MIDI (nan = silêncio)
+    curve_t: Optional[np.ndarray] = None
+    curve_m: Optional[np.ndarray] = None
 
     def sort(self) -> None:
         self.notes.sort(key=lambda n: n.start)
@@ -85,10 +102,12 @@ class Song:
     voices: list[Voice] = field(default_factory=list)
     audio_path: Optional[str] = None   # acompanhamento (mp3/ogg/wav), se houver
     audio_offset: float = 0.0          # segundos a somar ao relógio do áudio
+    stems: list[Stem] = field(default_factory=list)  # faixas separadas (multitrack)
 
     @property
     def duration(self) -> float:
         ends = [n.end for v in self.voices for n in v.notes]
+        ends += [st.offset + st.duration for st in self.stems]
         return max(ends) if ends else 0.0
 
     def pitch_range(self) -> tuple[float, float]:
@@ -101,6 +120,8 @@ class Song:
         for v in self.voices:
             for n in v.notes:
                 n.midi += semitones
+            if v.curve_m is not None:
+                v.curve_m = np.asarray(v.curve_m) + semitones
 
     def summary(self) -> str:
         lines = [f"{self.title}" + (f" — {self.artist}" if self.artist else ""),
@@ -110,4 +131,9 @@ class Song:
             from .pitch import midi_to_name
             lines.append(f"  [{i}] {v.name}: {len(v.notes)} notas, "
                          f"{midi_to_name(lo)}–{midi_to_name(hi)}")
+        if self.stems:
+            lines.append("Faixas:")
+            for st in self.stems:
+                link = f" → voz {st.voice_idx + 1}" if st.voice_idx is not None else ""
+                lines.append(f"  - {st.name} ({st.kind}){link}  [{st.duration:.0f}s]")
         return "\n".join(lines)

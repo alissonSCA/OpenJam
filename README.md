@@ -30,6 +30,8 @@ python -m openjam gravacao_professor.wav           # extrai a melodia de uma gra
 python -m openjam --info arquivo.mxl               # lista as vozes encontradas
 python -m openjam --dispositivos                   # lista microfones
 python -m openjam --dispositivo 2 --latencia 80    # escolhe o microfone e a latência
+python -m openjam exemplos/ode_faixas              # faixas separadas (multitrack)
+python -m openjam ~/Musicas/minha_musica.zip       # zip com as faixas separadas
 ```
 
 **Use fones de ouvido**, para o microfone não captar a voz-guia.
@@ -42,9 +44,11 @@ python -m openjam --dispositivo 2 --latencia 80    # escolhe o microfone e a lat
 | `R` | recomeçar |
 | `← →` | voltar / avançar 5 s |
 | `1`…`9`, `TAB` | escolher qual voz você vai cantar |
-| `G` | voz-guia: desligada → só a sua voz → todas as vozes |
+| `V` | volume da **sua** faixa (faixas separadas): mudo → 20% → 100% |
+| `B` | volume do acompanhamento: 100% → 50% → mudo |
+| `G` | voz-guia sintetizada: desligada → só a sua voz → todas as vozes |
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
-| `[` `]` | transpor a música −/+ 1 semitom (ajustar à sua tessitura) |
+| `[` `]` | transpor a música −/+ 1 semitom (ajustar à sua tessitura; não vale para faixas gravadas) |
 | `-` `=` | latência −/+ 10 ms (se a trilha aparecer "atrasada" em relação às notas) |
 | `ESC` | sair |
 
@@ -57,18 +61,53 @@ python -m openjam --dispositivo 2 --latencia 80    # escolhe o microfone e a lat
 | **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) é ignorado por ora. |
 | **Áudio** | `.wav` (`.mp3` `.flac` `.ogg` com `soundfile`/`librosa`) | 1 (melodia extraída) | ✘ | Só gravações **monofônicas** (voz a cappella, instrumento solo). |
 
+| **Faixas separadas** | pasta ou `.zip` com `.wav` `.ogg` `.flac` `.mp3` | uma por faixa de voz | se houver partitura | Ver seção abaixo. |
+
 Para adicionar um formato: escreva `load_xxx(path) -> Song` em `openjam/importers/` e registre em `IMPORTERS`.
+
+## Faixas separadas (multitrack / "kit de ensaio")
+
+Se você tem cada voz e cada instrumento num arquivo separado, o OpenJam toca **todas as faixas
+juntas** e **abaixa a sua** automaticamente: você ouve o resto do grupo e canta a sua parte.
+
+![faixas](exemplos/preview_faixas_13s.png)
+
+```
+minha_musica/              (ou minha_musica.zip)
+  lead_vocals.wav          ← faixas de voz: viram vozes cantáveis
+  background_vocals.wav
+  drums.wav  bass.wav ...  ← o resto: acompanhamento
+  partitura.musicxml       ← opcional: se existir, as notas vêm dela
+  openjam.toml             ← opcional: diz o que é cada faixa
+```
+
+- **Sem partitura, as notas vêm das próprias faixas de voz**: o OpenJam extrai a melodia de cada
+  uma (fica em cache em `~/.cache/openjam`, então só demora na primeira vez) e desenha também a
+  **curva real** do cantor por trás das barras — dá para copiar o jeito de cantar, não só as notas.
+- **O papel de cada faixa é adivinhado pelo nome**: `vocal`, `voz`, `lead`, `soprano`, `tenor`...
+  viram voz; o resto vira acompanhamento. Num coral (se houver soprano/contralto/tenor), `baixo`
+  conta como voz. Prefixos e sufixos comuns são removidos, e nomes como `Lead Vocals` viram
+  "Voz principal". O título e o artista saem do prefixo comum (`Artista - Música-...`).
+- **`openjam.toml`** deixa tudo explícito — veja o exemplo comentado em
+  [`exemplos/ode_faixas/openjam.toml`](exemplos/ode_faixas/openjam.toml): título, partitura,
+  tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
+  exportadas desalinhadas).
+- **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
+- Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
+- **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
+  (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
 
 ## Arquitetura
 
 ```
 openjam/
   model.py        Note / Voice / Song — modelo interno (segundos + altura MIDI)
-  importers/      um módulo por formato → todos produzem Song
+  importers/      um módulo por formato → todos produzem Song (stems.py: pastas/zips de faixas)
   pitch.py        detector YIN em NumPy (<1 cent de erro, ~0,1 ms por quadro)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
-  audio_io.py     microfone (sounddevice), entrada simulada, relógio, síntese da voz-guia
-  app.py          interface pygame: piano-roll rolando, afinador, letra, resultado
+  audio_io.py     microfone (sounddevice), entrada simulada, síntese da voz-guia
+  engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
+  app.py          interface pygame: piano-roll rolando, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
 tests/            testes automáticos + renderização da interface sem janela
 ```
@@ -80,13 +119,16 @@ microfone → buffer circular → YIN (2048 amostras) → mediana curta → comp
          → Scorer (nota ativa da voz escolhida) → desenho (trilha verde/laranja + afinador)
 ```
 
+Toda a saída de som (faixas, acompanhamento, voz-guia) passa pelo `AudioEngine`, e o relógio da
+tela é a posição do próprio áudio — por isso nada escorrega, mesmo em músicas longas.
+
 Princípio: **tudo vira `Song` com tempos em segundos e altura MIDI**. A interface, a pontuação
 e os futuros módulos de instrumento não sabem de que arquivo a música veio.
 
 ## Testes
 
 ```bash
-python -m pytest tests          # ou: python tests/test_openjam.py
+python -m pytest tests          # ou: python tests/test_openjam.py && python tests/test_faixas.py
 python tests/render_preview.py  # gera capturas da interface com um "cantor" simulado
 ```
 
@@ -99,7 +141,8 @@ melodia de WAV.
 
 **Voz**
 - [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
-- [ ] Separar a voz de uma música completa (Demucs) para gerar UltraStar automaticamente
+- [x] Faixas separadas: tocar o resto do grupo e abaixar a sua voz
+- [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
 - [ ] Exercícios gerados: escalas, intervalos, arpejos, "repita a frase"
 - [ ] Modo prática: repetir um trecho em loop e diminuir o andamento
 - [ ] Histórico de progresso (SQLite) e relatório de notas mais desafinadas

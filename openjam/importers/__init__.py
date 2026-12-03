@@ -11,6 +11,7 @@ from ..model import Song
 from .audio import load_audio_melody
 from .midi import load_midi
 from .musicxml import load_musicxml
+from .stems import load_stems
 from .ultrastar import load_ultrastar
 
 IMPORTERS = {
@@ -24,10 +25,17 @@ IMPORTERS = {
     ".mp3": load_audio_melody,
     ".flac": load_audio_melody,
     ".ogg": load_audio_melody,
+    ".zip": load_stems,      # zip com faixas separadas
 }
 
 
 def load_song(path: str, audio: str | None = None) -> Song:
+    """Carrega um arquivo — ou uma PASTA de faixas separadas (multitrack)."""
+    if os.path.isdir(path):
+        song = load_stems(path)
+        if audio:
+            song.audio_path = audio
+        return song
     ext = os.path.splitext(path)[1].lower()
     if ext not in IMPORTERS:
         raise ValueError(f"Formato '{ext}' não suportado. Use: {', '.join(sorted(IMPORTERS))}")

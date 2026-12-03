@@ -6,16 +6,22 @@ import pygame
 from openjam.demo import demo_song, simulate_singer
 from openjam.audio_io import FileInput
 from openjam.app import App
+from openjam.engine import AudioEngine
 
-def render(times, voice=0, out="preview", wrong_every=7, octave=0, singer_voice=None):
-    song = demo_song()
+def render(times, voice=0, out="preview", wrong_every=7, octave=0, singer_voice=None, song=None,
+           sig=None, skip=True):
+    song = song or demo_song()
     sv = song.voices[voice if singer_voice is None else singer_voice]
-    sig = simulate_singer(sv, wrong_every=wrong_every, octave=octave)
-    app = App(song, FileInput(sig, 44100), latency=0.0, voice=voice, sound=False)
+    if sig is None:
+        sig = simulate_singer(sv, wrong_every=wrong_every, octave=octave)
+    app = App(song, FileInput(sig, 44100), latency=0.0, voice=voice,
+              engine=AudioEngine(44100, "null"))
     app.init_display(headless=True)
     app.clock.running = True
     t, files = 0.0, []
     for T in sorted(times):
+        if skip and T - t > 12:  # pula o começo para não simular minutos à toa
+            t = T - 12
         while t < T:
             app.update(t); t += 1 / 60
         if T > song.duration: app.clock.running = False

@@ -5,6 +5,8 @@ Exemplos:
   python -m openjam musica.txt               # UltraStar (karaokê)
   python -m openjam coral.musicxml --voz 2   # cantar a 2ª voz
   python -m openjam musica.mid --audio playback.mp3
+  python -m openjam pasta_de_faixas/           # faixas separadas (multitrack)
+  python -m openjam faixas.zip --voz 2         # zip com as faixas
   python -m openjam --dispositivos           # lista microfones
   python -m openjam --info arquivo.mxl       # só mostra as vozes encontradas
 """
@@ -17,7 +19,8 @@ import sys
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="openjam", description="Treino de canto com afinação em tempo real")
-    ap.add_argument("arquivo", nargs="?", help="UltraStar .txt, MIDI, MusicXML/.mxl ou WAV/MP3 (melodia)")
+    ap.add_argument("arquivo", nargs="?",
+                    help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
     ap.add_argument("--voz", type=int, default=1, help="voz que você vai cantar (1, 2, ...)")
     ap.add_argument("--latencia", type=float, default=60, help="compensação de latência em ms (padrão 60)")
@@ -28,8 +31,10 @@ def main(argv=None):
     ap.add_argument("--info", action="store_true", help="mostra as vozes do arquivo e sai")
     ap.add_argument("--simular", metavar="WAV", help="usa um WAV como se fosse o microfone")
     ap.add_argument("--sem-som", action="store_true", help="não toca guia nem acompanhamento")
-    ap.add_argument("--guia", choices=["0", "1", "2"], default="1",
-                    help="voz-guia: 0 desligada, 1 só sua voz, 2 todas")
+    ap.add_argument("--guia", choices=["0", "1", "2"], default=None,
+                    help="voz-guia: 0 desligada, 1 só sua voz, 2 todas "
+                         "(padrão: 1, ou 0 se houver faixas separadas)")
+    ap.add_argument("--saida", help="dispositivo de saída de áudio (número ou nome)")
     a = ap.parse_args(argv)
 
     if a.dispositivos:
@@ -67,8 +72,16 @@ def main(argv=None):
         latency = a.latencia / 1000.0
 
     from .app import App
+    from .engine import AudioEngine
+    out = a.saida
+    if out is not None and out.isdigit():
+        out = int(out)
+    engine = AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
+    if song.stems:
+        print("Carregando faixas...")
     app = App(song, inp, sample_rate=sr, latency=latency, voice=a.voz - 1,
-              guide_mode=int(a.guia), sound=not a.sem_som, tolerance=a.tolerancia)
+              guide_mode=None if a.guia is None else int(a.guia),
+              tolerance=a.tolerancia, engine=engine)
     app.transpose = a.transpor
     app.run()
     return 0
