@@ -29,8 +29,23 @@ IMPORTERS = {
 }
 
 
-def load_song(path: str, audio: str | None = None) -> Song:
-    """Carrega um arquivo — ou uma PASTA de faixas separadas (multitrack)."""
+def load_song(path: str, audio: str | None = None, lyrics: str | None = None) -> Song:
+    """Carrega um arquivo — ou uma PASTA de faixas separadas (multitrack).
+    Uma letra .lrc é anexada se for passada ou encontrada ao lado do arquivo."""
+    song = _load(path, audio)
+    from ..lyrics import find_lrc, load_lrc
+    lrc = lyrics or getattr(song, "_lrc_hint", None) or find_lrc(path)
+    if lrc and os.path.exists(lrc):
+        song.lyrics, meta = load_lrc(lrc)
+        if meta.get("ti") and (song.title in ("", "Sem título")
+                               or getattr(song, "_title_from_folder", False)):
+            song.title = meta["ti"]
+        if not song.artist and meta.get("ar"):
+            song.artist = meta["ar"]
+    return song
+
+
+def _load(path: str, audio: str | None) -> Song:
     if os.path.isdir(path):
         song = load_stems(path)
         if audio:

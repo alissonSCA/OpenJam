@@ -47,6 +47,7 @@ python -m openjam ~/Musicas/minha_musica.zip       # zip com as faixas separadas
 | `V` | volume da **sua** faixa (faixas separadas): mudo → 20% → 100% |
 | `B` | volume do acompanhamento: 100% → 50% → mudo |
 | `G` | voz-guia sintetizada: desligada → só a sua voz → todas as vozes |
+| `C` | mostrar/ocultar a curva real do cantor (vozes extraídas de faixas) |
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor a música −/+ 1 semitom (ajustar à sua tessitura; não vale para faixas gravadas) |
 | `-` `=` | latência −/+ 10 ms (se a trilha aparecer "atrasada" em relação às notas) |
@@ -82,8 +83,9 @@ minha_musica/              (ou minha_musica.zip)
 ```
 
 - **Sem partitura, as notas vêm das próprias faixas de voz**: o OpenJam extrai a melodia de cada
-  uma (fica em cache em `~/.cache/openjam`, então só demora na primeira vez) e desenha também a
-  **curva real** do cantor por trás das barras — dá para copiar o jeito de cantar, não só as notas.
+  uma (fica em cache em `~/.cache/openjam`, então só demora na primeira vez). A tecla `C` mostra
+  também a **curva real** do cantor por trás das barras — útil para copiar o jeito de cantar
+  (deslizes, floreios, vibrato), não só as notas.
 - **O papel de cada faixa é adivinhado pelo nome**: `vocal`, `voz`, `lead`, `soprano`, `tenor`...
   viram voz; o resto vira acompanhamento. Num coral (se houver soprano/contralto/tenor), `baixo`
   conta como voz. Prefixos e sufixos comuns são removidos, e nomes como `Lead Vocals` viram
@@ -92,10 +94,28 @@ minha_musica/              (ou minha_musica.zip)
   [`exemplos/ode_faixas/openjam.toml`](exemplos/ode_faixas/openjam.toml): título, partitura,
   tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
   exportadas desalinhadas).
+- **Letra estilo karaokê**: coloque um `.lrc` (letra sincronizada) na pasta — veja a seção abaixo.
+  Ou coloque um UltraStar `.txt` da música: aí notas **e** sílabas vêm dele.
 - **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
+
+## Letra (karaokê)
+
+Há dois jeitos de ter letra na tela:
+
+1. **UltraStar `.txt`** — cada sílaba presa à sua nota (o karaokê "completo"). Funciona sozinho ou
+   dentro de uma pasta de faixas (aí as notas também vêm dele).
+2. **`.lrc` (letra sincronizada por linha)** — o formato mais comum de letra com tempo; há milhões
+   em sites como o [LRCLIB](https://lrclib.net). A linha atual vai "pintando" no ritmo e a próxima
+   aparece embaixo. Se o `.lrc` for do tipo estendido (`<mm:ss.xx>` antes de cada palavra), cada
+   palavra acende na hora certa.
+
+O `.lrc` é encontrado automaticamente na pasta das faixas, ao lado do arquivo da música
+(`musica.mid` + `musica.lrc`), pela chave `letra = "..."` do `openjam.toml`, ou com
+`--letra arquivo.lrc`. Se a letra estiver adiantada/atrasada, ajuste com a tag `[offset:+200]`
+(ms) no topo do arquivo.
 
 ## Arquitetura
 
@@ -104,6 +124,7 @@ openjam/
   model.py        Note / Voice / Song — modelo interno (segundos + altura MIDI)
   importers/      um módulo por formato → todos produzem Song (stems.py: pastas/zips de faixas)
   pitch.py        detector YIN em NumPy (<1 cent de erro, ~0,1 ms por quadro)
+  lyrics.py       letra sincronizada .lrc (por linha ou por palavra)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
   audio_io.py     microfone (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
@@ -142,6 +163,8 @@ melodia de WAV.
 **Voz**
 - [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
 - [x] Faixas separadas: tocar o resto do grupo e abaixar a sua voz
+- [x] Letra sincronizada `.lrc` em estilo karaokê
+- [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
 - [ ] Exercícios gerados: escalas, intervalos, arpejos, "repita a frase"
 - [ ] Modo prática: repetir um trecho em loop e diminuir o andamento

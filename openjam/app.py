@@ -7,6 +7,7 @@ Teclas:
   B       volume do acompanhamento: 100% / 50% / mudo
   G       voz-guia sintetizada: desligada / só a sua voz / todas as vozes
   O       ignorar oitava (liga/desliga)          [ ]  transpor −/+ 1 semitom
+  C       mostrar a curva real do cantor (faixas de voz analisadas)
   - =     latência −/+ 10 ms                     ESC  sair
 """
 from __future__ import annotations
@@ -74,6 +75,7 @@ class App:
         self.own_level = 1         # índice em OWN_LEVELS (20%)
         self.back_level = 0        # índice em BACK_LEVELS (100%)
         self.toast: tuple[str, float] = ("", 0.0)
+        self.show_curve = False    # curva real do cantor (tecla C)
         self._load_tracks()
         has_own_stem = any(st.voice_idx is not None for st in song.stems)
         self.guide_mode = guide_mode if guide_mode is not None else (0 if has_own_stem else 1)
@@ -244,6 +246,13 @@ class App:
             self.guide_mode = (self.guide_mode + 1) % 3
             self._refresh_guide()
             self.notify(f"Voz-guia: {GUIDE_MODES[self.guide_mode]}")
+        elif key == pygame.K_c:
+            v = self.song.voices[self.voice_idx]
+            if v.curve_t is None:
+                self.notify("Esta voz não tem curva (só vozes extraídas de faixas)")
+            else:
+                self.show_curve = not self.show_curve
+                self.notify(f"Curva do cantor: {'visível' if self.show_curve else 'oculta'}")
         elif key == pygame.K_o:
             self.octave_free = not self.octave_free
             for s in self.scorers:
@@ -351,7 +360,8 @@ class App:
                 pygame.draw.rect(s, edge, rect, 2, border_radius=5)
 
         # curva real da voz (quando extraída de uma faixa isolada)
-        self._draw_reference_curve(now, t0, t1)
+        if self.show_curve:
+            self._draw_reference_curve(now, t0, t1)
 
         # trilha do seu canto
         pts = []
@@ -482,6 +492,8 @@ class App:
         s = self.screen
         v = self.song.voices[self.voice_idx]
         if not any(n.lyric for n in v.notes):
+            if self.song.lyrics:
+                self._draw_lrc(now)
             return
         if getattr(self, "_phr_voice", None) is not v:
             self._phr_voice, self._phrases = v, v.phrases()
@@ -515,6 +527,55 @@ class App:
             for su in surfs:
                 s.blit(su, (x, y)); x += su.get_width()
             y += 34
+
+    def _draw_lrc(self, now):
+        """Letra .lrc: linha atual "pintando" da esquerda para a direita + próxima linha."""
+        s = self.screen
+        lines = self.song.lyrics
+        tt = now - self.latency
+        # linha atual = última que já começou (e ainda não acabou há muito tempo)
+        idx = None
+        for i, ln in enumerate(lines):
+            if ln.start <= tt + 0.15:
+                idx = i
+            else:
+                break
+        if idx is not None and tt > lines[idx].end + 1.5:
+            cur, nxt = None, lines[idx + 1] if idx + 1 < len(lines) else None
+        elif idx is None:
+            cur, nxt = None, lines[0] if lines else None
+        else:
+            cur, nxt = lines[idx], lines[idx + 1] if idx + 1 < len(lines) else None
+        y = self.roll.bottom + 14
+        hl = VOICE_COLORS[self.voice_idx % 8]
+        if cur is not None:
+            base = self.font_mid.render(cur.text, True, (190, 194, 210))
+            done = self.font_mid.render(cur.text, True, hl)
+            maxw = self.roll.width
+            if base.get_width() > maxw:
+                k = maxw / base.get_width()
+                size = (int(base.get_width() * k), int(base.get_height() * k))
+                base = pygame.transform.smoothscale(base, size)
+                done = pygame.transform.smoothscale(done, size)
+            x = self.roll.centerx - base.get_width() / 2
+            s.blit(base, (x, y))
+            p = cur.progress(tt)
+            if p > 0:
+                w = int(base.get_width() * p)
+                s.blit(done, (x, y), pygame.Rect(0, 0, w, done.get_height()))
+        elif nxt is not None and nxt.start - tt < 4:
+            # contagem antes da próxima linha
+            left = max(0, nxt.start - tt)
+            dots = "● " * min(3, int(left) + 1)
+            d = self.font_mid.render(dots.strip(), True, hl)
+            s.blit(d, (self.roll.centerx - d.get_width() / 2, y))
+        y += 34
+        if nxt is not None and (cur is not None or nxt.start - tt < 8):
+            n = self.font.render(nxt.text, True, MUTED)
+            if n.get_width() > self.roll.width:
+                k = self.roll.width / n.get_width()
+                n = pygame.transform.smoothscale(n, (int(n.get_width() * k), int(n.get_height() * k)))
+            s.blit(n, (self.roll.centerx - n.get_width() / 2, y))
 
     def _draw_tuner(self, now):
         s = self.screen

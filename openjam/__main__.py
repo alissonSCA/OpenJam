@@ -22,6 +22,7 @@ def main(argv=None):
     ap.add_argument("arquivo", nargs="?",
                     help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
+    ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
     ap.add_argument("--voz", type=int, default=1, help="voz que você vai cantar (1, 2, ...)")
     ap.add_argument("--latencia", type=float, default=60, help="compensação de latência em ms (padrão 60)")
     ap.add_argument("--tolerancia", type=float, default=50, help="tolerância de afinação em cents (padrão 50)")
@@ -45,10 +46,12 @@ def main(argv=None):
     from .demo import demo_song
     from .importers import load_song
 
-    song = load_song(a.arquivo, a.audio) if a.arquivo else demo_song()
+    song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else demo_song()
     if a.transpor:
         song.transpose(a.transpor)
     print(song.summary())
+    if song.lyrics:
+        print(f"Letra: {len(song.lyrics)} linhas sincronizadas (.lrc)")
     if a.info:
         return 0
 

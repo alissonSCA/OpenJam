@@ -103,6 +103,7 @@ class Song:
     audio_path: Optional[str] = None   # acompanhamento (mp3/ogg/wav), se houver
     audio_offset: float = 0.0          # segundos a somar ao relógio do áudio
     stems: list[Stem] = field(default_factory=list)  # faixas separadas (multitrack)
+    lyrics: list = field(default_factory=list)       # LyricLine (letra .lrc), opcional
 
     @property
     def duration(self) -> float:

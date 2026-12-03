@@ -129,6 +129,36 @@ def test_app_abaixa_a_sua_faixa():
     assert app.engine.get("Voz-guia") is not None
 
 
+def test_letra_lrc():
+    from openjam.lyrics import parse_lrc
+    lines, meta = parse_lrc("[ti:T]\n[offset:+500]\n[00:02.00]um dois tres\n"
+                            "[00:06.00]<00:06.00>pa <00:06.50>la <00:07.00>vra\n"
+                            "[00:12.00][00:30.00]refrao\n")
+    assert meta["ti"] == "T" and len(lines) == 4
+    assert abs(lines[0].start - 1.5) < 1e-9                  # offset +500 ms adianta
+    assert [w.text.strip() for w in lines[1].words] == ["pa", "la", "vra"]
+    assert lines[1].progress(5.4) == 0 and lines[1].progress(6.6) > 0.3
+    assert abs(lines[3].start - 29.5) < 1e-9                 # linha repetida
+    assert lines[0].end <= lines[1].start                    # nunca invade a próxima
+
+
+def test_letra_na_pasta_de_faixas():
+    d = _pasta_sem_manifesto([("Lead Vocals.wav", "voz"), ("Drums.wav", "outro")])
+    open(os.path.join(d, "letra.lrc"), "w").write("[ti:Minha Musica]\n[ar:Banda]\n[00:03.00]ola\n")
+    s = load_song(d)
+    assert len(s.lyrics) == 1 and s.title == "Minha Musica" and s.artist == "Banda"
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    import pygame
+    app = App(s, FileInput(np.zeros(SR, np.float32), SR), engine=AudioEngine(SR, "null"))
+    app.init_display(headless=True)
+    assert app.show_curve is False                          # curva começa oculta
+    app.handle_key(pygame.K_c)
+    assert app.show_curve is True
+    for t in (1.0, 3.2, 10.0):
+        app.draw(t)                                         # contagem, linha, depois
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

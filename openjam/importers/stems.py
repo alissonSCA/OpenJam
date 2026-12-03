@@ -18,6 +18,7 @@ Exemplo de openjam.toml:
     titulo = "Happy"
     artista = "Pharrell Williams"
     partitura = "happy.txt"          # opcional
+    letra = "happy.lrc"              # opcional (senão, usa o .lrc que estiver na pasta)
 
     [[faixa]]
     arquivo = "lead_vocals.ogg"
@@ -150,7 +151,7 @@ def extract_zip(path: str) -> str:
                 fn = os.path.basename(info.filename)
                 if info.is_dir() or not fn or fn.startswith("."):
                     continue
-                if not fn.lower().endswith(AUDIO_EXT + SCORE_EXT + (".toml",)):
+                if not fn.lower().endswith(AUDIO_EXT + SCORE_EXT + (".toml", ".lrc")):
                     continue
                 with z.open(info) as src, open(os.path.join(dest, fn), "wb") as dst:
                     while chunk := src.read(1 << 20):
@@ -345,7 +346,10 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         prio = lambda st: (st.kind != "voz", not re.search(r"principal|lead|main", _norm(st.name)))
         stems.sort(key=prio)
 
-    title, artist = _guess_title(pre) if pre else (os.path.basename(os.path.normpath(path)), "")
+    title, artist = _guess_title(pre) if pre else ("", "")
+    guessed_from_folder = not title and not man.get("titulo")
+    if not title:
+        title = os.path.splitext(os.path.basename(os.path.normpath(path)))[0].replace("_", " ")
     title = man.get("titulo", title)
     artist = man.get("artista", artist)
 
@@ -390,4 +394,10 @@ def load_stems(path: str, analyze: bool = True) -> Song:
     song.title = man.get("titulo", song.title if score_file else title)
     song.artist = man.get("artista", song.artist or artist)
     song.stems = stems
+    song._title_from_folder = guessed_from_folder  # type: ignore[attr-defined]
+    if man.get("letra"):
+        song._lrc_hint = os.path.join(folder, man["letra"])  # type: ignore[attr-defined]
+    elif folder != path:  # zip extraído: procura o .lrc na pasta extraída
+        from ..lyrics import find_lrc
+        song._lrc_hint = find_lrc(folder)  # type: ignore[attr-defined]
     return song
