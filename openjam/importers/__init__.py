@@ -1,0 +1,43 @@
+"""Ponto único de importação: escolhe o importador pela extensão do arquivo.
+
+Para adicionar um formato novo, escreva uma função `load_xxx(path) -> Song`
+e registre-a em IMPORTERS.
+"""
+from __future__ import annotations
+
+import os
+
+from ..model import Song
+from .audio import load_audio_melody
+from .midi import load_midi
+from .musicxml import load_musicxml
+from .ultrastar import load_ultrastar
+
+IMPORTERS = {
+    ".txt": load_ultrastar,
+    ".mid": load_midi,
+    ".midi": load_midi,
+    ".musicxml": load_musicxml,
+    ".xml": load_musicxml,
+    ".mxl": load_musicxml,
+    ".wav": load_audio_melody,
+    ".mp3": load_audio_melody,
+    ".flac": load_audio_melody,
+    ".ogg": load_audio_melody,
+}
+
+
+def load_song(path: str, audio: str | None = None) -> Song:
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in IMPORTERS:
+        raise ValueError(f"Formato '{ext}' não suportado. Use: {', '.join(sorted(IMPORTERS))}")
+    song = IMPORTERS[ext](path)
+    if audio:
+        song.audio_path = audio
+    if not song.voices:
+        raise ValueError("Nenhuma voz/nota encontrada no arquivo.")
+    return song
+
+
+def supported_extensions() -> list[str]:
+    return sorted(IMPORTERS)

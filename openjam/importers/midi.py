@@ -1,0 +1,81 @@
+"""Importador MIDI (.mid/.midi) usando `mido`.
+
+Cada trilha (ou canal, em arquivos tipo 0) vira uma Voice. O canal 10
+(percussão) é ignorado por enquanto — será usado no módulo de bateria.
+Letras em eventos `lyrics` são associadas à nota que começa no mesmo instante.
+"""
+from __future__ import annotations
+
+import os
+
+from ..model import Note, Song, Voice
+
+
+def load_midi(path: str) -> Song:
+    import mido
+
+    mf = mido.MidiFile(path)
+    tpb = mf.ticks_per_beat
+
+    # 1) mapa de andamento (tempo) global
+    tempo_events = []
+    for track in mf.tracks:
+        tick = 0
+        for msg in track:
+            tick += msg.time
+            if msg.type == "set_tempo":
+                tempo_events.append((tick, msg.tempo))
+    tempo_events.sort()
+    if not tempo_events or tempo_events[0][0] != 0:
+        tempo_events.insert(0, (0, 500000))
+
+    seg = []  # (tick_inicio, seg_inicio, tempo)
+    sec = 0.0
+    for i, (tick, tempo) in enumerate(tempo_events):
+        if i:
+            pt, ptempo = tempo_events[i - 1][0], tempo_events[i - 1][1]
+            sec += (tick - pt) * ptempo / 1e6 / tpb
+        seg.append((tick, sec, tempo))
+
+    def t2s(tick: int) -> float:
+        for st, ss, tempo in reversed(seg):
+            if tick >= st:
+                return ss + (tick - st) * tempo / 1e6 / tpb
+        return 0.0
+
+    song = Song(title=os.path.splitext(os.path.basename(path))[0])
+    for ti, track in enumerate(mf.tracks):
+        tick = 0
+        name = None
+        active: dict[tuple, list] = {}
+        per_channel: dict[int, list[Note]] = {}
+        lyrics: list[tuple[int, str]] = []
+        for msg in track:
+            tick += msg.time
+            if msg.type == "track_name" and not name:
+                name = msg.name.strip()
+            elif msg.type == "lyrics":
+                lyrics.append((tick, msg.text))
+            elif msg.type == "note_on" and msg.velocity > 0:
+                if msg.channel == 9:
+                    continue
+                active.setdefault((msg.channel, msg.note), []).append(tick)
+            elif msg.type in ("note_off", "note_on"):
+                key = (msg.channel, msg.note)
+                if active.get(key):
+                    st = active[key].pop(0)
+                    per_channel.setdefault(msg.channel, []).append(
+                        Note(start=t2s(st), end=t2s(tick), midi=msg.note))
+        lyr_by_time = {round(t2s(t), 3): txt for t, txt in lyrics}
+        for ch, notes in sorted(per_channel.items()):
+            if not notes:
+                continue
+            label = name or f"Trilha {ti + 1}"
+            if len(per_channel) > 1:
+                label += f" (canal {ch + 1})"
+            v = Voice(name=label, notes=notes)
+            v.sort()
+            for n in v.notes:
+                n.lyric = lyr_by_time.get(round(n.start, 3), "")
+            song.voices.append(v)
+    return song

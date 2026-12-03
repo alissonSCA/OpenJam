@@ -1,0 +1,76 @@
+"""Avaliação do canto: compara o pitch detectado com a nota esperada.
+
+Cada quadro de análise durante uma nota é classificado como acerto se o
+desvio estiver dentro da tolerância (em cents). A nota recebe a fração de
+quadros acertados; notas douradas valem o dobro. Opcionalmente ignora a
+oitava (útil quando um homem canta uma melodia escrita para voz feminina).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .model import Note, Voice
+
+
+def cents_off(sung_midi: float, target_midi: float, octave_free: bool = False) -> float:
+    d = (sung_midi - target_midi) * 100.0
+    if octave_free:
+        d = (d + 600.0) % 1200.0 - 600.0
+    return d
+
+
+@dataclass
+class NoteScore:
+    frames: int = 0
+    hits: int = 0
+    cents_sum: float = 0.0
+
+    @property
+    def accuracy(self) -> float:
+        return self.hits / self.frames if self.frames else 0.0
+
+
+@dataclass
+class Scorer:
+    voice: Voice
+    tolerance_cents: float = 50.0
+    octave_free: bool = True
+    per_note: dict[int, NoteScore] = field(default_factory=dict)
+
+    def reset(self) -> None:
+        self.per_note.clear()
+
+    def feed(self, t: float, sung_midi: Optional[float]) -> Optional[float]:
+        """Registra um quadro no tempo t (já com latência compensada).
+        Retorna o desvio em cents (ou None se não há nota / não cantou)."""
+        note = self.voice.note_at(t)
+        if note is None:
+            return None
+        idx = id(note)
+        ns = self.per_note.setdefault(idx, NoteScore())
+        ns.frames += 1
+        if sung_midi is None:
+            return None
+        c = cents_off(sung_midi, note.midi, self.octave_free)
+        ns.cents_sum += c
+        if abs(c) <= self.tolerance_cents:
+            ns.hits += 1
+        return c
+
+    def note_accuracy(self, note: Note) -> Optional[float]:
+        ns = self.per_note.get(id(note))
+        return ns.accuracy if ns and ns.frames else None
+
+    def total(self, upto: Optional[float] = None) -> tuple[float, float]:
+        """(pontos, máximo) — 10.000 pontos para a música inteira, como no UltraStar."""
+        notes = [n for n in self.voice.notes if upto is None or n.start < upto]
+        weight = lambda n: n.duration * (2.0 if n.golden else 1.0)
+        all_w = sum(weight(n) for n in self.voice.notes) or 1.0
+        got = sum(weight(n) * (self.note_accuracy(n) or 0.0) for n in notes)
+        possible = sum(weight(n) for n in notes)
+        return 10000.0 * got / all_w, 10000.0 * possible / all_w
+
+    def percent(self, upto: Optional[float] = None) -> float:
+        got, possible = self.total(upto)
+        return 100.0 * got / possible if possible else 0.0
