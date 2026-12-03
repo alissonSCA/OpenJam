@@ -1,23 +1,45 @@
 # OpenJam 🎶
 
 Programa **open source em Python** para estudar música, no estilo Yousician/SingStar.
-A meta é cobrir **canto, guitarra, baixo, teclado e bateria**. A primeira versão é para **canto**: funciona como um karaokê que mostra a **nota esperada**
-e o **tom que você está cantando**, em tempo real, com pontuação e **várias vozes**
-(duetos, corais SATB, melodia + harmonia).
+A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto**.
+
+Funciona como um karaokê que mostra a **nota esperada** e o **tom que você está cantando** em tempo
+real, com pontuação, **várias vozes**, **faixas separadas** (você ouve o resto do grupo e a sua voz
+abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 
 ![preview](exemplos/preview_voz2_14s.png)
+
+## Recursos
+
+- **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
+  afinador em cents, pontuação até 10.000 pontos com notas douradas.
+- **Muitos formatos**: UltraStar, MusicXML (MuseScore, Finale, Sibelius…), MIDI, gravações WAV/MP3
+  e **pastas ou zips de faixas separadas**.
+- **Várias vozes**: duetos, coral SATB, melodia + harmonia — escolha qual cantar a qualquer momento.
+- **Faixas separadas (multitrack)**: todas tocam juntas e a sua abaixa (mudo / 20% / 100%).
+  Sem partitura, as notas são **extraídas das próprias faixas de voz**.
+- **Letra karaokê**: sílaba por sílaba (UltraStar) ou linha por linha "pintando" (`.lrc`).
+- **Dueto**: dois cantores, dois canais de uma interface de áudio, cada um com sua pontuação.
+- **Para estudar**: oitava livre, transposição, voz-guia sintetizada, ajuste de latência.
 
 ## Instalação
 
 Requer Python 3.10+.
 
 ```bash
+git clone https://github.com/alissonSCA/OpenJam.git
+cd OpenJam
+python3 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python -m openjam                                      # música de demonstração
 ```
 
 - **Linux**: o `sounddevice` precisa do PortAudio → `sudo apt install libportaudio2`
+  (Fedora: `sudo dnf install portaudio`; Arch: `sudo pacman -S portaudio`).
 - **Windows/macOS**: o PortAudio já vem junto com o `sounddevice`.
 - No macOS, autorize o Terminal/Python a usar o microfone.
+
+**Use fones de ouvido**: com caixas de som o microfone capta o playback e a voz-guia.
 
 ## Uso
 
@@ -27,14 +49,17 @@ python -m openjam exemplos/ode_alegria_dueto.txt   # UltraStar (karaokê)
 python -m openjam coral.musicxml --voz 2           # cantar a 2ª voz
 python -m openjam musica.mid --audio playback.mp3  # MIDI + acompanhamento
 python -m openjam gravacao_professor.wav           # extrai a melodia de uma gravação
-python -m openjam --info arquivo.mxl               # lista as vozes encontradas
-python -m openjam --dispositivos                   # lista microfones
-python -m openjam --dispositivo 2 --latencia 80    # escolhe o microfone e a latência
-python -m openjam exemplos/ode_faixas              # faixas separadas (multitrack)
-python -m openjam ~/Musicas/minha_musica.zip       # zip com as faixas separadas
+python -m openjam exemplos/ode_faixas              # pasta de faixas separadas
+python -m openjam minha_musica.zip                 # zip com as faixas separadas
+python -m openjam musica --dueto --dispositivo 24  # dueto (ver "Dueto")
+python -m openjam --info arquivo.mxl               # só lista as vozes e faixas encontradas
+python -m openjam --dispositivos                   # lista os dispositivos de áudio
 ```
 
-**Use fones de ouvido**, para o microfone não captar a voz-guia.
+Opções úteis: `--voz N` (voz que você canta), `--transpor N` (semitons), `--latencia MS`,
+`--tolerancia CENTS`, `--letra arquivo.lrc`, `--dispositivo` (entrada), `--saida` (saída),
+`--guia 0|1|2`, `--sem-som`, `--simular arquivo.wav` (usa um WAV como se fosse o microfone).
+Veja todas com `python -m openjam --help`.
 
 ### Teclas
 
@@ -51,27 +76,50 @@ python -m openjam ~/Musicas/minha_musica.zip       # zip com as faixas separadas
 | `G` | voz-guia sintetizada: desligada → só a sua voz → todas as vozes |
 | `C` | mostrar/ocultar a curva real do cantor (vozes extraídas de faixas) |
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
-| `[` `]` | transpor a música −/+ 1 semitom (ajustar à sua tessitura; não vale para faixas gravadas) |
-| `-` `=` | latência −/+ 10 ms (se a trilha aparecer "atrasada" em relação às notas) |
+| `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
+| `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
 | `ESC` | sair |
+
+## Escolhendo o microfone / interface de áudio
+
+`python -m openjam --dispositivos` lista **todos** os dispositivos. Para entrada, interessam só os
+que têm `in` maior que zero. No Linux, o mesmo aparelho costuma aparecer de duas formas:
+
+| Como aparece | Exemplo | Quando usar |
+|---|---|---|
+| **PulseAudio/PipeWire** (`alsa_input.usb-...`) | `24 alsa_input.usb-HD-II_HD-II-00.analog-stereo, PulseAudio (2 in, 0 out)` | **Recomendado.** Compartilhado com outros programas, converte a taxa de amostragem sozinho. |
+| **ALSA direto** (`hw:X,Y`) | `13 HD-II: USB Audio (hw:4,0), ALSA (2 in, 2 out)` | Latência um pouco menor, mas **toma o aparelho só para si** (outros programas ficam sem som) e falha se ele não aceitar 44,1 kHz. |
+| `default`, `pulse`, `pipewire` | `17 default, ALSA (128 in, 128 out)` | O dispositivo padrão do sistema — funciona se a interface já for o padrão nas configurações de som. |
+| `...monitor` | `23 alsa_output....monitor` | **Não** é microfone: é o que está **saindo** nas caixas/fones. Evite. |
+| Webcam, HDMI | `EMEET SmartCam`, `HDMI` | Microfone da webcam (serve num aperto); HDMI não tem entrada. |
+
+Os números mudam quando você liga/desliga aparelhos; dá para usar **parte do nome**, que é estável:
+
+```bash
+python -m openjam musica --dispositivo alsa_input.usb-HD-II            # entrada: a interface
+python -m openjam musica --saida alsa_output.usb-HD-II                 # saída: fones na interface
+```
+
+Numa interface de 2 entradas no perfil estéreo, o **canal 1 é a entrada 1** e o **canal 2 é a
+entrada 2**. No modo solo o OpenJam escuta o canal 1 (mude com `--canais 2`).
 
 ## Formatos suportados
 
 | Formato | Extensões | Vozes | Letra | Observações |
 |---|---|---|---|---|
-| **UltraStar** | `.txt` | P1/P2 (duetos) | ✔ | Padrão aberto de karaokê; milhares de músicas na comunidade. Toca o `#MP3` se estiver na mesma pasta. |
-| **MusicXML** | `.musicxml` `.xml` `.mxl` | cada parte e cada `<voice>` | ✔ | Exportado por MuseScore, Finale, Sibelius, Dorico. Ideal para coral. |
+| **UltraStar** | `.txt` | P1/P2 (duetos) | ✔ sílabas | Padrão aberto de karaokê; milhares de músicas na comunidade. Toca o `#MP3` da mesma pasta. |
+| **MusicXML** | `.musicxml` `.xml` `.mxl` | cada parte e cada `<voice>` | ✔ sílabas | Exportado por MuseScore, Finale, Sibelius, Dorico. Ideal para coral. |
 | **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) é ignorado por ora. |
-| **Áudio** | `.wav` (`.mp3` `.flac` `.ogg` com `soundfile`/`librosa`) | 1 (melodia extraída) | ✘ | Só gravações **monofônicas** (voz a cappella, instrumento solo). |
-
-| **Faixas separadas** | pasta ou `.zip` com `.wav` `.ogg` `.flac` `.mp3` | uma por faixa de voz | se houver partitura | Ver seção abaixo. |
+| **Áudio** | `.wav` `.mp3` `.flac` `.ogg` | 1 (melodia extraída) | — | Só gravações **monofônicas** (voz a cappella, instrumento solo). |
+| **Faixas separadas** | pasta ou `.zip` de áudio | uma por faixa de voz | `.lrc` ou partitura | Ver a seção abaixo. |
+| **Letra sincronizada** | `.lrc` | — | ✔ linhas/palavras | Acompanha qualquer formato acima. |
 
 Para adicionar um formato: escreva `load_xxx(path) -> Song` em `openjam/importers/` e registre em `IMPORTERS`.
 
 ## Faixas separadas (multitrack / "kit de ensaio")
 
 Se você tem cada voz e cada instrumento num arquivo separado, o OpenJam toca **todas as faixas
-juntas** e **abaixa a sua** automaticamente: você ouve o resto do grupo e canta a sua parte.
+juntas** e **abaixa a sua**: você ouve o resto do grupo e canta a sua parte.
 
 ![faixas](exemplos/preview_faixas_13s.png)
 
@@ -81,6 +129,7 @@ minha_musica/              (ou minha_musica.zip)
   background_vocals.wav
   drums.wav  bass.wav ...  ← o resto: acompanhamento
   partitura.musicxml       ← opcional: se existir, as notas vêm dela
+  letra.lrc                ← opcional: letra karaokê
   openjam.toml             ← opcional: diz o que é cada faixa
 ```
 
@@ -88,40 +137,19 @@ minha_musica/              (ou minha_musica.zip)
   uma (fica em cache em `~/.cache/openjam`, então só demora na primeira vez). A tecla `C` mostra
   também a **curva real** do cantor por trás das barras — útil para copiar o jeito de cantar
   (deslizes, floreios, vibrato), não só as notas.
-- **O papel de cada faixa é adivinhado pelo nome**: `vocal`, `voz`, `lead`, `soprano`, `tenor`...
+- **O papel de cada faixa é adivinhado pelo nome**: `vocal`, `voz`, `lead`, `soprano`, `tenor`…
   viram voz; o resto vira acompanhamento. Num coral (se houver soprano/contralto/tenor), `baixo`
   conta como voz. Prefixos e sufixos comuns são removidos, e nomes como `Lead Vocals` viram
   "Voz principal". O título e o artista saem do prefixo comum (`Artista - Música-...`).
 - **`openjam.toml`** deixa tudo explícito — veja o exemplo comentado em
   [`exemplos/ode_faixas/openjam.toml`](exemplos/ode_faixas/openjam.toml): título, partitura,
-  tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
+  letra, tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
   exportadas desalinhadas).
-- **Letra estilo karaokê**: coloque um `.lrc` (letra sincronizada) na pasta — veja a seção abaixo.
-  Ou coloque um UltraStar `.txt` da música: aí notas **e** sílabas vêm dele.
 - **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
+- Faixas gravadas não podem ser transpostas (o áudio ficaria em outro tom).
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
-
-## Dueto (dois cantores, dois microfones)
-
-Com uma **interface de áudio de 2 entradas** (ou qualquer placa com entrada estéreo), cada canal
-vira um cantor, com sua trilha, seu afinador e sua pontuação. As faixas das duas vozes abaixam.
-
-```bash
-python -m openjam --dispositivos                       # ache o número da sua interface
-python -m openjam musica --dueto --dispositivo 3       # canal 1 = cantor 1 (voz 1), canal 2 = cantor 2 (voz 2)
-python -m openjam musica --dueto --voz 2 --voz2 1      # inverte as vozes
-python -m openjam musica --dueto --canais 3,4          # outras entradas da interface
-```
-
-![dueto](exemplos/preview_dueto_10s.png)
-
-- Os dois podem cantar **a mesma voz** (`SHIFT+1` com o cantor 1 na voz 1): vira uma disputa.
-- Um microfone por pessoa: o detector segue **um** som por canal; duas vozes no mesmo microfone confundem.
-- Se aparecer "Não consegui abrir 2 canal(is)", o dispositivo padrão do sistema é mono — escolha a
-  interface com `--dispositivo`.
-- Use fones: com caixas de som, cada microfone capta o outro cantor e o playback.
 
 ## Letra (karaokê)
 
@@ -129,37 +157,57 @@ Há dois jeitos de ter letra na tela:
 
 1. **UltraStar `.txt`** — cada sílaba presa à sua nota (o karaokê "completo"). Funciona sozinho ou
    dentro de uma pasta de faixas (aí as notas também vêm dele).
-2. **`.lrc` (letra sincronizada por linha)** — o formato mais comum de letra com tempo; há milhões
-   em sites como o [LRCLIB](https://lrclib.net). A linha atual vai "pintando" no ritmo e a próxima
-   aparece embaixo. Se o `.lrc` for do tipo estendido (`<mm:ss.xx>` antes de cada palavra), cada
-   palavra acende na hora certa.
+2. **`.lrc` (letra sincronizada)** — o formato mais comum de letra com tempo; há milhões em sites
+   como o [LRCLIB](https://lrclib.net). A linha atual vai "pintando" no ritmo e a próxima aparece
+   embaixo. Se o `.lrc` for do tipo estendido (`<mm:ss.xx>` antes de cada palavra), cada palavra
+   acende na hora certa.
 
 O `.lrc` é encontrado automaticamente na pasta das faixas, ao lado do arquivo da música
 (`musica.mid` + `musica.lrc`), pela chave `letra = "..."` do `openjam.toml`, ou com
 `--letra arquivo.lrc`. Se a letra estiver adiantada/atrasada, ajuste com a tag `[offset:+200]`
 (ms) no topo do arquivo.
 
+## Dueto (dois cantores, dois microfones)
+
+Com uma **interface de áudio de 2 entradas**, cada canal vira um cantor, com sua trilha, seu
+afinador e sua pontuação. As faixas das duas vozes abaixam.
+
+```bash
+python -m openjam musica --dueto --dispositivo alsa_input.usb-HD-II   # canal 1 = cantor 1 (voz 1), canal 2 = cantor 2 (voz 2)
+python -m openjam musica --dueto --voz 2 --voz2 1                     # inverte as vozes
+python -m openjam musica --dueto --canais 3,4                         # outras entradas da interface
+```
+
+![dueto](exemplos/preview_dueto_10s.png)
+
+- Os dois podem cantar **a mesma voz** (`SHIFT+1` com o cantor 1 na voz 1): vira uma disputa.
+- Um microfone por pessoa: o detector segue **um** som por canal; duas vozes no mesmo microfone confundem.
+- Se aparecer "Não consegui abrir 2 canal(is)", o dispositivo escolhido é mono — veja
+  [Escolhendo o microfone](#escolhendo-o-microfone--interface-de-áudio).
+- Se um cantor aparecer na trilha do outro, é vazamento: afastem os microfones, baixem o ganho
+  da interface e usem fones.
+
 ## Arquitetura
 
 ```
 openjam/
-  model.py        Note / Voice / Song — modelo interno (segundos + altura MIDI)
+  model.py        Note / Voice / Song / Stem — modelo interno (segundos + altura MIDI)
   importers/      um módulo por formato → todos produzem Song (stems.py: pastas/zips de faixas)
   pitch.py        detector YIN em NumPy (<1 cent de erro, ~0,1 ms por quadro)
   lyrics.py       letra sincronizada .lrc (por linha ou por palavra)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
-  audio_io.py     microfone (sounddevice), entrada simulada, síntese da voz-guia
+  audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
-  app.py          interface pygame: piano-roll rolando, afinador, letra, painel de faixas, resultado
+  app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
 tests/            testes automáticos + renderização da interface sem janela
 ```
 
-Fluxo em tempo real (60 vezes por segundo):
+Fluxo em tempo real (60 vezes por segundo, para cada cantor):
 
 ```
-microfone → buffer circular → YIN (2048 amostras) → mediana curta → compensação de latência
-         → Scorer (nota ativa da voz escolhida) → desenho (trilha verde/laranja + afinador)
+microfone/canal → buffer circular → YIN (2048 amostras) → mediana curta → compensação de latência
+               → Scorer (nota ativa da voz do cantor) → desenho (trilha verde/laranja + afinador)
 ```
 
 Toda a saída de som (faixas, acompanhamento, voz-guia) passa pelo `AudioEngine`, e o relógio da
@@ -175,18 +223,18 @@ python -m pytest tests          # ou: python tests/test_openjam.py && python tes
 python tests/render_preview.py  # gera capturas da interface com um "cantor" simulado
 ```
 
-Os testes cobrem: precisão do YIN, UltraStar com dueto/notas douradas/freestyle, MusicXML com
-duas vozes na mesma pauta + ligadura + acorde + andamento, ida e volta MIDI/UltraStar,
-pontuação (cantor afinado, desafinado, uma oitava abaixo, cantando a voz errada) e extração de
-melodia de WAV.
+Cobrem: precisão do YIN; UltraStar (dueto, notas douradas, freestyle); MusicXML (duas vozes na
+mesma pauta, ligadura, acorde, andamento); ida e volta MIDI/UltraStar; pontuação (afinado,
+desafinado, oitava abaixo, voz errada); extração de melodia; faixas separadas (nomes, manifesto,
+zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes).
 
 ## Roteiro (próximos passos)
 
 **Voz**
-- [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
 - [x] Faixas separadas: tocar o resto do grupo e abaixar a sua voz
 - [x] Letra sincronizada `.lrc` em estilo karaokê
 - [x] Dueto com dois microfones (interface de 2 canais)
+- [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
 - [ ] Modo "todas as vozes" para uma pessoa (segue a voz que tem nota a cada momento)
 - [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
@@ -195,8 +243,8 @@ melodia de WAV.
 - [ ] Histórico de progresso (SQLite) e relatório de notas mais desafinadas
 - [ ] Gravar a performance e exportar WAV
 
-**Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`) e o piano-roll:
-- [ ] **Baixo**: monofônico → o mesmo YIN funciona (ajustar `fmin` ≈ 35 Hz, quadro 4096)
+**Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`), o motor multitrack e o piano-roll:
+- [ ] **Baixo**: monofônico → o mesmo YIN funciona (ajustar `fmin` ≈ 35 Hz, quadro 4096); abaixar a faixa do baixo
 - [ ] **Teclado**: entrada **MIDI** (`mido` + `python-rtmidi`) — exato e sem latência; áudio polifônico como alternativa (CQT/chroma)
 - [ ] **Guitarra**: notas soltas com YIN; acordes com chroma/CQT ou modelo leve (ex.: Basic Pitch); exibição em tablatura
 - [ ] **Bateria**: detecção de ataques (onset) + classificação bumbo/caixa/prato por banda de frequência, ou bateria eletrônica via MIDI; pontuação por precisão de tempo (ms) em vez de altura
