@@ -36,7 +36,7 @@ from .guitar import (ONSET_BUFFER, STRING_NAMES, OnsetTracker, PluckScorer, Spec
                      assign_frets, guitar_detector, note_position_label)
 from .model import Song
 from .pitch import YinDetector, midi_to_name
-from .scoring import LEVELS, Scorer, cents_off
+from .scoring import LEVELS, Scorer, cents_off, grade
 
 W, H = 1280, 720
 BG = (18, 20, 28)
@@ -842,16 +842,18 @@ class App:
             x += rect.width + 8
         tt = now - self.latency
         if not self.duet:
+            # em destaque a nota (curva de scoring.grade); discreta, a precisão nas notas
             sc = self.singers[0].scorer
-            pts, _ = sc.total(tt)
-            txt = self.font_mid.render(f"{int(pts):>5} pts  ·  {sc.percent(tt):4.0f}%", True, TEXT)
+            p = sc.percent(tt)
+            txt = self.font_mid.render(f"Nota {grade(p):.0f}", True, TEXT)
             s.blit(txt, (W - txt.get_width() - 16, 10))
+            sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
+            s.blit(sub, (W - txt.get_width() - 28 - sub.get_width(), 20))
         else:
             x = W - 16
             for k in reversed(range(len(self.singers))):
                 sg = self.singers[k]
-                pts, _ = sg.scorer.total(tt)
-                txt = self.font_mid.render(f"C{k + 1} {int(pts)} · {sg.scorer.percent(tt):.0f}%", True,
+                txt = self.font_mid.render(f"C{k + 1} nota {grade(sg.scorer.percent(tt)):.0f}", True,
                                            VOICE_COLORS[sg.voice_idx % 8])
                 x -= txt.get_width()
                 s.blit(txt, (x, 10))
@@ -1077,24 +1079,28 @@ class App:
         t = self.font_mid.render("Resultado", True, TEXT)
         s.blit(t, (box.centerx - t.get_width() / 2, box.top + 18))
         if self.duet:
-            best = max(self.singers, key=lambda sg: sg.scorer.total()[0])
+            best = max(self.singers, key=lambda sg: sg.scorer.percent())
             for k, sg in enumerate(self.singers):
-                pts, _ = sg.scorer.total()
-                crown = "  ★" if sg is best and pts > 0 else ""
+                p = sg.scorer.percent()
+                crown = "  ★" if sg is best and p > 0 else ""
                 line = self.font.render(f"{sg.name} — {self.song.voices[sg.voice_idx].name}: "
-                                        f"{int(pts)} pts ({sg.scorer.percent():.0f}%){crown}", True,
-                                        VOICE_COLORS[sg.voice_idx % 8])
+                                        f"nota {grade(p):.0f}   (precisão nas notas {p:.0f}%){crown}",
+                                        True, VOICE_COLORS[sg.voice_idx % 8])
                 s.blit(line, (box.left + 40, box.top + 64 + 40 * k))
             h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.guitar else 'cantar'} de novo"
                                        " · X trocar as vozes", True, MUTED)
             s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
             return
         for i, (v, sc) in enumerate(zip(self.song.voices, self.scorers)):
-            pts, _ = sc.total()
+            p = sc.percent()
             col = VOICE_COLORS[i % 8]
-            mark = "  ← você" if i == self.voice_idx else ""
-            line = self.font.render(f"{v.name}: {int(pts)} pts ({sc.percent():.0f}%){mark}", True, col)
-            s.blit(line, (box.left + 40, box.top + 64 + 40 * i))
+            mine = i == self.voice_idx
+            line = (self.font_mid if mine else self.font).render(
+                f"{v.name}: nota {grade(p):.0f}" + ("  ← você" if mine else ""), True, col)
+            y = box.top + 62 + 40 * i
+            s.blit(line, (box.left + 40, y))
+            sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
+            s.blit(sub, (box.right - 40 - sub.get_width(), y + line.get_height() - sub.get_height() - 2))
         if self.guitar:
             sc = self.scorers[self.voice_idx]
             line = self.font_small.render(self._timing_summary(sc), True, MUTED)

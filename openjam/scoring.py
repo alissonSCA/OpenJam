@@ -7,6 +7,8 @@ oitava (útil quando um homem canta uma melodia escrita para voz feminina).
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -29,6 +31,17 @@ LEVELS = {
     "avancado": Level("Avançado", 30.0, 0.04, 0.12, 0.5),
 }
 LEVEL_ORDER = ["iniciante", "intermediario", "avancado"]
+
+# Nota mostrada × precisão: curva logarítmica. Sobe rápido no começo (o iniciante vê
+# progresso) e cada vez mais devagar no fim (subir de 90 para 95 custa muito mais que de
+# 50 para 55), sem nunca ficar plana. Com k = 9: 30% → 57, 50% → 74, 70% → 86, 90% → 96.
+GRADE_K = 9.0
+
+
+def grade(precision_pct: float, k: float = GRADE_K) -> float:
+    """Precisão nas notas (0–100%) → nota mostrada (0–100)."""
+    a = min(1.0, max(0.0, precision_pct / 100.0))
+    return 100.0 * math.log1p(k * a) / math.log1p(k)
 DEFAULT_LEVEL = "intermediario"
 
 

@@ -17,7 +17,7 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 - **Menu inicial**: escolha o instrumento e a música numa lista com **busca por título ou artista**.
 
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
-  afinador em cents, pontuação até 10.000 pontos com notas douradas.
+  afinador em cents, **nota de 0 a 100** com notas douradas (ver [Nota](#nota-e-precisão)).
 - **Muitos formatos**: UltraStar, MusicXML (MuseScore, Finale, Sibelius…), MIDI, gravações WAV/MP3
   e **pastas ou zips de faixas separadas**.
 - **Várias vozes**: duetos, coral SATB, melodia + harmonia — escolha qual cantar a qualquer momento.
@@ -288,6 +288,18 @@ python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (tamb
   | Avançado | ±30 cents | ±40 ms | ±120 ms | vale metade |
 
   Na voz, o nível muda a tolerância de afinação.
+
+### Nota e precisão
+
+Durante a música e no resultado aparecem duas coisas: em destaque a **nota** (0 a 100) e,
+discreta, a **precisão nas notas** (a fração das notas acertadas, ponderada; douradas valem o
+dobro). A nota vem da precisão por uma curva logarítmica, `nota = 100 · ln(1 + 9p) / ln(10)`:
+sobe rápido no começo e cada vez mais devagar perto do topo, sem nunca ficar plana — quem
+começa vê progresso, e quem já toca bem ainda tem o que buscar.
+
+| Precisão nas notas | 10% | 30% | 50% | 70% | 90% | 100% |
+|---|---|---|---|---|---|---|
+| Nota | 28 | 57 | 74 | 86 | 96 | 100 |
 
 Para medir a detecção com a **sua** guitarra (o próximo passo do módulo):
 

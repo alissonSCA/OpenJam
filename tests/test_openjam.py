@@ -186,6 +186,16 @@ def test_grade_de_compassos():
     assert su.beats[0] == (0.0, True) and abs(su.beats[1][0] - 0.2) < 1e-9
 
 
+def test_nota_mostrada_curva_logaritmica():
+    from openjam.scoring import grade
+    assert grade(0) == 0 and abs(grade(100) - 100) < 1e-9
+    assert [round(grade(p)) for p in (30, 50, 70, 90)] == [57, 74, 86, 96]
+    # sempre sobe, e cada ponto custa mais quanto mais alto se está
+    passos = [grade(p + 10) - grade(p) for p in range(0, 100, 10)]
+    assert all(x > 0 for x in passos) and passos == sorted(passos, reverse=True)
+    assert grade(-5) == 0 and grade(130) == 100
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
