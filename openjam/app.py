@@ -529,13 +529,15 @@ class App:
         t0 = now - (self.now_x - r.left) / self.pps
         t1 = now + (r.right - self.now_x) / self.pps
 
-        # linhas de tempo (discretas) e de compasso (mais fortes), por baixo das notas
+        # linhas de tempo (discretas) e de compasso (mais fortes), por baixo das notas;
+        # na tablatura só entre a 1ª e a 6ª corda, como numa pauta
+        y_top, y_bot = ((self.string_y(1), self.string_y(6)) if tab else (r.top, r.bottom))
         for bt, is_bar in self.song.beats_between(t0, t1):
             x = round(self.x_of(bt, now))
             if is_bar:
-                pygame.draw.line(s, BAR_LINE, (x, r.top), (x, r.bottom), 2)
+                pygame.draw.line(s, BAR_LINE, (x, y_top), (x, y_bot), 2)
             else:
-                pygame.draw.line(s, BEAT_LINE, (x, r.top), (x, r.bottom), 1)
+                pygame.draw.line(s, BEAT_LINE, (x, y_top), (x, y_bot), 1)
         bar_h = max(6, row_h * 0.7)
 
         if tab:
@@ -554,13 +556,17 @@ class App:
                         pygame.draw.polygon(s, col, [(x, y - 10), (x - 5, y), (x + 5, y)])
 
         # linha do "agora" + bolinha de cada cantor (anel na cor da voz no dueto)
-        pygame.draw.line(s, NOW, (self.now_x, r.top), (self.now_x, r.bottom), 2)
+        if tab:   # na tablatura, só um pouco além da 1ª e da 6ª corda
+            pygame.draw.line(s, NOW, (self.now_x, y_top - 26), (self.now_x, y_bot + 26), 2)
+        else:
+            pygame.draw.line(s, NOW, (self.now_x, r.top), (self.now_x, r.bottom), 2)
         if tab:
             self._draw_tab_now(now)
         else:
             self._draw_pitch_balls(now)
         s.set_clip(clip)
-        pygame.draw.rect(s, GRID_C, r, 1)
+        if not tab:     # na tablatura, sem moldura: as linhas de cima/baixo pareciam cordas
+            pygame.draw.rect(s, GRID_C, r, 1)
 
         self._draw_header(now)
         self._draw_lyrics(now)
