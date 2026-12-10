@@ -11,6 +11,22 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 | 3 | Acordes: *verificar* o acorde esperado (chroma/CQT), cifras ChordPro | — |
 | 4 | Ritmo de batida; técnicas (bend, slide, hammer-on, vibrato) | — |
 
+## Decisões que valem para o programa todo (voz e guitarra)
+
+- **Nota mostrada × precisão**: `nota = 100 · ln(1 + 9p) / ln(10)` (logarítmica, k = 9, escolhida
+  comparando com raiz, potência 0,7, seno e quadrática — as duas últimas ficam planas no topo e
+  tiram o desafio de quem já é bom). Na tela: "Nota N" em destaque, "precisão nas notas P%"
+  discreta. Nunca chamar a precisão de "pontuação real".
+- **Níveis** (Iniciante / Intermediário / Avançado) mudam a régua — afinação ±60/50/30 cents,
+  tempo cheio até ±150/80/40 ms, palhetada conta até ±250/150/120 ms, ligado sem palhetada
+  vale cheio/cheio/metade. Botão discreto no menu (F4), salvo em `~/.config/openjam/config.json`.
+  Um perfil por computador até existirem usuários.
+- **Latência calibrada** por instrumento (F3 / `--calibrar`): 4 cliques de contagem + 8 medidos,
+  mediana de ataque − clique; rejeita se < 5 cliques ou espalhamento > 25 ms.
+- **Entrada**: análise sempre no sinal limpo (DI). O som que se ouve pode ter efeitos: no Linux,
+  Guitarix (ou outro plugin) e o OpenJam leem o mesmo canal pelo PipeWire; com pedaleira, um
+  divisor de sinal manda uma cópia limpa para a interface.
+
 ## Etapa 1 — decisões
 
 **Entrada.** Guitarra direto na interface (DI, entrada Hi-Z), canal 1. Sinal limpo, sem eco
