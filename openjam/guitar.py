@@ -169,38 +169,105 @@ class _PluckState:
     onsets: list = field(default_factory=list)   # palhetadas candidatas (a melhor vale)
 
 
-def masked_by_lower_string(frame: np.ndarray, sr: int, detected_midi: float,
-                           expected_midi: float, min_db: float = 5.0) -> Optional[float]:
-    """Uma corda grave que continua soando "engole" a nota nova quando a nova é um
-    harmônico dela (Si3 = 3º harmônico do Mi2 solto, Mi4 = 4º...): o período da mistura
-    é o da corda grave e o YIN responde Mi2. Se a nota esperada é o harmônico k (2..8)
-    da detectada e o pico dela se destaca ≥ `min_db` dos harmônicos vizinhos da corda
-    grave, ela está mesmo soando: devolve a altura medida (MIDI). Senão, None.
-    Medido nas gravações reais: nota nova 6–15 dB; só a corda grave ≤ 4 dB."""
-    f_det, f_exp = midi_to_hz(detected_midi), midi_to_hz(expected_midi)
-    k = f_exp / f_det
-    kr = round(k)
-    if not 2 <= kr <= 8 or abs(1200 * math.log2(k / kr)) > 35:
-        return None
-    x = np.asarray(frame, np.float64)
-    n_fft = 16384
-    spec = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(len(x)), n_fft))
-    df = sr / n_fft
+class SpectrumHistory:
+    """Espectros dos últimos quadros (≈ 0,6 s), para comparar "antes" e "depois" de uma
+    palhetada (ver verify_expected)."""
 
-    def peak(f):
-        i = int(round(f / df))
-        lo, hi = max(1, i - 4), min(len(spec) - 1, i + 5)
-        j = lo + int(np.argmax(spec[lo:hi]))
-        return spec[j], j
+    N = 4096          # amostras por quadro: resolve semitons a partir do 2º harmônico no Mi2
+    NFFT = 16384
 
-    m, j = peak(f_det * kr)
-    side = 0.5 * (peak(f_det * (kr - 1))[0] + peak(f_det * (kr + 1))[0])
-    if m <= 0 or 20 * math.log10(m / (side + 1e-12)) < min_db:
+    def __init__(self, sr: int = 44100, keep: float = 0.6):
+        from collections import deque
+        self.sr = sr
+        self.items = deque()
+        self.keep = keep
+        self._win = np.hanning(self.N)
+
+    def push(self, t: float, frame: np.ndarray) -> None:
+        x = np.asarray(frame[-self.N:], np.float64)
+        if len(x) < self.N:
+            return
+        self.items.append((t, np.abs(np.fft.rfft((x - x.mean()) * self._win, self.NFFT))))
+        while self.items and self.items[0][0] < t - self.keep:
+            self.items.popleft()
+
+    def clear(self) -> None:
+        self.items.clear()
+
+    def before(self, t: float):
+        """Espectro do último quadro que termina antes de t (ou None)."""
+        out = None
+        for tt, sp in self.items:
+            if tt <= t:
+                out = sp
+            else:
+                break
+        return out
+
+    def latest(self):
+        return self.items[-1][1] if self.items else None
+
+
+def _harmonic_sum(spec: np.ndarray, midi: float, sr: int, nfft: int, n_harm: int = 6):
+    f0 = midi_to_hz(midi)
+    df = sr / nfft
+    tot = 0.0
+    for h in range(1, n_harm + 1):
+        f = h * f0
+        if f > 5000:
+            break
+        i = f / df
+        lo, hi = int(i * 0.985), int(math.ceil(i * 1.015)) + 1
+        tot += float(spec[lo:hi].max()) / math.sqrt(h)
+    return tot
+
+
+def verify_expected(hist: SpectrumHistory, onset: float, expected_midi: float,
+                    min_share: float = 0.4) -> Optional[float]:
+    """A nota esperada foi a que a palhetada trouxe? Confere na ENERGIA NOVA: o espectro de
+    agora menos o de antes da palhetada (o que já soava — cordas soltas deixadas soando —
+    some na diferença). Testa todas as notas de Mi2 até uma oitava acima da esperada pela
+    soma de harmônicos; aceita se a esperada vence e se boa parte (`min_share`) da energia
+    dela é nova. Devolve a altura medida (MIDI) ou None.
+
+    É o que resolve os arpejos com cordas soando juntas, onde o YIN (monofônico) falha:
+    nas gravações reais, cordas soltas deixadas soando — Ré3, Si3 e Mi4 sem altura ou lidos
+    como Mi2 pelo YIN — são todas reconhecidas; e um Mi2 tocado no lugar de Si3/Mi4/Mi3/Si2,
+    ou um semitom errado, não é aceito."""
+    before, now = hist.before(onset - 0.005), hist.latest()
+    if before is None or now is None:
         return None
-    a, b, c = spec[j - 1], spec[j], spec[j + 1]          # pico com interpolação parabólica
+    sr, nfft = hist.sr, hist.NFFT
+    new = np.maximum(0.0, now - before)
+    exp = int(round(expected_midi))
+    scores = {m: _harmonic_sum(new, m, sr, nfft) for m in range(min(GUITAR_RANGE[0] - 2, exp - 12), exp + 13)}
+    if max(scores, key=scores.get) != exp:
+        return None
+    if scores[exp] < min_share * (_harmonic_sum(now, exp, sr, nfft) + 1e-12):
+        return None
+    # oitava abaixo tocada? Ela tem os harmônicos da esperada (os pares) e mais os ímpares:
+    # se os ímpares dela também são energia nova, quem soou foi a oitava de baixo.
+    # (real: oitava abaixo tocada 0,42–0,56; nota certa ≤ 0,03)
+    f_sub, df = midi_to_hz(expected_midi - 12), sr / nfft
+    odd = 0.0
+    for k in (1, 3, 5):
+        i = k * f_sub / df
+        odd += float(new[int(i * 0.985):int(math.ceil(i * 1.015)) + 1].max()) / math.sqrt(k)
+    if odd > 0.2 * scores[exp]:
+        return None
+    # altura medida: pico mais forte entre os 4 primeiros harmônicos, com interpolação
+    f0, df = midi_to_hz(expected_midi), sr / nfft
+    best = None
+    for h in range(1, 5):
+        i = h * f0 / df
+        lo, hi = int(i * 0.985), int(math.ceil(i * 1.015)) + 1
+        j = lo + int(np.argmax(now[lo:hi]))
+        if best is None or now[j] > best[0]:
+            best = (now[j], j, h)
+    _, j, h = best
+    a, b, c = now[j - 1], now[j], now[j + 1]
     den = a - 2 * b + c
-    jj = j + (0.5 * (a - c) / den if abs(den) > 1e-12 else 0.0)
-    f = jj * df
+    f = (j + (0.5 * (a - c) / den if abs(den) > 1e-12 else 0.0)) * df / h
     return 69.0 + 12.0 * math.log2(f / 440.0) if f > 0 else None
 
 
@@ -260,34 +327,39 @@ class PluckScorer:
         self.state.setdefault(id(n), _PluckState()).onsets.append(t)
         return n
 
-    def _cents(self, played_midi: Optional[float], n: Note, frame) -> Optional[float]:
+    def _cents(self, t: float, played_midi: Optional[float], n: Note, spectra) -> Optional[float]:
         from .scoring import cents_off
-        if played_midi is None:
-            return None
-        c = cents_off(played_midi, n.midi, self.octave_free)
-        if abs(c) > self.tolerance_cents and frame is not None:
-            fixed = masked_by_lower_string(frame, self.sr, played_midi, n.midi)
-            if fixed is not None:
-                self.last_fixed = fixed
-                return cents_off(fixed, n.midi, self.octave_free)
+        c = None if played_midi is None else cents_off(played_midi, n.midi, self.octave_free)
+        if (c is None or abs(c) > self.tolerance_cents) and spectra is not None:
+            # YIN sem altura ou com outra nota: várias cordas soando? Confere a energia nova.
+            st = self.state.get(id(n))
+            ons = [o for o in (st.onsets if st else []) if o <= t - self.attack + 1e-9]
+            ref = max(ons) if ons else n.start
+            if ref + self.attack <= t <= ref + self.attack + self.judge:
+                fixed = verify_expected(spectra, ref, n.midi)
+                if fixed is not None:
+                    self.last_fixed = fixed
+                    return cents_off(fixed, n.midi, self.octave_free)
         return c
 
-    def feed(self, t: float, played_midi: Optional[float], frame=None) -> Optional[float]:
+    def feed(self, t: float, played_midi: Optional[float], spectra=None) -> Optional[float]:
         """Registra um quadro de altura; devolve o desvio em cents da nota ativa.
-        Com `frame` (o áudio do quadro), confere se a nota esperada está soando mesmo
-        quando uma corda grave mascara a detecção (ver masked_by_lower_string)."""
+        Com `spectra` (SpectrumHistory), quando o YIN não confirma a nota esperada,
+        confere se ela foi a que a palhetada trouxe (verify_expected) — arpejos com cordas
+        soando juntas."""
         self.last_fixed = None
-        for n in self._candidates(t):
-            self.state.setdefault(id(n), _PluckState()).frames.append(
-                (t, self._cents(played_midi, n, frame)))
         cur = self.voice.note_at(t)
-        if cur is None or played_midi is None:
+        c_cur = None
+        for n in self._candidates(t):
+            c = self._cents(t, played_midi, n, spectra)
+            self.state.setdefault(id(n), _PluckState()).frames.append((t, c))
+            if n is cur:
+                c_cur = c
+        if cur is None:
             return None
-        fixed_before = self.last_fixed
-        c = self._cents(played_midi, cur, frame)
-        if fixed_before is not None and self.last_fixed is None:
-            self.last_fixed = fixed_before
-        return c
+        if all(n is not cur for n in self._candidates(t)):
+            c_cur = self._cents(t, played_midi, cur, spectra)
+        return c_cur
 
     def _prev_same(self, note: Note) -> bool:
         notes = self.voice.notes

@@ -260,9 +260,11 @@ python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (tamb
   detecta cada **palhetada** (marcas ▲ na base) e avalia a altura logo depois dela.
   Nota = altura certa × tempo certo (até ±50 ms vale tudo; até ±150 ms vale parte). Deixar a nota
   anterior soando não vale para uma nota repetida: palhete de novo.
+- **Cordas soando juntas** (arpejos, cordas soltas deixadas soando) são conferidas pela energia
+  nova de cada palhetada, já que o detector de altura sozinho só segue uma nota.
 - **Oitava importa** (é outra casa ou outra corda): a oitava livre começa desligada (`O` liga).
-- **Tablatura**: as 6 cordas (1ª, Mi agudo, em cima) e cada nota na sua corda com o **número da
-  casa**. Corda e casa são escolhidas automaticamente para a mão andar o mínimo (1ª posição
+- **Tablatura**: as 6 cordas (1ª, Mi agudo, em cima), **cada uma com sua cor**, e cada nota na sua
+  corda com o **número da casa**; a corda da nota atual fica acesa. Corda e casa são escolhidas automaticamente para a mão andar o mínimo (1ª posição
   sempre que dá; corda solta não move a mão). `T` alterna com o piano-roll.
 - A **guia** (`G`) toca as notas com timbre de corda pinçada.
 - No fim, o resultado mostra o **atraso mediano** das palhetadas e as palhetadas fora de hora —

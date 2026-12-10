@@ -32,8 +32,8 @@ import pygame
 
 from .audio_io import render_guide
 from .engine import AudioEngine, Track, resample
-from .guitar import (ONSET_BUFFER, STRING_NAMES, OnsetTracker, PluckScorer, assign_frets,
-                     guitar_detector, note_position_label)
+from .guitar import (ONSET_BUFFER, STRING_NAMES, OnsetTracker, PluckScorer, SpectrumHistory,
+                     assign_frets, guitar_detector, note_position_label)
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import Scorer, cents_off
@@ -49,6 +49,9 @@ MISS = (255, 150, 60)
 NOW = (255, 255, 255)
 BAR_LINE = (92, 100, 132)    # separa os compassos
 BEAT_LINE = (44, 49, 67)     # separa os tempos (discreta)
+# cores das cordas na tablatura (1 = Mi agudo … 6 = Mi grave), no espírito do Rocksmith
+STRING_COLORS = {1: (190, 110, 255), 2: (90, 210, 120), 3: (255, 150, 50),
+                 4: (80, 150, 255), 5: (240, 210, 70), 6: (235, 80, 90)}
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
 GUIDE_MODES = ["desligada", "sua voz", "todas"]
@@ -94,10 +97,12 @@ class Singer:
         if instrument == "guitarra":
             self.detector = guitar_detector(sr)
             self.onset_tracker: Optional[OnsetTracker] = OnsetTracker(sr)
+            self.spectra: Optional[SpectrumHistory] = SpectrumHistory(sr)
             self.scorers = [PluckScorer(v, tolerance, octave_free, sr=sr) for v in song.voices]
         else:
             self.detector = YinDetector(sr, threshold=0.15, min_rms=0.008)
             self.onset_tracker = None
+            self.spectra = None
             self.scorers = [Scorer(v, tolerance, octave_free) for v in song.voices]
 
     @property
@@ -111,6 +116,7 @@ class Singer:
         self.onsets.clear()
         if self.onset_tracker is not None:
             self.onset_tracker.reset()
+            self.spectra.clear()
 
 
 class App:
@@ -333,6 +339,7 @@ class App:
             sg.onsets.clear()
             if sg.onset_tracker is not None:
                 sg.onset_tracker.reset()
+                sg.spectra.clear()
 
     def restart(self):
         for sg in self.singers:
@@ -455,6 +462,7 @@ class App:
                 buf = sg.inp.latest(max(self.frame, ONSET_BUFFER), t)
                 x = buf[-self.frame:]
                 if self.clock.running or t > 0:
+                    sg.spectra.push(t - self.latency, buf)
                     for to in sg.onset_tracker.update(buf, t):
                         sg.onsets.append(to - self.latency)
                         for sc in sg.scorers:
@@ -473,7 +481,7 @@ class App:
                 if not (self.clock.running or t > 0):
                     c = None
                 elif sg.onset_tracker is not None:      # guitarra: confere corda grave soando
-                    c = sc.feed(ts, smooth, x)
+                    c = sc.feed(ts, smooth, sg.spectra)
                     if i == sg.voice_idx and sc.last_fixed is not None:
                         sg.current_pitch = sc.last_fixed
                 else:
@@ -515,7 +523,7 @@ class App:
         if not tab:
             self._draw_pitch_rows(row_h)
         else:
-            self._draw_tab_strings()
+            self._draw_tab_strings(now)
 
         clip = s.get_clip(); s.set_clip(r)
         t0 = now - (self.now_x - r.left) / self.pps
@@ -581,19 +589,42 @@ class App:
         gap = r.height / 6.6
         return r.top + gap * 0.8 + (corda - 1) * gap
 
-    def _draw_tab_strings(self):
+    def _tab_target(self, now):
+        """Nota da sua voz que está soando agora ou é a próxima (para destacar a corda)."""
+        v = self.song.voices[self.voice_idx]
+        tt = now - self.latency
+        n = v.note_at(tt)
+        if n is None:
+            n = next((m for m in v.notes if m.start >= tt), None)
+            if n is not None and n.start - tt > 1.5:
+                n = None
+        return n
+
+    def _draw_tab_strings(self, now: float = 0.0):
+        """As 6 cordas, cada uma com sua cor (a mesma das notas tocadas nela), espessura
+        de acordo com o calibre, e um selo à esquerda com o número e o nome da corda. A
+        corda da nota atual/próxima fica acesa."""
         s, r = self.screen, self.roll
+        target = self._tab_target(now)
+        hot = target.string if target is not None else None
         for corda in range(1, 7):
             y = self.string_y(corda)
-            thick = 1 + (corda - 1) // 2          # cordas graves mais grossas
-            pygame.draw.line(s, (78, 84, 108), (r.left, y), (r.right, y), thick)
-            lab = self.font.render(STRING_NAMES[6 - corda], True, TEXT if corda in (1, 6) else MUTED)
-            s.blit(lab, (r.left - lab.get_width() - 10, y - lab.get_height() / 2))
-            num = self.font_small.render(str(corda), True, MUTED)
-            s.blit(num, (r.left - lab.get_width() - num.get_width() - 16, y - num.get_height() / 2 + 1))
+            col = STRING_COLORS[corda]
+            lit = corda == hot
+            thick = 1 + (corda - 1) // 2 + (1 if lit else 0)
+            pygame.draw.line(s, col if lit else dim(col, 0.45), (r.left, y), (r.right, y), thick)
+            # selo: círculo com o número + nome da nota da corda solta
+            cx = r.left - 52
+            pygame.draw.circle(s, col if lit else dim(col, 0.6), (cx, int(y)), 13)
+            num = self.font.render(str(corda), True, BG)
+            s.blit(num, (cx - num.get_width() / 2, y - num.get_height() / 2))
+            lab = self.font.render(STRING_NAMES[6 - corda], True, col if lit else dim(col, 0.8))
+            s.blit(lab, (cx + 17, y - lab.get_height() / 2))
 
     def _draw_tab(self, now, t0, t1):
-        """Notas sobre as cordas: barra com a duração + círculo com o número da casa."""
+        """Notas sobre as cordas, na cor da corda: barra com a duração + círculo com o
+        número da casa. Depois de tocada, a barra se pinta de verde/laranja e o círculo
+        ganha um anel com o resultado."""
         s = self.screen
         rad = int(min(17, self.roll.height / 6.6 * 0.36))
         bar_h = max(8, int(rad * 1.1))
@@ -601,29 +632,31 @@ class App:
         order = [i for i in range(len(self.song.voices)) if i not in sung] + sung
         for vi in order:
             v = self.song.voices[vi]
-            base = VOICE_COLORS[vi % len(VOICE_COLORS)]
             sel = vi in sung
             for n in v.notes:
                 if n.end < t0 or n.start > t1 or n.string is None:
                     continue
+                base = STRING_COLORS[n.string]
                 x0, x1 = self.x_of(n.start, now), self.x_of(n.end, now)
                 y = self.string_y(n.string)
                 rect = pygame.Rect(x0, y - bar_h / 2, max(3, x1 - x0), bar_h)
                 if not sel:
-                    pygame.draw.rect(s, dim(base, 0.35), rect, border_radius=bar_h // 2)
+                    pygame.draw.rect(s, dim(base, 0.3), rect, border_radius=bar_h // 2)
                     continue
-                pygame.draw.rect(s, dim(base, 0.5), rect, border_radius=bar_h // 2)
+                pygame.draw.rect(s, dim(base, 0.45), rect, border_radius=bar_h // 2)
                 acc = self.singer_of(vi).scorers[vi].note_accuracy(n)
                 done = acc is not None and n.start < now - self.latency
-                col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3)) if done else base
+                res = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3)) if done else None
                 if done:
                     prog = min(1.0, (now - self.latency - n.start) / max(1e-6, n.duration))
                     fill = rect.copy(); fill.width = max(1, int(rect.width * prog))
-                    pygame.draw.rect(s, col, fill, border_radius=bar_h // 2)
-                # círculo da casa, no início da nota
-                edge = (255, 215, 0) if n.golden else (235, 238, 248)
-                pygame.draw.circle(s, col, (int(x0), int(y)), rad)
-                pygame.draw.circle(s, edge, (int(x0), int(y)), rad, 2)
+                    pygame.draw.rect(s, res, fill, border_radius=bar_h // 2)
+                c = (int(x0), int(y))
+                pygame.draw.circle(s, base, c, rad)
+                if n.golden:
+                    pygame.draw.circle(s, (255, 215, 0), c, rad + 2, 2)
+                if res is not None:
+                    pygame.draw.circle(s, res, c, rad + 4, 4)
                 num = self.font.render(str(n.fret), True, BG)
                 s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
 
@@ -1001,7 +1034,8 @@ class App:
         tname = midi_to_name(target.midi, pt=True) if target else "—"
         s.blit(self.font_big.render(tname, True, VOICE_COLORS[self.voice_idx % 8]), (px, top + 124))
         if self.guitar and target is not None:
-            s.blit(self.font_small.render(note_position_label(target), True, MUTED), (px, top + 176))
+            pcol = STRING_COLORS.get(target.string, MUTED) if target.string else MUTED
+            s.blit(self.font.render(note_position_label(target), True, pcol), (px, top + 176))
         # medidor de cents
         my = top + 220
         c = self.current_cents

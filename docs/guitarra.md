@@ -5,7 +5,7 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 1 | Notas soltas (melodias, riffs, escalas): altura + palhetada, afinador, gravar/analisar | **feito** |
-| 1b | Medir com gravações reais (DI) e calibrar os limiares | **feito** (7 de 8 gravações; falta a demo tocada junto) |
+| 1b | Medir com gravações reais (DI) e calibrar os limiares | **feito** (8 gravações) |
 | 2a | Tela em tablatura: 6 cordas, número da casa em cada nota, digitação automática | **feito** |
 | 2b | Tablatura vinda do arquivo: MusicXML com `<string>/<fret>`, Guitar Pro (PyGuitarPro) | — |
 | 3 | Acordes: *verificar* o acorde esperado (chroma/CQT), cifras ChordPro | — |
@@ -76,8 +76,7 @@ O sintético é otimista: o próximo passo é repetir isso com gravações reais
 
 ## Etapa 1b — o que as gravações reais mostraram
 
-Guitarra DI na HD-II (canal 1), 7 gravações (a 08, demo tocada junto, saiu quase muda e precisa
-ser refeita). Nível bom: pico −3 a −11 dBFS, ruído de fundo −66 a −90 dB, silêncio com pico −47 dBFS.
+Guitarra DI na HD-II (canal 1), 8 gravações. Nível bom: pico −3 a −11 dBFS, ruído de fundo −66 a −90 dB, silêncio com pico −47 dBFS.
 
 | Gravação | Antes | Depois dos ajustes |
 |---|---|---|
@@ -88,7 +87,8 @@ ser refeita). Nível bom: pico −3 a −11 dBFS, ruído de fundo −66 a −90 
 | 05 ligados | hammer-on/pull-off sem palhetada: corretamente *não* são ataques; a altura segue (Lá→Si→Dó) | — |
 | 06 palm mute | 16/16, alturas exatas | 100% |
 | 07 silêncio | 0 ataques | 0 ataques |
-| 02 tocado contra a nota errada (Si3/Mi4/Mi3/Si4 esperados) | — | 2% (não aceita o Mi2 como harmônico) |
+| 02 tocado contra a nota errada (Si3/Mi4/Mi3/Si4 esperados) | — | 0% (não aceita o Mi2 nem como harmônico nem como oitava) |
+| 08 demo tocada junto (44 notas) | 88,9% — cordas soltas deixadas soando: Ré3, Si3, Mi4 = 0 | **93,2%**; ataque mediano ~40 ms atrasado |
 
 Ajustes feitos:
 
@@ -96,15 +96,25 @@ Ajustes feitos:
    20–50 ms antes (a palheta toca a corda para abafar a anterior). Cada ataque agora só é
    confirmado ~50 ms depois, e só vale se chegar a 12 dB do pico seguinte. Somado a um período
    refratário de 120 ms (um repique só conta se for tão forte quanto a palhetada anterior).
-2. **Corda grave soando "engole" a nota nova.** Com o Mi2 soando, o Si3 (3º harmônico) e o Mi4 (4º)
-   fazem a mistura ter o período do Mi2 — o YIN responde Mi2. Na pontuação (que sabe a nota
-   esperada), quando a detectada é um sub-harmônico da esperada, confere-se no espectro se o pico
-   da esperada se destaca dos harmônicos vizinhos da corda grave: nota nova 6–15 dB, só a corda
-   grave ≤ 4,5 dB → limiar de 5 dB (`masked_by_lower_string`).
+2. **Cordas soando juntas (arpejo, cordas soltas deixadas soando).** O YIN é monofônico: com o
+   Mi2 soando, o Si3 e o Mi4 (harmônicos dele) fazem a mistura ter o período do Mi2; com Mi2 + Lá2
+   + Ré3 ele nem acha período. Na pontuação (que sabe a nota esperada), quando o YIN não confirma,
+   `verify_expected` olha só a **energia nova**: espectro de agora (quadro de 4096) menos o de
+   antes da palhetada — o que já soava some. Entre todas as notas de Mi2 a uma oitava acima da
+   esperada, pela soma de harmônicos, a esperada tem de vencer, e ≥ 40% da energia dela tem de
+   ser nova. Contra a confusão de oitava: se os harmônicos ímpares da oitava de baixo também são
+   novos, quem soou foi a oitava de baixo (real: 0,42–0,56 quando foi; ≤ 0,03 quando não).
+   Na 08 (demo), Ré3/Sol3/Si3/Mi4 soltos com as outras cordas soando passaram a ser reconhecidos;
+   semitom errado e oitava errada continuam rejeitados.
 3. **Janela de altura menor**: 50–250 ms depois da palhetada (antes 50–350). A identidade da nota
    está no começo; o fim do decaimento só atrapalhava (e é onde a nota nova perde para a corda grave).
 4. **Várias palhetadas candidatas por nota**: um ruído de mão perto do início não "rouba" a
    palhetada de verdade — vale a candidata que dá a maior nota.
+
+Ainda falta: uma palhetada fraca com várias cordas soando alto sobe só ~7 dB nos agudos e não
+vira ataque (o Si3 solto na 08) — a nota recebe 0,5 como "ligado". Baixar o limiar para 7 dB
+pega esse caso mas cria ataques falsos no palm mute e nas notas repetidas; fica para depois
+(detecção de ataque por nota esperada, no mesmo espírito do verify_expected).
 
 Observações para depois: as notas saem sistematicamente +5 a +12 cents no ataque (palhetada forte;
 normal) e até +40 cents nas casas altas das cordas graves e nos ligados com força — perto da
@@ -113,9 +123,12 @@ tolerância de 50 cents. Ruídos sem altura ("?") aparecem ao mexer a mão; não
 ## Etapa 2a — tablatura na tela
 
 As 6 cordas na horizontal (1ª, Mi agudo, em cima, como na tablatura escrita) e cada nota sobre a
-sua corda: barra com a duração e um círculo com o **número da casa** no início. A barra se pinta
-de verde/laranja conforme a nota; na linha do "agora", um anel na corda da nota esperada mostra
-se o que soa está afinado com ela. `T` alterna com o piano-roll.
+sua corda: barra com a duração e um círculo com o **número da casa** no início. **Cada corda tem
+uma cor** (6 Mi vermelho, 5 Lá amarelo, 4 Ré azul, 3 Sol laranja, 2 Si verde, 1 Mi roxo) usada na
+linha, no selo com o número/nome à esquerda, nas notas e na posição escrita no painel; a corda da
+nota atual/próxima fica acesa. Depois de tocada, a barra se pinta de verde/laranja e o círculo
+ganha um anel com o resultado; na linha do "agora", um anel na corda da nota esperada mostra se
+o que soa está afinado com ela. `T` alterna com o piano-roll.
 
 Corda e casa vêm de `assign_frets` (programação dinâmica): a mão fica numa caixa de 4 casas;
 notas dentro dela são de graça, sair custa um deslocamento (mais barato depois de pausa); corda

@@ -170,6 +170,21 @@ def test_digitacao_tablatura():
     assert (ns[0].string, ns[0].fret) == (2, 5) and ns[1].fret is not None
 
 
+def test_arpejo_com_cordas_soando_juntas():
+    """As 6 cordas soltas deixadas soando (polifonia): o YIN se perde a partir da 3ª, mas a
+    pontuação confere a energia nova de cada palhetada (verify_expected)."""
+    notas = [Note(0.5 + 0.6 * k, 0.5 + 0.6 * k + 0.55, m) for k, m in enumerate((40, 45, 50, 55, 59, 64))]
+    x = np.zeros(int(5.5 * SR), np.float32)
+    for k, n in enumerate(notas):
+        y = synth_pluck(n.midi, 5.0 - n.start, SR, amp=0.25, seed=k, decay=2.0)
+        i = int(n.start * SR)
+        x[i:i + len(y)] += y[: len(x) - i]
+    s = Song(voices=[Voice("g", notas)])
+    sc = _tocar(s, x).scorers[0]
+    assert all((sc.note_accuracy(n) or 0) > 0.9 for n in notas), \
+        [round(sc.note_accuracy(n) or 0, 2) for n in notas]
+
+
 def test_corda_grave_soando_nao_engole_a_nota_nova():
     """Mi2 continua soando e toca-se o Si3 (3º harmônico dele): o YIN responde Mi2, mas a
     pontuação confere no espectro que o Si3 está soando. Tocar só o Mi2 continua errado."""
