@@ -42,7 +42,9 @@ python -m openjam                                      # menu: escolha instrumen
 
 - **Linux**: para o OpenJam aparecer no menu de aplicativos com o ícone (no Wayland a dock só
   mostra o ícone assim), rode uma vez `python -m openjam --instalar-atalho`
-  (`--remover-atalho` desfaz).
+  (`--remover-atalho` desfaz). O atalho roda o OpenJam da pasta do repositório, então um
+  `git pull` já atualiza o que o ícone abre. Aberto pelo ícone, as mensagens vão para
+  `~/.cache/openjam/openjam.log`.
 - **Linux**: o `sounddevice` precisa do PortAudio → `sudo apt install libportaudio2`
   (Fedora: `sudo dnf install portaudio`; Arch: `sudo pacman -S portaudio`).
 - **Windows/macOS**: o PortAudio já vem junto com o `sounddevice`.

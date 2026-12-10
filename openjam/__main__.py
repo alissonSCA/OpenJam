@@ -20,7 +20,23 @@ import os
 import sys
 
 
+def _log_if_no_terminal() -> None:
+    """Aberto pelo ícone do menu não há terminal: as mensagens (e erros) vão para
+    ~/.cache/openjam/openjam.log, recriado a cada execução."""
+    if sys.stderr is not None and sys.stderr.isatty():
+        return
+    try:
+        d = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "openjam")
+        os.makedirs(d, exist_ok=True)
+        f = open(os.path.join(d, "openjam.log"), "w", buffering=1, encoding="utf-8")
+        sys.stdout = sys.stderr = f
+    except OSError:
+        pass
+
+
 def main(argv=None):
+    if argv is None and os.environ.get("OPENJAM_LOG", "1") != "0":
+        _log_if_no_terminal()
     ap = argparse.ArgumentParser(prog="openjam", description="Treino de canto com afinação em tempo real")
     ap.add_argument("arquivo", nargs="?",
                     help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
