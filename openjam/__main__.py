@@ -1,7 +1,9 @@
 """Linha de comando do OpenJam.
 
 Exemplos:
-  python -m openjam                          # música demo (Ode à Alegria, 2 vozes)
+  python -m openjam                          # menu: escolher instrumento e música (com busca)
+  python -m openjam --biblioteca ~/Karaoke   # idem, procurando músicas também nessa pasta
+  python -m openjam --demo                   # música demo direto (Ode à Alegria, 2 vozes)
   python -m openjam musica.txt               # UltraStar (karaokê)
   python -m openjam coral.musicxml --voz 2   # cantar a 2ª voz
   python -m openjam musica.mid --audio playback.mp3
@@ -22,6 +24,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="openjam", description="Treino de canto com afinação em tempo real")
     ap.add_argument("arquivo", nargs="?",
                     help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
+    ap.add_argument("--biblioteca", action="append", metavar="PASTA", default=[],
+                    help="pasta com músicas para o menu (pode repetir; também: ~/Músicas/OpenJam "
+                         "e a variável OPENJAM_BIBLIOTECA)")
+    ap.add_argument("--demo", action="store_true", help="abre a música demo direto, sem o menu")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
     ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
     ap.add_argument("--voz", type=int, default=1, help="voz que você (ou o cantor 1) vai cantar (1, 2, ...)")
@@ -53,6 +59,9 @@ def main(argv=None):
     from .demo import demo_song
     from .importers import load_song
 
+    if not a.arquivo and not a.demo and not a.info:
+        return _menu(a)
+
     song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else demo_song()
     if a.transpor:
         song.transpose(a.transpor)
@@ -61,13 +70,23 @@ def main(argv=None):
         print(f"Letra: {len(song.lyrics)} linhas sincronizadas (.lrc)")
     if a.info:
         return 0
+    try:
+        app = _make_app(a, song)
+    except RuntimeError as e:
+        print(e); return 1
+    app.run()
+    return 0
 
+
+def _open_inputs(a):
+    """Abre o(s) microfone(s) — ou os WAVs de --simular. Devolve (inp, inp2, sr, latência).
+    Levanta RuntimeError com uma mensagem amigável se não conseguir."""
     sr = 44100
     inp2 = None
     try:
         canais = [int(c) - 1 for c in a.canais.split(",") if c.strip()]
     except ValueError:
-        print("--canais deve ser algo como 1 ou 1,2"); return 1
+        raise RuntimeError("--canais deve ser algo como 1 ou 1,2")
     if not a.dueto:
         canais = canais[:1]
     elif len(canais) < 2:
@@ -80,29 +99,27 @@ def main(argv=None):
         if a.dueto:
             sig2, _ = read_audio(a.simular2) if a.simular2 else (sig, sr)
             inp2 = FileInput(sig2, sr)
-        latency = 0.0
+        return inp, inp2, sr, 0.0
+    try:
+        from .audio_io import MicInput
+    except OSError as e:
+        raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
+    dev = a.dispositivo
+    if dev is not None and dev.isdigit():
+        dev = int(dev)
+    mic = MicInput(sr, device=dev, channels=tuple(canais))
+    if a.dueto:
+        inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
+        print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
     else:
-        try:
-            from .audio_io import MicInput
-        except OSError as e:
-            print("Erro ao acessar o áudio (PortAudio):", e)
-            return 1
-        dev = a.dispositivo
-        if dev is not None and dev.isdigit():
-            dev = int(dev)
-        try:
-            mic = MicInput(sr, device=dev, channels=tuple(canais))
-        except RuntimeError as e:
-            print(e); return 1
-        if a.dueto:
-            inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
-            print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
-        else:
-            inp = mic.channel(canais[0]) if canais[0] != 0 else mic
-        latency = a.latencia / 1000.0
+        inp = mic.channel(canais[0]) if canais[0] != 0 else mic
+    return inp, inp2, sr, a.latencia / 1000.0
 
+
+def _make_app(a, song):
     from .app import App
     from .engine import AudioEngine
+    inp, inp2, sr, latency = _open_inputs(a)
     out = a.saida
     if out is not None and out.isdigit():
         out = int(out)
@@ -114,9 +131,50 @@ def main(argv=None):
               tolerance=a.tolerancia, engine=engine,
               second_input=inp2, voice2=a.voz2 - 1)
     app.transpose = a.transpor
-    app.run()
-    return 0
+    return app
 
+
+def _menu(a) -> int:
+    """Menu inicial → música → volta ao menu (ESC), até fechar a janela."""
+    import pygame
+
+    from .app import H, W
+    from .demo import demo_song
+    from .importers import load_song
+    from .library import default_dirs, scan
+    from .menu import Menu
+
+    dirs = default_dirs(a.biblioteca)
+    menu = Menu(scan(dirs), dirs, rescan=lambda: scan(dirs))
+    pygame.init()
+    try:
+        pygame.mixer.quit()   # o som sai pelo AudioEngine
+    except pygame.error:
+        pass
+    screen = pygame.display.set_mode((W, H))
+    try:
+        while True:
+            entry = menu.run(screen)
+            if entry is None:
+                return 0
+            menu.draw(screen, loading=f"Carregando “{entry.title}”…")
+            pygame.display.flip()
+            pygame.event.pump()
+            try:
+                song = load_song(entry.path, a.audio, a.letra) if entry.path else demo_song()
+                if a.transpor:
+                    song.transpose(a.transpor)
+                print(song.summary())
+                app = _make_app(a, song)
+            except Exception as e:  # arquivo ruim, microfone ocupado...
+                menu.error = f"Não consegui abrir “{entry.title}”: {e}"
+                print(menu.error)
+                continue
+            if app.run(standalone=False):   # janela fechada: sai de vez
+                return 0
+            screen = pygame.display.get_surface()
+    finally:
+        pygame.quit()
 
 if __name__ == "__main__":
     sys.exit(main())

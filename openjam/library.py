@@ -1,0 +1,271 @@
+"""Biblioteca de músicas: encontra as músicas nas pastas e lê título/artista
+sem carregar a música inteira (nada de analisar áudio só para montar a lista).
+
+Pastas varridas (nesta ordem, as que existirem):
+  - as passadas com --biblioteca (pode repetir) ou na variável OPENJAM_BIBLIOTECA
+    (várias separadas por ':' — ';' no Windows);
+  - ~/Músicas/OpenJam  e  ~/Music/OpenJam;
+  - a pasta `exemplos/` do OpenJam.
+
+Dentro delas, cada arquivo de música vira um item. Uma SUBpasta com `openjam.toml`
+ou com 2+ arquivos de áudio é uma música de faixas separadas (um item só). Numa pasta
+com partitura (UltraStar, MIDI, MusicXML), os áudios são o acompanhamento dela e não
+aparecem sozinhos. Os metadados ficam em cache em ~/.cache/openjam/biblioteca.json.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import unicodedata
+from dataclasses import asdict, dataclass, field
+from typing import Optional
+
+from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar
+
+SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl")
+MAX_DEPTH = 4
+CACHE_VERSION = 1
+
+# instrumentos do menu: (id, nome, disponível)
+INSTRUMENTS = [
+    ("voz", "Voz", True),
+    ("guitarra", "Guitarra", False),
+    ("baixo", "Baixo", False),
+    ("teclado", "Teclado", False),
+    ("bateria", "Bateria", False),
+]
+
+KIND_LABEL = {"ultrastar": "UltraStar", "musicxml": "MusicXML", "midi": "MIDI",
+              "faixas": "Faixas", "audio": "Gravação", "demo": "Demo"}
+
+
+@dataclass
+class SongEntry:
+    path: Optional[str]          # None = música demo embutida
+    title: str
+    artist: str = ""
+    kind: str = "audio"          # ultrastar | musicxml | midi | faixas | audio | demo
+    voices: int = 0              # 0 = desconhecido (só se sabe ao carregar)
+    instruments: list[str] = field(default_factory=lambda: ["voz"])
+
+    @property
+    def kind_label(self) -> str:
+        return KIND_LABEL.get(self.kind, self.kind)
+
+    def matches(self, query: str) -> bool:
+        """Todas as palavras da busca aparecem no título, artista ou nome do arquivo."""
+        hay = fold(" ".join([self.title, self.artist,
+                             os.path.basename(self.path or "")]))
+        return all(w in hay for w in fold(query).split())
+
+
+def fold(s: str) -> str:
+    """Minúsculas e sem acento: 'Canção' casa com 'cancao'."""
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+def default_dirs(extra: Optional[list[str]] = None) -> list[str]:
+    dirs = list(extra or [])
+    env = os.environ.get("OPENJAM_BIBLIOTECA")
+    if env:
+        dirs += [d for d in env.split(os.pathsep) if d]
+    home = os.path.expanduser("~")
+    dirs += [os.path.join(home, "Músicas", "OpenJam"), os.path.join(home, "Music", "OpenJam")]
+    dirs.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "exemplos"))
+    out, seen = [], set()
+    for d in dirs:
+        d = os.path.abspath(os.path.expanduser(d))
+        if os.path.isdir(d) and d not in seen:
+            seen.add(d); out.append(d)
+    return out
+
+
+# ------------------------------------------------------------------ varredura
+def _is_musicxml(path: str) -> bool:
+    if path.lower().endswith((".musicxml", ".mxl")):
+        return True
+    try:
+        head = open(path, "rb").read(4000).decode("utf-8", "ignore")
+    except OSError:
+        return False
+    return "score-partwise" in head or "score-timewise" in head
+
+
+def _is_stems_folder(folder: str, files: list[str]) -> bool:
+    if "openjam.toml" in files:
+        return True
+    return sum(f.lower().endswith(AUDIO_EXT) for f in files) >= 2
+
+
+def _candidates(root: str):
+    """Gera (caminho, tipo) das músicas dentro de `root`."""
+    def walk(folder: str, depth: int, is_root: bool):
+        try:
+            files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
+        except OSError:
+            return
+        full = {f: os.path.join(folder, f) for f in files}
+        if not is_root and _is_stems_folder(folder, [f for f in files if os.path.isfile(full[f])]):
+            yield folder, "faixas"
+            return
+        has_score = False
+        for f in files:
+            p = full[f]
+            if not os.path.isfile(p):
+                continue
+            low = f.lower()
+            kind = None
+            if low.endswith(".txt"):
+                kind = "ultrastar" if _is_ultrastar(p) else None
+            elif low.endswith((".mid", ".midi")):
+                kind = "midi"
+            elif low.endswith((".musicxml", ".mxl", ".xml")):
+                kind = "musicxml" if _is_musicxml(p) else None
+            elif low.endswith(".zip"):
+                kind = "faixas"
+            if kind:
+                has_score = has_score or kind != "faixas"
+                yield p, kind
+        if not has_score:  # áudio solto (gravação monofônica) só se não for acompanhamento
+            for f in files:
+                if os.path.isfile(full[f]) and f.lower().endswith(AUDIO_EXT):
+                    yield full[f], "audio"
+        if depth < MAX_DEPTH:
+            for f in files:
+                if os.path.isdir(full[f]):
+                    yield from walk(full[f], depth + 1, False)
+
+    yield from walk(root, 0, True)
+
+
+def _split_name(path: str) -> tuple[str, str]:
+    base = os.path.splitext(os.path.basename(os.path.normpath(path)))[0]
+    title, artist = _guess_title(base)
+    title = title or base.replace("_", " ")
+    if title.islower():
+        title = title[0].upper() + title[1:]
+    return title, artist
+
+
+def _read_ultrastar(path: str) -> tuple[str, str, int]:
+    from .importers.ultrastar import _read_text
+    head: dict[str, str] = {}
+    duet = set()
+    for line in _read_text(path).splitlines():
+        if line.startswith("#") and ":" in line:
+            k, v = line[1:].split(":", 1)
+            head.setdefault(k.strip().upper(), v.strip())
+        elif re.match(r"P\d", line.strip()):
+            duet.add(line.strip())
+    t, a = _split_name(path)
+    return head.get("TITLE") or t, head.get("ARTIST") or a, max(1, len(duet))
+
+
+def _read_musicxml(path: str) -> tuple[str, str, int]:
+    from .importers.musicxml import _read_root
+    root = _read_root(path)
+    t, a = _split_name(path)
+    title = root.findtext("work/work-title") or root.findtext("movement-title") or t
+    artist = (root.findtext("identification/creator[@type='composer']")
+              or root.findtext("identification/creator") or a)
+    return title.strip(), artist.strip(), len(root.findall("part-list/score-part"))
+
+
+def _read_folder(path: str) -> tuple[str, str]:
+    from .importers.stems import _load_manifest
+    t, a = _split_name(path)
+    if os.path.isdir(path):
+        try:
+            man = _load_manifest(path)
+        except Exception:
+            man = {}
+        return man.get("titulo") or t, man.get("artista") or a
+    return t, a
+
+
+def describe(path: str, kind: str) -> SongEntry:
+    """Lê título/artista de um item, rápido e sem levantar exceção."""
+    title, artist = _split_name(path)
+    voices = 0
+    try:
+        if kind == "ultrastar":
+            title, artist, voices = _read_ultrastar(path)
+        elif kind == "musicxml":
+            title, artist, voices = _read_musicxml(path)
+        elif kind == "faixas":
+            title, artist = _read_folder(path)
+        elif kind == "audio":
+            voices = 1
+    except Exception:
+        pass
+    return SongEntry(path, title, artist, kind, voices)
+
+
+def _mtime(path: str) -> float:
+    try:
+        m = os.path.getmtime(path)
+        if os.path.isdir(path):  # pasta de faixas: muda se o manifesto mudar
+            toml = os.path.join(path, "openjam.toml")
+            if os.path.exists(toml):
+                m = max(m, os.path.getmtime(toml))
+        return m
+    except OSError:
+        return 0.0
+
+
+def _cache_path() -> str:
+    return os.path.join(os.path.expanduser("~"), ".cache", "openjam", "biblioteca.json")
+
+
+def scan(dirs: list[str], cache_file: Optional[str] = None,
+         with_demo: bool = True) -> list[SongEntry]:
+    cache_file = cache_file or _cache_path()
+    try:
+        with open(cache_file, encoding="utf-8") as f:
+            cache = json.load(f)
+        if cache.get("v") != CACHE_VERSION:
+            cache = {}
+    except (OSError, ValueError):
+        cache = {}
+    old = cache.get("items", {})
+    items: dict[str, dict] = {}
+    out: list[SongEntry] = []
+    seen = set()
+    for d in dirs:
+        for path, kind in _candidates(d):
+            if path in seen:
+                continue
+            seen.add(path)
+            mt = _mtime(path)
+            c = old.get(path)
+            if c and c.get("mtime") == mt and c.get("kind") == kind:
+                e = SongEntry(**c["entry"])
+            else:
+                e = describe(path, kind)
+            items[path] = {"mtime": mt, "kind": kind, "entry": asdict(e)}
+            out.append(e)
+    if items != old:
+        try:
+            os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump({"v": CACHE_VERSION, "items": items}, f, ensure_ascii=False)
+        except OSError:
+            pass
+    if with_demo:
+        out.append(SongEntry(None, "Ode à Alegria (demo)", "L. v. Beethoven", "demo", 2))
+    return out
+
+
+def sort_entries(entries: list[SongEntry], by: str = "titulo") -> list[SongEntry]:
+    if by == "artista":
+        key = lambda e: (fold(e.artist) or "￿", fold(e.title))
+    else:
+        key = lambda e: (fold(e.title), fold(e.artist))
+    return sorted(entries, key=key)
+
+
+def search(entries: list[SongEntry], query: str, instrument: str = "voz") -> list[SongEntry]:
+    return [e for e in entries if instrument in e.instruments and e.matches(query)]

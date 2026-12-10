@@ -9,7 +9,7 @@ Teclas:
   G       voz-guia sintetizada: desligada / só a sua voz / todas as vozes
   O       ignorar oitava (liga/desliga)          [ ]  transpor −/+ 1 semitom
   C       mostrar a curva real do cantor (faixas de voz analisadas)
-  - =     latência −/+ 10 ms                     ESC  sair
+  - =     latência −/+ 10 ms                     ESC  sair (ou volta ao menu)
 """
 from __future__ import annotations
 
@@ -103,6 +103,7 @@ class App:
         self.back_level = 0        # índice em BACK_LEVELS (100%)
         self.toast: tuple[str, float] = ("", 0.0)
         self.show_curve = False    # curva real do cantor (tecla C)
+        self.from_menu = False     # aberto pelo menu inicial: ESC volta para ele
         self._load_tracks()
         has_own_stem = any(st.voice_idx is not None for st in song.stems)
         self.guide_mode = guide_mode if guide_mode is not None else (0 if has_own_stem else 1)
@@ -162,7 +163,10 @@ class App:
             pygame.mixer.quit()   # o som sai pelo AudioEngine, não pelo pygame
         except pygame.error:
             pass
-        self.screen = pygame.display.set_mode((W, H)) if not headless else pygame.Surface((W, H))
+        self._init_fonts(pygame.display.set_mode((W, H)) if not headless else pygame.Surface((W, H)))
+
+    def _init_fonts(self, screen):
+        self.screen = screen
         pygame.display.set_caption(f"OpenJam — {self.song.title}")
         f = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
         self.font = pygame.font.Font(f, 16)
@@ -497,6 +501,9 @@ class App:
         elif not self.clock.running:
             msg = self.font_mid.render("ESPAÇO para cantar", True, TEXT)
             s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
+            if self.from_menu:
+                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
+                s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
         text, until = self.toast
         if text and time.perf_counter() < until:
             ts = self.font.render(text, True, TEXT)
@@ -819,19 +826,27 @@ class App:
             mark = "  ← você" if i == self.voice_idx else ""
             line = self.font.render(f"{v.name}: {int(pts)} pts ({sc.percent():.0f}%){mark}", True, col)
             s.blit(line, (box.left + 40, box.top + 64 + 40 * i))
-        h = self.font_small.render("R ou ESPAÇO para cantar de novo · 1–9 trocar de voz", True, MUTED)
+        h = self.font_small.render("R ou ESPAÇO para cantar de novo · 1–9 trocar de voz"
+                                   + (" · ESC menu" if self.from_menu else ""), True, MUTED)
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
 
     # ------------------------------------------------------------ loop main
-    def run(self):
-        self.init_display()
+    def run(self, standalone: bool = True) -> bool:
+        """Loop principal. ESC encerra; devolve True se a janela foi fechada (sair de vez).
+        Com standalone=False (aberto pelo menu) reaproveita a janela e não encerra o pygame."""
+        if standalone or pygame.display.get_surface() is None:
+            self.init_display()
+        else:
+            self._init_fonts(pygame.display.get_surface())
+        self.from_menu = not standalone
         fps = pygame.time.Clock()
         running = True
+        closed = False
         try:
             while running:
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
-                        running = False
+                        running = False; closed = True
                     elif ev.type == pygame.KEYDOWN:
                         running = self.handle_key(ev.key, ev.mod)
                 now = self.clock.now()
@@ -843,7 +858,15 @@ class App:
                 pygame.display.flip()
                 fps.tick(60)
         finally:
+            mics = []
             for sg in self.singers:
                 sg.inp.stop()
+                m = getattr(sg.inp, "mic", None)   # canal de uma interface: fecha o stream
+                if m is not None and m not in mics:
+                    mics.append(m)
+            for m in mics:
+                m.stop()
             self.engine.close()
-            pygame.quit()
+            if standalone:
+                pygame.quit()
+        return closed

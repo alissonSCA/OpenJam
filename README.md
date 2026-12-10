@@ -11,6 +11,8 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 
 ## Recursos
 
+- **Menu inicial**: escolha o instrumento e a música numa lista com **busca por título ou artista**.
+
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
   afinador em cents, pontuação até 10.000 pontos com notas douradas.
 - **Muitos formatos**: UltraStar, MusicXML (MuseScore, Finale, Sibelius…), MIDI, gravações WAV/MP3
@@ -31,7 +33,7 @@ git clone https://github.com/alissonSCA/OpenJam.git
 cd OpenJam
 python3 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m openjam                                      # música de demonstração
+python -m openjam                                      # menu: escolha instrumento e música
 ```
 
 - **Linux**: o `sounddevice` precisa do PortAudio → `sudo apt install libportaudio2`
@@ -44,7 +46,9 @@ python -m openjam                                      # música de demonstraç�
 ## Uso
 
 ```bash
-python -m openjam                                  # demo: Ode à Alegria a 2 vozes
+python -m openjam                                  # menu inicial (biblioteca de músicas)
+python -m openjam --biblioteca ~/Karaoke           # menu, procurando músicas também nessa pasta
+python -m openjam --demo                           # demo direto: Ode à Alegria a 2 vozes
 python -m openjam exemplos/ode_alegria_dueto.txt   # UltraStar (karaokê)
 python -m openjam coral.musicxml --voz 2           # cantar a 2ª voz
 python -m openjam musica.mid --audio playback.mp3  # MIDI + acompanhamento
@@ -61,7 +65,29 @@ Opções úteis: `--voz N` (voz que você canta), `--transpor N` (semitons), `--
 `--guia 0|1|2`, `--sem-som`, `--simular arquivo.wav` (usa um WAV como se fosse o microfone).
 Veja todas com `python -m openjam --help`.
 
-### Teclas
+### Menu inicial
+
+Sem um arquivo na linha de comando, o OpenJam abre o menu. Ele lista as músicas de
+`~/Músicas/OpenJam` (ou `~/Music/OpenJam`), da pasta `exemplos/` e das pastas passadas com
+`--biblioteca PASTA` (pode repetir) ou na variável `OPENJAM_BIBLIOTECA`. Cada arquivo de música vira
+um item; uma subpasta com `openjam.toml` ou com 2+ áudios é uma música de faixas separadas; numa
+pasta com partitura (ex.: UltraStar `.txt` + `.mp3`), o áudio é o acompanhamento e não aparece
+sozinho. Título e artista vêm do próprio arquivo (`#TITLE`/`#ARTIST`, MusicXML, `openjam.toml`) ou
+do nome no formato `Artista - Título`.
+
+| Tecla | Ação |
+|---|---|
+| digitar | buscar por título, artista ou nome do arquivo (ignora acentos e maiúsculas) |
+| `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
+| `ENTER` | cantar a música escolhida |
+| `← →` | trocar de instrumento (por enquanto só **Voz**; os outros estão no roteiro) |
+| `TAB` | ordenar por título / artista |
+| `F5` | procurar músicas novas nas pastas |
+| `ESC` | limpar a busca; com a busca vazia, sair |
+
+Durante a música, `ESC` volta para o menu.
+
+### Teclas durante a música
 
 | Tecla | Ação |
 |---|---|
@@ -78,7 +104,7 @@ Veja todas com `python -m openjam --help`.
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
-| `ESC` | sair |
+| `ESC` | sair (ou voltar ao menu) |
 
 ## Escolhendo o microfone / interface de áudio
 
@@ -198,6 +224,8 @@ openjam/
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
   audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
+  library.py      biblioteca: acha as músicas nas pastas, lê título/artista (com cache), busca
+  menu.py         menu inicial: instrumento, lista de músicas, busca
   app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
 tests/            testes automáticos + renderização da interface sem janela
@@ -234,7 +262,8 @@ zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, t
 - [x] Faixas separadas: tocar o resto do grupo e abaixar a sua voz
 - [x] Letra sincronizada `.lrc` em estilo karaokê
 - [x] Dueto com dois microfones (interface de 2 canais)
-- [ ] Tela inicial com biblioteca de músicas (navegar pastas, capa, melhor pontuação)
+- [x] Menu inicial: instrumento + biblioteca de músicas com busca por título/artista
+- [ ] Menu: capa e melhor pontuação de cada música
 - [ ] Modo "todas as vozes" para uma pessoa (segue a voz que tem nota a cada momento)
 - [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
