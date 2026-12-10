@@ -80,7 +80,7 @@ Guitarra DI na HD-II (canal 1), 8 gravações. Nível bom: pico −3 a −11 dBF
 
 | Gravação | Antes | Depois dos ajustes |
 |---|---|---|
-| 01 cordas soltas (deixando soar) | Si3 e Mi4 subindo lidos como **Mi2** | 98,6% (Mi4: nota 0,83) |
+| 01 cordas soltas (deixando soar) | Si3 e Mi4 subindo lidos como **Mi2** | 100% |
 | 02 Mi grave repetido (16) | 19 ataques: 2 duplos + 1 ruído | 16 + 1 ruído entre as partes; 100% |
 | 03 escala de Dó | alturas e ataques certos | 100% |
 | 04 casas altas (até a 22ª) | alturas certas; 6ª corda na 12ª–17ª fica +23 a +39 cents | 100% |
@@ -104,8 +104,9 @@ Ajustes feitos:
    esperada, pela soma de harmônicos, a esperada tem de vencer, e ≥ 40% da energia dela tem de
    ser nova. Contra a confusão de oitava: se os harmônicos ímpares da oitava de baixo também são
    novos, quem soou foi a oitava de baixo (real: 0,42–0,56 quando foi; ≤ 0,03 quando não).
-   Na 08 (demo), Ré3/Sol3/Si3/Mi4 soltos com as outras cordas soando passaram a ser reconhecidos;
-   semitom errado e oitava errada continuam rejeitados.
+   Na 08 (demo), com as cordas soltas soando juntas, o Ré3 foi de 0 para 0,89, o Mi4 de 0 para
+   0,68 e o Si3 de 0 para 0,42 (a altura é reconhecida, mas a palhetada dele não foi detectada,
+   ver abaixo); semitom errado e oitava errada continuam rejeitados.
 3. **Janela de altura menor**: 50–250 ms depois da palhetada (antes 50–350). A identidade da nota
    está no começo; o fim do decaimento só atrapalhava (e é onde a nota nova perde para a corda grave).
 4. **Várias palhetadas candidatas por nota**: um ruído de mão perto do início não "rouba" a
