@@ -293,6 +293,56 @@ def _analysis_cached(path: str, x: Optional[np.ndarray], sr: int):
     return notes, t, m, tuning
 
 
+DRUM_WORDS = ["drum", "bateria", "percuss", "kit"]
+BEATS_VERSION = 1
+
+
+def _beats_cached(stems: list[Stem]) -> list:
+    """Linhas de tempo/compasso detectadas no áudio (sem partitura). Usa a bateria se
+    houver; senão o acompanhamento todo; em último caso, as vozes."""
+    from ..rhythm import detect_beats
+    drums = [st for st in stems if any(w in _norm(st.name + " " + os.path.basename(st.path))
+                                       for w in DRUM_WORDS)]
+    src = drums or [st for st in stems if st.kind != "voz"] or stems
+    if not src:
+        return []
+    sig = "|".join(f"{os.path.abspath(st.path)}:{os.path.getsize(st.path)}:"
+                   f"{int(os.path.getmtime(st.path))}:{st.offset}" for st in src)
+    key = hashlib.sha1(f"{sig}|{BEATS_VERSION}".encode()).hexdigest()[:16]
+    cf = os.path.join(_cache_dir(), "ritmo", key + ".json")
+    if os.path.exists(cf):
+        try:
+            return [tuple(b) for b in json.load(open(cf))["beats"]]
+        except (OSError, ValueError, KeyError):
+            pass
+    print(f"Detectando o andamento ({', '.join(st.name for st in src)}) — só na primeira vez...")
+    mix, sr = None, 44100
+    for st in src:
+        x, sr_i = read_audio_any(st.path)
+        x = x.mean(axis=1) if x.ndim > 1 else x
+        if sr_i != sr and mix is None:
+            sr = sr_i
+        pad = int(round(st.offset * sr))
+        if pad > 0:
+            x = np.concatenate([np.zeros(pad, np.float32), x])
+        elif pad < 0:
+            x = x[-pad:]
+        if mix is None:
+            mix = x.astype(np.float32)
+        else:
+            n = max(len(mix), len(x))
+            mix = np.pad(mix, (0, n - len(mix))) + np.pad(x, (0, n - len(x)))
+    beats, bpm = detect_beats(mix, sr, duration=max(st.offset + st.duration for st in stems))
+    if bpm:
+        print(f"Andamento: ~{bpm:.0f} bpm")
+    try:
+        os.makedirs(os.path.dirname(cf), exist_ok=True)
+        json.dump({"bpm": bpm, "beats": [[round(t, 4), b] for t, b in beats]}, open(cf, "w"))
+    except OSError:
+        pass
+    return beats
+
+
 # --------------------------------------------------------------- carregador
 def _load_manifest(folder: str) -> dict:
     p = os.path.join(folder, "openjam.toml")
@@ -391,6 +441,8 @@ def load_stems(path: str, analyze: bool = True) -> Song:
                 v.notes, v.curve_t, v.curve_m = notes, t + st.offset, m
             st.voice_idx = len(song.voices)
             song.voices.append(v)
+        if analyze:
+            song.beats = _beats_cached(stems)
     song.title = man.get("titulo", song.title if score_file else title)
     song.artist = man.get("artista", song.artist or artist)
     song.stems = stems

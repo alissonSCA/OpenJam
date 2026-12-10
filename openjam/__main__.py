@@ -27,6 +27,9 @@ def main(argv=None):
     ap.add_argument("--biblioteca", action="append", metavar="PASTA", default=[],
                     help="pasta com músicas para o menu (pode repetir; também: ~/Músicas/OpenJam "
                          "e a variável OPENJAM_BIBLIOTECA)")
+    ap.add_argument("--instalar-atalho", action="store_true",
+                    help="(Linux) cria o atalho do OpenJam no menu de aplicativos, com o ícone")
+    ap.add_argument("--remover-atalho", action="store_true", help="(Linux) remove o atalho")
     ap.add_argument("--demo", action="store_true", help="abre a música demo direto, sem o menu")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
     ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
@@ -50,6 +53,18 @@ def main(argv=None):
                          "(padrão: 1, ou 0 se houver faixas separadas)")
     ap.add_argument("--saida", help="dispositivo de saída de áudio (número ou nome)")
     a = ap.parse_args(argv)
+
+    if a.instalar_atalho or a.remover_atalho:
+        from . import desktop
+        if a.remover_atalho:
+            gone = desktop.uninstall()
+            print("Removido: " + ", ".join(gone) if gone else "Não havia atalho instalado.")
+        else:
+            extra = " ".join(f'--biblioteca "{os.path.abspath(os.path.expanduser(b))}"'
+                             for b in a.biblioteca)
+            print(f"Atalho criado: {desktop.install(extra)}")
+            print("O OpenJam agora aparece no menu de aplicativos, com o ícone.")
+        return 0
 
     if a.dispositivos:
         import sounddevice as sd
@@ -144,6 +159,10 @@ def _menu(a) -> int:
     from .library import default_dirs, scan
     from .menu import Menu
 
+    from . import desktop
+    if desktop.needs_shortcut():
+        print("Dica: para o ícone aparecer na dock (Wayland), rode uma vez: "
+              "python -m openjam --instalar-atalho")
     dirs = default_dirs(a.biblioteca)
     menu = Menu(scan(dirs), dirs, rescan=lambda: scan(dirs))
     pygame.init()

@@ -24,6 +24,8 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
   Sem partitura, as notas são **extraídas das próprias faixas de voz**.
 - **Letra karaokê**: sílaba por sílaba (UltraStar) ou linha por linha "pintando" (`.lrc`).
 - **Dueto**: dois cantores, dois canais de uma interface de áudio, cada um com sua pontuação.
+- **Linhas de compasso e de tempo** no piano-roll: vêm da partitura ou, em faixas sem
+  partitura, são **detectadas no áudio** (bateria/acompanhamento).
 - **Para estudar**: oitava livre, transposição, voz-guia sintetizada, ajuste de latência.
 
 ## Instalação
@@ -38,6 +40,9 @@ pip install -r requirements.txt
 python -m openjam                                      # menu: escolha instrumento e música
 ```
 
+- **Linux**: para o OpenJam aparecer no menu de aplicativos com o ícone (no Wayland a dock só
+  mostra o ícone assim), rode uma vez `python -m openjam --instalar-atalho`
+  (`--remover-atalho` desfaz).
 - **Linux**: o `sounddevice` precisa do PortAudio → `sudo apt install libportaudio2`
   (Fedora: `sudo dnf install portaudio`; Arch: `sudo pacman -S portaudio`).
 - **Windows/macOS**: o PortAudio já vem junto com o `sounddevice`.
@@ -173,6 +178,9 @@ minha_musica/              (ou minha_musica.zip)
   [`exemplos/ode_faixas/openjam.toml`](exemplos/ode_faixas/openjam.toml): título, partitura,
   letra, tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
   exportadas desalinhadas).
+- **Linhas de compasso e de tempo**: sem partitura, o andamento é detectado no áudio — na
+  faixa de bateria, se houver (senão no acompanhamento) — supondo 4/4, uma vez só (fica em cache).
+  Em músicas rápidas pode marcar metade do andamento, e às vezes o "1" cai no "3" do compasso.
 - **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - Faixas gravadas não podem ser transpostas (o áudio ficaria em outro tom).
@@ -221,6 +229,8 @@ python -m openjam musica --dueto --canais 3,4                         # outras e
 openjam/
   model.py        Note / Voice / Song / Stem — modelo interno (segundos + altura MIDI)
   importers/      um módulo por formato → todos produzem Song (stems.py: pastas/zips de faixas)
+  rhythm.py       andamento, tempos e compassos detectados no áudio (programação dinâmica)
+  desktop.py      atalho .desktop com ícone (Linux)
   pitch.py        detector YIN em NumPy (<1 cent de erro, ~0,1 ms por quadro)
   lyrics.py       letra sincronizada .lrc (por linha ou por palavra)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
