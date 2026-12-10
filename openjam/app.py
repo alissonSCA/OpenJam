@@ -12,6 +12,10 @@ Teclas:
   M       metrônomo (faixa de clique, ex.: do Moises): liga/desliga
   - =     latência −/+ 10 ms                     ESC  sair (ou volta ao menu)
   , .     letra .lrc mais cedo / mais tarde (50 ms; fica gravado no .lrc da música)
+
+Guitarra (instrument="guitarra"): a nota vale pela altura logo após a palhetada e pela
+precisão do ataque em relação ao início escrito; os ataques aparecem como marcas na
+base do piano-roll e o painel mostra a corda/casa sugerida para a próxima nota.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ import pygame
 
 from .audio_io import render_guide
 from .engine import AudioEngine, Track, resample
+from .guitar import ONSET_BUFFER, OnsetTracker, PluckScorer, guitar_detector, position_label
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import Scorer, cents_off
@@ -70,19 +75,27 @@ def dim(c, f=0.35):
 
 
 class Singer:
-    """Um cantor: sua entrada de áudio, detector, trilha, voz e pontuação."""
+    """Um cantor (ou guitarrista): sua entrada de áudio, detector, trilha, voz e pontuação."""
 
     def __init__(self, name: str, inp, voice_idx: int, song: Song, sr: int,
-                 tolerance: float, octave_free: bool):
+                 tolerance: float, octave_free: bool, instrument: str = "voz"):
         self.name = name
         self.inp = inp
         self.voice_idx = voice_idx
-        self.detector = YinDetector(sr, threshold=0.15, min_rms=0.008)
+        self.instrument = instrument
         self.history: deque = deque(maxlen=60 * 30)   # (t, midi|None, cents)
         self.recent: deque = deque(maxlen=5)
         self.current_pitch: Optional[float] = None
         self.current_cents: Optional[float] = None
-        self.scorers = [Scorer(v, tolerance, octave_free) for v in song.voices]
+        self.onsets: deque = deque(maxlen=200)        # palhetadas detectadas (guitarra)
+        if instrument == "guitarra":
+            self.detector = guitar_detector(sr)
+            self.onset_tracker: Optional[OnsetTracker] = OnsetTracker(sr)
+            self.scorers = [PluckScorer(v, tolerance, octave_free) for v in song.voices]
+        else:
+            self.detector = YinDetector(sr, threshold=0.15, min_rms=0.008)
+            self.onset_tracker = None
+            self.scorers = [Scorer(v, tolerance, octave_free) for v in song.voices]
 
     @property
     def scorer(self) -> Scorer:
@@ -92,6 +105,9 @@ class Singer:
         for sc in self.scorers:
             sc.reset()
         self.history.clear()
+        self.onsets.clear()
+        if self.onset_tracker is not None:
+            self.onset_tracker.reset()
 
 
 class App:
@@ -99,23 +115,27 @@ class App:
                  latency: float = 0.06, voice: int = 0, guide_mode: Optional[int] = None,
                  sound: bool = True, tolerance: float = 50.0,
                  engine: Optional[AudioEngine] = None,
-                 second_input=None, voice2: int = 1):
+                 second_input=None, voice2: int = 1, instrument: str = "voz"):
         self.song = song
         self.sr = sample_rate
         self.latency = latency
         self.tolerance = tolerance
-        self.octave_free = True
+        self.instrument = instrument
+        self.guitar = instrument == "guitarra"
+        # na guitarra a oitava importa: é outra casa/corda
+        self.octave_free = not self.guitar
         self.transpose = 0
         self.frame = 2048
         self.engine = engine or AudioEngine(sample_rate, "sounddevice" if sound else "null")
         self.clock = self.engine          # o relógio da música é o próprio áudio
         self.finished = False
         nv = len(song.voices)
-        self.singers = [Singer("Cantor 1", audio_input, min(voice, nv - 1), song, sample_rate,
-                               tolerance, self.octave_free)]
+        who = "Guitarra" if self.guitar else "Cantor"
+        self.singers = [Singer(f"{who} 1", audio_input, min(voice, nv - 1), song, sample_rate,
+                               tolerance, self.octave_free, instrument)]
         if second_input is not None:      # modo dueto: dois microfones/canais
-            self.singers.append(Singer("Cantor 2", second_input, min(voice2, nv - 1), song,
-                                       sample_rate, tolerance, self.octave_free))
+            self.singers.append(Singer(f"{who} 2", second_input, min(voice2, nv - 1), song,
+                                       sample_rate, tolerance, self.octave_free, instrument))
         self.pps = 170.0          # pixels por segundo
         self.now_x = int(W * 0.30)
         self.roll = pygame.Rect(70, 92, W - 70 - 230, H - 92 - 90)
@@ -202,7 +222,7 @@ class App:
         ps = np.array([n.midi for vi in self.sung_voices() for n in self.song.voices[vi].notes])
         if not len(ps):
             ps = np.array([60.0, 72.0])
-        if len(ps) > 40:
+        if len(ps) > 40 and not self.guitar:   # na guitarra toda nota tem de caber (cordas soltas!)
             lo, hi = np.percentile(ps, 2), np.percentile(ps, 98)
         else:
             lo, hi = ps.min(), ps.max()
@@ -272,7 +292,8 @@ class App:
         self.engine.remove_kind("guia")
         voices = self._guide_voices()
         if voices:
-            g = render_guide(self.song, voices, self.engine.sr)
+            g = render_guide(self.song, voices, self.engine.sr,
+                             timbre="pluck" if self.guitar else "soft")
             self.engine.add(Track("Voz-guia", g, 1.0, kind="guia"))
 
     def has_stems(self) -> bool:
@@ -302,6 +323,9 @@ class App:
         self.clock.seek(t)
         for sg in self.singers:
             sg.history.clear()
+            sg.onsets.clear()
+            if sg.onset_tracker is not None:
+                sg.onset_tracker.reset()
 
     def restart(self):
         for sg in self.singers:
@@ -318,7 +342,8 @@ class App:
             self._apply_mix()
             if self.guide_mode == 1:
                 self._refresh_guide()
-            who = f"{self.singers[singer].name} canta" if self.duet else "Você canta"
+            verb = "toca" if self.guitar else "canta"
+            who = f"{self.singers[singer].name} {verb}" if self.duet else f"Você {verb}"
             self.notify(f"{who}: {self.song.voices[i].name}")
 
     def handle_key(self, key, mod: int = 0) -> bool:
@@ -411,7 +436,16 @@ class App:
         """Lê o áudio mais recente de cada cantor, detecta o pitch e pontua."""
         ts = t - self.latency
         for sg in self.singers:
-            x = sg.inp.latest(self.frame, t)
+            if sg.onset_tracker is not None:
+                buf = sg.inp.latest(max(self.frame, ONSET_BUFFER), t)
+                x = buf[-self.frame:]
+                if self.clock.running or t > 0:
+                    for to in sg.onset_tracker.update(buf, t):
+                        sg.onsets.append(to - self.latency)
+                        for sc in sg.scorers:
+                            sc.feed_onset(to - self.latency)
+            else:
+                x = sg.inp.latest(self.frame, t)
             r = sg.detector.detect(x)
             m = r.midi if (r.hz and r.confidence > 0.5) else None
             sg.recent.append(m)
@@ -525,6 +559,16 @@ class App:
             if len(pts) > 1:
                 self._draw_trace(pts)
 
+        # palhetadas (guitarra): marcas na base do piano-roll, no instante do ataque
+        if self.guitar:
+            for k, sg in enumerate(self.singers):
+                col = VOICE_COLORS[sg.voice_idx % 8] if self.duet else TEXT
+                for to in sg.onsets:
+                    if t0 - 0.1 <= to <= t1:
+                        x = self.x_of(to, now)
+                        y = r.bottom - 4 - 12 * k
+                        pygame.draw.polygon(s, col, [(x, y - 10), (x - 5, y), (x + 5, y)])
+
         # linha do "agora" + bolinha de cada cantor (anel na cor da voz no dueto)
         pygame.draw.line(s, NOW, (self.now_x, r.top), (self.now_x, r.bottom), 2)
         for k, sg in enumerate(self.singers):
@@ -548,7 +592,8 @@ class App:
         if self.finished:
             self._draw_results()
         elif not self.clock.running:
-            msg = self.font_mid.render("ESPAÇO para cantar", True, TEXT)
+            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.guitar else "cantar"),
+                                       True, TEXT)
             s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
             if self.from_menu:
                 esc = self.font_small.render("ESC volta ao menu", True, MUTED)
@@ -827,14 +872,21 @@ class App:
                 self._level_bar(px + k * (wdt // 2 + 5), self.roll.bottom + 30, wdt // 2 - 5,
                                 getattr(sg.inp, "level", 0.0), f"mic {k + 1}")
             return
-        s.blit(self.font.render("Você está cantando", True, MUTED), (px, top))
+        s.blit(self.font.render("Você está tocando" if self.guitar else "Você está cantando",
+                                True, MUTED), (px, top))
         p = self.current_pitch
         name = midi_to_name(p, pt=True) if p is not None else "—"
         s.blit(self.font_big.render(name, True, TEXT), (px, top + 24))
         target = self.song.voices[self.voice_idx].note_at(now - self.latency)
         s.blit(self.font.render("Nota esperada", True, MUTED), (px, top + 100))
+        if self.guitar and target is None:          # entre notas: mostra a próxima
+            nxt = next((n for n in self.song.voices[self.voice_idx].notes
+                        if n.start >= now - self.latency), None)
+            target = nxt
         tname = midi_to_name(target.midi, pt=True) if target else "—"
         s.blit(self.font_big.render(tname, True, VOICE_COLORS[self.voice_idx % 8]), (px, top + 124))
+        if self.guitar and target is not None:
+            s.blit(self.font_small.render(position_label(target.midi), True, MUTED), (px, top + 176))
         # medidor de cents
         my = top + 220
         c = self.current_cents
@@ -846,7 +898,8 @@ class App:
         lab = self.font_small.render("+100", True, MUTED)
         s.blit(lab, (px + wdt - lab.get_width(), my + 30 if c is None else my + 64))
         self._draw_mixer(px, my + 92, wdt)
-        self._level_bar(px, self.roll.bottom + 30, wdt, getattr(self.inp, "level", 0.0), "microfone")
+        self._level_bar(px, self.roll.bottom + 30, wdt, getattr(self.inp, "level", 0.0),
+                        "entrada" if self.guitar else "microfone")
 
     def _draw_results(self):
         s = self.screen
@@ -866,7 +919,8 @@ class App:
                                         f"{int(pts)} pts ({sg.scorer.percent():.0f}%){crown}", True,
                                         VOICE_COLORS[sg.voice_idx % 8])
                 s.blit(line, (box.left + 40, box.top + 64 + 40 * k))
-            h = self.font_small.render("R ou ESPAÇO para cantar de novo · X trocar as vozes", True, MUTED)
+            h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.guitar else 'cantar'} de novo"
+                                       " · X trocar as vozes", True, MUTED)
             s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
             return
         for i, (v, sc) in enumerate(zip(self.song.voices, self.scorers)):
@@ -875,9 +929,28 @@ class App:
             mark = "  ← você" if i == self.voice_idx else ""
             line = self.font.render(f"{v.name}: {int(pts)} pts ({sc.percent():.0f}%){mark}", True, col)
             s.blit(line, (box.left + 40, box.top + 64 + 40 * i))
-        h = self.font_small.render("R ou ESPAÇO para cantar de novo · 1–9 trocar de voz"
+        if self.guitar:
+            sc = self.scorers[self.voice_idx]
+            line = self.font_small.render(self._timing_summary(sc), True, MUTED)
+            s.blit(line, (box.left + 40, box.bottom - 56))
+        h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.guitar else 'cantar'} de novo"
+                                   " · 1–9 trocar de voz"
                                    + (" · ESC menu" if self.from_menu else ""), True, MUTED)
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
+
+    @staticmethod
+    def _timing_summary(sc) -> str:
+        """Guitarra: 'ataque médio 23 ms atrasado · 2 palhetadas fora de hora'."""
+        dts = [sc.timing_of(n) for n in sc.voice.notes]
+        dts = [d for d in dts if d is not None]
+        if not dts:
+            return "nenhuma palhetada no tempo das notas"
+        med = float(np.median(dts)) * 1000
+        side = "atrasado" if med > 0 else "adiantado"
+        out = f"ataque mediano {abs(med):.0f} ms {side} · {len(dts)}/{len(sc.voice.notes)} notas palhetadas"
+        if sc.extra_onsets:
+            out += f" · {len(sc.extra_onsets)} fora de hora"
+        return out
 
     # ------------------------------------------------------------ loop main
     def run(self, standalone: bool = True) -> bool:

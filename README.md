@@ -3,7 +3,8 @@
 # OpenJam
 
 Programa **open source em Python** para estudar música, no estilo Yousician/SingStar.
-A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto**.
+A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto** e
+**guitarra (notas soltas)** — veja [Guitarra](#guitarra).
 
 Funciona como um karaokê que mostra a **nota esperada** e o **tom que você está cantando** em tempo
 real, com pontuação, **várias vozes**, **faixas separadas** (você ouve o resto do grupo e a sua voz
@@ -90,7 +91,8 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | digitar | buscar por título, artista ou nome do arquivo (ignora acentos e maiúsculas) |
 | `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
 | `ENTER` | cantar a música escolhida |
-| `← →` | trocar de instrumento (por enquanto só **Voz**; os outros estão no roteiro) |
+| `← →` | trocar de instrumento (**Voz** ou **Guitarra**; os outros estão no roteiro) |
+| `F2` | (Guitarra) abrir o afinador |
 | `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
 | `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
@@ -239,6 +241,41 @@ A letra escolhida é **copiada para o lado da música** com o mesmo nome (`music
 `openjam.toml`. Se a música traz uma letra dentro do zip, "remover" grava ao lado um `.lrc` vazio
 marcado `[openjam:sem-letra]`, que a desativa sem mexer no zip.
 
+## Guitarra
+
+**Etapa 1: notas soltas** — melodias, riffs e escalas, uma nota de cada vez. Ligue a guitarra
+direto na interface (entrada de instrumento/Hi-Z) e escolha **Guitarra** no menu, ou:
+
+```bash
+python -m openjam --instrumento guitarra --demo                 # cordas soltas, escala de Dó, Ode à Alegria
+python -m openjam musica.mid --instrumento guitarra             # toca a 1ª trilha de guitarra do MIDI
+python -m openjam musica.musicxml --instrumento guitarra --voz 2
+python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (também: F2 no menu)
+```
+
+![guitarra](exemplos/preview_guitarra_13s.png)
+
+- **A nota vale pelo ataque.** Diferente do canto, a nota da guitarra é palhetada e decai: o OpenJam
+  detecta cada **palhetada** (marcas ▲ na base do piano-roll) e avalia a altura logo depois dela.
+  Nota = altura certa × tempo certo (até ±50 ms vale tudo; até ±150 ms vale parte). Deixar a nota
+  anterior soando não vale para uma nota repetida: palhete de novo.
+- **Oitava importa** (é outra casa ou outra corda): a oitava livre começa desligada (`O` liga).
+- O painel mostra a **corda e a casa sugeridas** para a nota esperada (1ª posição). A tablatura de
+  verdade vem na próxima etapa.
+- A **guia** (`G`) toca as notas com timbre de corda pinçada.
+- No fim, o resultado mostra o **atraso mediano** das palhetadas e as palhetadas fora de hora —
+  se tudo aparecer sempre atrasado pelo mesmo tanto, ajuste a latência com `-` `=`.
+
+Para medir a detecção com a **sua** guitarra (o próximo passo do módulo):
+
+```bash
+python -m openjam --gravar cordas_soltas.wav --segundos 20 --dispositivo alsa_input.usb-...
+python -m openjam --analisar cordas_soltas.wav     # cada ataque: tempo, nota, cents, corda/casa
+python -m openjam --instrumento guitarra --demo --simular minha_demo.wav   # pontua uma gravação
+```
+
+Detalhes, decisões e o roteiro de gravações em [`docs/guitarra.md`](docs/guitarra.md).
+
 ## Dueto (dois cantores, dois microfones)
 
 Com uma **interface de áudio de 2 entradas**, cada canal vira um cantor, com sua trilha, seu
@@ -279,6 +316,10 @@ openjam/
   menu.py         menu inicial: instrumento, lista de músicas, busca
   app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
+  guitar.py       guitarra: YIN ajustado, detector de palhetadas, pontuação por nota pinçada,
+                  corda/casa sugerida, guitarrista sintético, demo
+  tuner.py        afinador de guitarra
+  record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
 ```
 
@@ -305,7 +346,9 @@ python tests/render_preview.py  # gera capturas da interface com um "cantor" sim
 Cobrem: precisão do YIN; UltraStar (dueto, notas douradas, freestyle); MusicXML (duas vozes na
 mesma pauta, ligadura, acorde, andamento); ida e volta MIDI/UltraStar; pontuação (afinado,
 desafinado, oitava abaixo, voz errada); extração de melodia; faixas separadas (nomes, manifesto,
-zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes).
+zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes);
+guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,
+latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético.
 
 ## Roteiro (próximos passos)
 
@@ -326,7 +369,12 @@ zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, t
 **Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`), o motor multitrack e o piano-roll:
 - [ ] **Baixo**: monofônico → o mesmo YIN funciona (ajustar `fmin` ≈ 35 Hz, quadro 4096); abaixar a faixa do baixo
 - [ ] **Teclado**: entrada **MIDI** (`mido` + `python-rtmidi`) — exato e sem latência; áudio polifônico como alternativa (CQT/chroma)
-- [ ] **Guitarra**: notas soltas com YIN; acordes com chroma/CQT ou modelo leve (ex.: Basic Pitch); exibição em tablatura
+- **Guitarra** (detalhes em [`docs/guitarra.md`](docs/guitarra.md))
+  - [x] Etapa 1 — notas soltas: YIN + detector de palhetadas, pontuação por ataque, afinador, gravar/analisar
+  - [ ] Medir com gravações reais (DI) e calibrar limiares
+  - [ ] Etapa 2 — tablatura: MusicXML com corda/casa, Guitar Pro (PyGuitarPro), digitação automática para MIDI
+  - [ ] Etapa 3 — acordes: verificar o acorde esperado com chroma/CQT (não transcrever); cifras ChordPro
+  - [ ] Etapa 4 — ritmo de batida; depois técnicas (bend, slide, hammer-on)
 - [ ] **Bateria**: detecção de ataques (onset) + classificação bumbo/caixa/prato por banda de frequência, ou bateria eletrônica via MIDI; pontuação por precisão de tempo (ms) em vez de altura
 
 ## Licença

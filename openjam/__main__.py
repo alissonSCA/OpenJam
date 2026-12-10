@@ -12,6 +12,13 @@ Exemplos:
   python -m openjam --dispositivos           # lista microfones
   python -m openjam musica.txt --dueto --dispositivo 3   # dueto: canal 1 e 2 da interface
   python -m openjam --info arquivo.mxl       # só mostra as vozes encontradas
+
+Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
+  python -m openjam --instrumento guitarra --demo          # exercício de demonstração
+  python -m openjam musica.mid --instrumento guitarra      # toque a melodia/trilha de guitarra
+  python -m openjam --afinador                             # afinador (Mi Lá Ré Sol Si Mi)
+  python -m openjam --gravar teste.wav --segundos 20       # grava o canal 1 num WAV
+  python -m openjam --analisar teste.wav                   # notas que o OpenJam ouviu na gravação
 """
 from __future__ import annotations
 
@@ -21,7 +28,8 @@ import sys
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="openjam", description="Treino de canto com afinação em tempo real")
+    ap = argparse.ArgumentParser(prog="openjam",
+                                 description="Treino de canto e guitarra com afinação em tempo real")
     ap.add_argument("arquivo", nargs="?",
                     help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
     ap.add_argument("--biblioteca", action="append", metavar="PASTA", default=[],
@@ -33,7 +41,16 @@ def main(argv=None):
     ap.add_argument("--demo", action="store_true", help="abre a música demo direto, sem o menu")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
     ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
-    ap.add_argument("--voz", type=int, default=1, help="voz que você (ou o cantor 1) vai cantar (1, 2, ...)")
+    ap.add_argument("--voz", type=int, default=None,
+                    help="voz/trilha que você (ou o cantor 1) vai cantar ou tocar (1, 2, ...). "
+                         "Padrão: 1 (na guitarra, a 1ª trilha de guitarra do arquivo)")
+    ap.add_argument("--instrumento", choices=["voz", "guitarra"], default="voz",
+                    help="o que você vai praticar (padrão: voz)")
+    ap.add_argument("--afinador", action="store_true", help="abre o afinador de guitarra")
+    ap.add_argument("--gravar", metavar="WAV", help="grava a entrada (canal de --canais) neste WAV e sai")
+    ap.add_argument("--segundos", type=float, default=20, help="duração da gravação (padrão 20 s)")
+    ap.add_argument("--analisar", metavar="WAV",
+                    help="lista as notas de guitarra que o OpenJam ouve numa gravação e sai")
     ap.add_argument("--dueto", action="store_true",
                     help="dois cantores, cada um num canal da interface de áudio")
     ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
@@ -71,13 +88,41 @@ def main(argv=None):
         print(sd.query_devices())
         return 0
 
-    from .demo import demo_song
+    if a.analisar:
+        from .guitar import analyze_guitar, report
+        from .importers.audio import read_audio
+        sig, sr = read_audio(a.analisar)
+        print(report(analyze_guitar(sig, sr)))
+        return 0
+
+    if a.gravar:
+        from .record import record
+        try:
+            canal = int(a.canais.split(",")[0]) - 1
+        except ValueError:
+            print("--canais deve ser algo como 1 ou 2"); return 1
+        try:
+            record(a.gravar, a.segundos, device=_device(a.dispositivo), channel=canal)
+        except Exception as e:   # PortAudio ausente, dispositivo/canal inexistente...
+            print(f"Não consegui gravar: {e}\nVeja os dispositivos com --dispositivos.")
+            return 1
+        return 0
+
+    if a.afinador:
+        from .tuner import run_tuner
+        try:
+            inp, _, sr, _ = _open_inputs(a, solo=True)
+        except RuntimeError as e:
+            print(e); return 1
+        run_tuner(inp, sr)
+        return 0
+
     from .importers import load_song
 
     if not a.arquivo and not a.demo and not a.info:
         return _menu(a)
 
-    song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else demo_song()
+    song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else _demo(a.instrumento)
     if a.transpor:
         song.transpose(a.transpor)
     print(song.summary())
@@ -93,7 +138,30 @@ def main(argv=None):
     return 0
 
 
-def _open_inputs(a):
+def _demo(instrument: str):
+    if instrument == "guitarra":
+        from .guitar import guitar_demo_song
+        return guitar_demo_song()
+    from .demo import demo_song
+    return demo_song()
+
+
+def _device(dev):
+    return int(dev) if dev is not None and dev.isdigit() else dev
+
+
+def _default_voice(a, song) -> int:
+    """--voz dado → ele; guitarra → a 1ª trilha marcada como guitarra; senão a 1ª."""
+    if a.voz is not None:
+        return a.voz
+    if getattr(a, "instrumento", "voz") == "guitarra":
+        for i, v in enumerate(song.voices):
+            if v.instrument == "guitarra":
+                return i + 1
+    return 1
+
+
+def _open_inputs(a, solo: bool = False):
     """Abre o(s) microfone(s) — ou os WAVs de --simular. Devolve (inp, inp2, sr, latência).
     Levanta RuntimeError com uma mensagem amigável se não conseguir."""
     sr = 44100
@@ -102,7 +170,7 @@ def _open_inputs(a):
         canais = [int(c) - 1 for c in a.canais.split(",") if c.strip()]
     except ValueError:
         raise RuntimeError("--canais deve ser algo como 1 ou 1,2")
-    if not a.dueto:
+    if not a.dueto or solo:
         canais = canais[:1]
     elif len(canais) < 2:
         canais = [canais[0], canais[0] + 1]
@@ -111,7 +179,7 @@ def _open_inputs(a):
         from .importers.audio import read_audio
         sig, sr = read_audio(a.simular)
         inp = FileInput(sig, sr)
-        if a.dueto:
+        if a.dueto and not solo:
             sig2, _ = read_audio(a.simular2) if a.simular2 else (sig, sr)
             inp2 = FileInput(sig2, sr)
         return inp, inp2, sr, 0.0
@@ -119,11 +187,8 @@ def _open_inputs(a):
         from .audio_io import MicInput
     except OSError as e:
         raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
-    dev = a.dispositivo
-    if dev is not None and dev.isdigit():
-        dev = int(dev)
-    mic = MicInput(sr, device=dev, channels=tuple(canais))
-    if a.dueto:
+    mic = MicInput(sr, device=_device(a.dispositivo), channels=tuple(canais))
+    if a.dueto and not solo:
         inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
         print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
     else:
@@ -131,7 +196,7 @@ def _open_inputs(a):
     return inp, inp2, sr, a.latencia / 1000.0
 
 
-def _make_app(a, song):
+def _make_app(a, song, instrument=None):
     from .app import App
     from .engine import AudioEngine
     inp, inp2, sr, latency = _open_inputs(a)
@@ -141,10 +206,12 @@ def _make_app(a, song):
     engine = AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
     if song.stems:
         print("Carregando faixas...")
-    app = App(song, inp, sample_rate=sr, latency=latency, voice=a.voz - 1,
+    instrument = instrument or a.instrumento
+    a.instrumento = instrument
+    app = App(song, inp, sample_rate=sr, latency=latency, voice=_default_voice(a, song) - 1,
               guide_mode=None if a.guia is None else int(a.guia),
               tolerance=a.tolerancia, engine=engine,
-              second_input=inp2, voice2=a.voz2 - 1)
+              second_input=inp2, voice2=a.voz2 - 1, instrument=instrument)
     app.transpose = a.transpor
     return app
 
@@ -154,7 +221,6 @@ def _menu(a) -> int:
     import pygame
 
     from .app import H, W, set_window_icon
-    from .demo import demo_song
     from .importers import load_song
     from .library import default_dirs, scan
     from .menu import Menu
@@ -177,15 +243,26 @@ def _menu(a) -> int:
             entry = menu.run(screen)
             if entry is None:
                 return 0
+            if entry == "afinador":
+                from .tuner import run_tuner
+                try:
+                    inp, _, sr, _ = _open_inputs(a, solo=True)
+                except RuntimeError as e:
+                    menu.error = str(e); print(e); continue
+                if run_tuner(inp, sr, standalone=False):
+                    return 0
+                screen = pygame.display.get_surface()
+                continue
             menu.draw(screen, loading=f"Carregando “{entry.title}”…")
             pygame.display.flip()
             pygame.event.pump()
             try:
-                song = load_song(entry.path, a.audio, a.letra) if entry.path else demo_song()
+                instr = menu.instrument_id
+                song = load_song(entry.path, a.audio, a.letra) if entry.path else _demo(instr)
                 if a.transpor:
                     song.transpose(a.transpor)
                 print(song.summary())
-                app = _make_app(a, song)
+                app = _make_app(a, song, instr)
             except Exception as e:  # arquivo ruim, microfone ocupado...
                 menu.error = f"Não consegui abrir “{entry.title}”: {e}"
                 print(menu.error)

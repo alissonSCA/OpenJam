@@ -53,12 +53,15 @@ def load_midi(path: str) -> Song:
         tick = 0
         name = None
         active: dict[tuple, list] = {}
+        programs: dict[int, int] = {}
         per_channel: dict[int, list[Note]] = {}
         lyrics: list[tuple[int, str]] = []
         for msg in track:
             tick += msg.time
             if msg.type == "track_name" and not name:
                 name = msg.name.strip()
+            elif msg.type == "program_change":
+                programs.setdefault(msg.channel, msg.program)
             elif msg.type == "lyrics":
                 lyrics.append((tick, msg.text))
             elif msg.type == "note_on" and msg.velocity > 0:
@@ -78,13 +81,24 @@ def load_midi(path: str) -> Song:
             label = name or f"Trilha {ti + 1}"
             if len(per_channel) > 1:
                 label += f" (canal {ch + 1})"
-            v = Voice(name=label, notes=notes)
+            v = Voice(name=label, notes=notes, instrument=_instrument(programs.get(ch)))
             v.sort()
             for n in v.notes:
                 n.lyric = lyr_by_time.get(round(n.start, 3), "")
             song.voices.append(v)
     song.beats = _beat_grid(meters, last_tick, tpb, t2s)
     return song
+
+
+def _instrument(program) -> str:
+    """Programa General MIDI → instrumento do OpenJam (24–31 guitarras, 32–39 baixos)."""
+    if program is None:
+        return "voz"
+    if 24 <= program <= 31:
+        return "guitarra"
+    if 32 <= program <= 39:
+        return "baixo"
+    return "voz" if program in range(52, 55) else "outro"
 
 
 def _beat_grid(meters, last_tick: int, tpb: int, t2s) -> list[tuple[float, bool]]:

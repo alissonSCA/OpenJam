@@ -179,6 +179,12 @@ def synth_voice(voice: Voice, duration: float, sr: int = 44100, amp: float = 0.1
         ph = 2 * np.pi * f * t
         if vibrato:
             ph += vibrato * np.sin(2 * np.pi * 5.5 * t)
+        if timbre == "pluck":                 # corda pinçada (guitarra)
+            from .guitar import synth_pluck
+            seg = synth_pluck(n.midi, n.duration, sr, amp=amp * 1.4, seed=i0 % 9973)
+            end = min(len(out), i0 + len(seg))
+            out[i0:end] += seg[: end - i0]
+            continue
         if timbre == "soft":
             w = np.sin(ph) + 0.35 * np.sin(2 * ph) + 0.15 * np.sin(3 * ph)
         else:
@@ -194,10 +200,11 @@ def synth_voice(voice: Voice, duration: float, sr: int = 44100, amp: float = 0.1
     return out
 
 
-def render_guide(song: Song, voice_idx: list[int], sr: int = 44100) -> np.ndarray:
+def render_guide(song: Song, voice_idx: list[int], sr: int = 44100,
+                 timbre: str = "soft") -> np.ndarray:
     mix = None
     for i in voice_idx:
-        s = synth_voice(song.voices[i], song.duration, sr)
+        s = synth_voice(song.voices[i], song.duration, sr, timbre=timbre)
         mix = s if mix is None else mix + s
     if mix is None:
         return np.zeros(sr, np.float32)

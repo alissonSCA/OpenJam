@@ -160,6 +160,8 @@ class Menu:
                 self.notify(f"{INSTRUMENTS[self.instrument][1]} ainda não está disponível")
                 return None
             return "play" if self.selected else None
+        if key == pygame.K_F2 and self.instrument_id == "guitarra":
+            return "afinador"
         if key == pygame.K_UP:
             self.move(-1)
         elif key == pygame.K_DOWN:
@@ -283,8 +285,11 @@ class Menu:
         self._draw_list(s)
 
         # rodapé
-        hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER cantar  ·  ←→ instrumento  ·  "
-                "TAB ordenar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
+        guitar = self.instrument_id == "guitarra"
+        hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER " + ("tocar" if guitar else "cantar")
+                + "  ·  ←→ instrumento  ·  "
+                + ("F2 afinador  ·  " if guitar else "")
+                + "TAB ordenar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
                 + ("limpar busca" if self.query else "sair"))
         h = self.font_small.render(hint, True, MUTED)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
@@ -317,8 +322,8 @@ class Menu:
         if not self.instrument_ready:
             name = INSTRUMENTS[self.instrument][1]
             self._center_msg(s, f"{name}: ainda não disponível",
-                             "Por enquanto o OpenJam treina canto. Guitarra, baixo, teclado e "
-                             "bateria estão no roteiro.")
+                             "Por enquanto o OpenJam treina canto e guitarra (notas soltas). "
+                             "Baixo, teclado e bateria estão no roteiro.")
             return
         if not self.items:
             if self.query:
@@ -386,7 +391,8 @@ class Menu:
 
     # ------------------------------------------------------------- loop
     def run(self, screen: pygame.Surface) -> Optional[SongEntry]:
-        """Mostra o menu até o usuário escolher uma música (ou sair → None)."""
+        """Mostra o menu até o usuário escolher uma música (ou sair → None).
+        Devolve a string "afinador" se pedirem o afinador (F2, na guitarra)."""
         self.init_fonts()
         pygame.display.set_caption("OpenJam")
         pygame.key.start_text_input()
@@ -401,6 +407,9 @@ class Menu:
                     if act == "play" and self.selected:
                         self.error = ""
                         return self.selected
+                    if act == "afinador":
+                        self.error = ""
+                        return "afinador"   # type: ignore[return-value]
                 self.draw(screen)
                 pygame.display.flip()
                 fps.tick(30)
