@@ -11,11 +11,13 @@ Teclas:
   C       mostrar a curva real do cantor (faixas de voz analisadas)
   M       metrônomo (faixa de clique, ex.: do Moises): liga/desliga
   - =     latência −/+ 10 ms                     ESC  sair (ou volta ao menu)
+  T       (guitarra) tablatura ↔ piano-roll
   , .     letra .lrc mais cedo / mais tarde (50 ms; fica gravado no .lrc da música)
 
-Guitarra (instrument="guitarra"): a nota vale pela altura logo após a palhetada e pela
-precisão do ataque em relação ao início escrito; os ataques aparecem como marcas na
-base do piano-roll e o painel mostra a corda/casa sugerida para a próxima nota.
+Guitarra (instrument="guitarra"): a tela vira uma tablatura — as 6 cordas, cada nota
+na sua corda com o número da casa (corda/casa escolhidas por guitar.assign_frets). A
+nota vale pela altura logo após a palhetada e pela precisão do ataque em relação ao
+início escrito; as palhetadas aparecem como marcas ▲ na base.
 """
 from __future__ import annotations
 
@@ -30,7 +32,8 @@ import pygame
 
 from .audio_io import render_guide
 from .engine import AudioEngine, Track, resample
-from .guitar import ONSET_BUFFER, OnsetTracker, PluckScorer, guitar_detector, position_label
+from .guitar import (ONSET_BUFFER, STRING_NAMES, OnsetTracker, PluckScorer, assign_frets,
+                     guitar_detector, note_position_label)
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import Scorer, cents_off
@@ -91,7 +94,7 @@ class Singer:
         if instrument == "guitarra":
             self.detector = guitar_detector(sr)
             self.onset_tracker: Optional[OnsetTracker] = OnsetTracker(sr)
-            self.scorers = [PluckScorer(v, tolerance, octave_free) for v in song.voices]
+            self.scorers = [PluckScorer(v, tolerance, octave_free, sr=sr) for v in song.voices]
         else:
             self.detector = YinDetector(sr, threshold=0.15, min_rms=0.008)
             self.onset_tracker = None
@@ -124,6 +127,10 @@ class App:
         self.guitar = instrument == "guitarra"
         # na guitarra a oitava importa: é outra casa/corda
         self.octave_free = not self.guitar
+        self.tab_view = self.guitar          # guitarra: tablatura (T alterna com o piano-roll)
+        if self.guitar:
+            for v in song.voices:
+                assign_frets(v.notes)
         self.transpose = 0
         self.frame = 2048
         self.engine = engine or AudioEngine(sample_rate, "sounddevice" if sound else "null")
@@ -396,6 +403,9 @@ class App:
                 self.click_on = not self.click_on
                 self._apply_mix()
                 self.notify(f"Metrônomo: {'ligado' if self.click_on else 'desligado'}")
+        elif key == pygame.K_t and self.guitar:
+            self.tab_view = not self.tab_view
+            self.notify("Tablatura" if self.tab_view else "Piano-roll (altura das notas)")
         elif key == pygame.K_o:
             self.octave_free = not self.octave_free
             for sg in self.singers:
@@ -408,6 +418,11 @@ class App:
                 return True
             d = 1 if key == pygame.K_RIGHTBRACKET else -1
             self.song.transpose(d); self.transpose += d; self._update_range()
+            if self.guitar:                    # outra altura: outras casas
+                for v in self.song.voices:
+                    for n in v.notes:
+                        n.string = n.fret = None
+                    assign_frets(v.notes)
             self._refresh_guide()
         elif key in (pygame.K_COMMA, pygame.K_PERIOD) and self.song.lyrics:
             self.shift_lyrics(50 if key == pygame.K_COMMA else -50)
@@ -455,10 +470,17 @@ class App:
             sg.current_pitch = smooth
             sg.current_cents = None
             for i, sc in enumerate(sg.scorers):
-                c = sc.feed(ts, smooth) if self.clock.running or t > 0 else None
+                if not (self.clock.running or t > 0):
+                    c = None
+                elif sg.onset_tracker is not None:      # guitarra: confere corda grave soando
+                    c = sc.feed(ts, smooth, x)
+                    if i == sg.voice_idx and sc.last_fixed is not None:
+                        sg.current_pitch = sc.last_fixed
+                else:
+                    c = sc.feed(ts, smooth)
                 if i == sg.voice_idx:
                     sg.current_cents = c
-            sg.history.append((ts, smooth, sg.current_cents))
+            sg.history.append((ts, sg.current_pitch, sg.current_cents))
         if t > self.song.duration + 1.0:
             self.finished = True
 
@@ -489,16 +511,11 @@ class App:
         r = self.roll
         row_h = r.height / (self.pmax - self.pmin)
 
-        # linhas das notas
-        for p in range(self.pmin, self.pmax + 1):
-            y = self.y_of(p)
-            col = GRID_C if p % 12 == 0 else GRID
-            if p % 12 in (1, 3, 6, 8, 10):
-                pygame.draw.rect(s, (24, 26, 36), (r.left, y - row_h / 2, r.width, row_h))
-            pygame.draw.line(s, col, (r.left, y), (r.right, y), 1)
-            if p % 12 in (0, 2, 4, 5, 7, 9, 11):
-                lab = self.font_small.render(midi_to_name(p), True, MUTED if p % 12 else TEXT)
-                s.blit(lab, (r.left - lab.get_width() - 8, y - lab.get_height() / 2))
+        tab = self.guitar and self.tab_view
+        if not tab:
+            self._draw_pitch_rows(row_h)
+        else:
+            self._draw_tab_strings()
 
         clip = s.get_clip(); s.set_clip(r)
         t0 = now - (self.now_x - r.left) / self.pps
@@ -513,6 +530,136 @@ class App:
                 pygame.draw.line(s, BEAT_LINE, (x, r.top), (x, r.bottom), 1)
         bar_h = max(6, row_h * 0.7)
 
+        if tab:
+            self._draw_tab(now, t0, t1)
+        else:
+            self._draw_pitch_notes(now, t0, t1, bar_h)
+
+        # palhetadas (guitarra): marcas na base do piano-roll, no instante do ataque
+        if self.guitar:
+            for k, sg in enumerate(self.singers):
+                col = VOICE_COLORS[sg.voice_idx % 8] if self.duet else TEXT
+                for to in sg.onsets:
+                    if t0 - 0.1 <= to <= t1:
+                        x = self.x_of(to, now)
+                        y = r.bottom - 4 - 12 * k
+                        pygame.draw.polygon(s, col, [(x, y - 10), (x - 5, y), (x + 5, y)])
+
+        # linha do "agora" + bolinha de cada cantor (anel na cor da voz no dueto)
+        pygame.draw.line(s, NOW, (self.now_x, r.top), (self.now_x, r.bottom), 2)
+        if tab:
+            self._draw_tab_now(now)
+        else:
+            self._draw_pitch_balls(now)
+        s.set_clip(clip)
+        pygame.draw.rect(s, GRID_C, r, 1)
+
+        self._draw_header(now)
+        self._draw_lyrics(now)
+        self._draw_tuner(now)
+        if self.finished:
+            self._draw_results()
+        elif not self.clock.running:
+            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.guitar else "cantar"),
+                                       True, TEXT)
+            s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
+            if self.from_menu:
+                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
+                s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
+        text, until = self.toast
+        if text and time.perf_counter() < until:
+            ts = self.font.render(text, True, TEXT)
+            box = pygame.Rect(0, 0, ts.get_width() + 28, 34)
+            box.midtop = (r.centerx, r.top + 12)
+            pygame.draw.rect(s, (40, 44, 62), box, border_radius=17)
+            s.blit(ts, (box.left + 14, box.top + 8))
+
+    # ------------------------------------------------------ tablatura (guitarra)
+    def string_y(self, corda: int) -> float:
+        """Altura da linha da corda (1 = Mi agudo, em cima, como na tablatura)."""
+        r = self.roll
+        gap = r.height / 6.6
+        return r.top + gap * 0.8 + (corda - 1) * gap
+
+    def _draw_tab_strings(self):
+        s, r = self.screen, self.roll
+        for corda in range(1, 7):
+            y = self.string_y(corda)
+            thick = 1 + (corda - 1) // 2          # cordas graves mais grossas
+            pygame.draw.line(s, (78, 84, 108), (r.left, y), (r.right, y), thick)
+            lab = self.font.render(STRING_NAMES[6 - corda], True, TEXT if corda in (1, 6) else MUTED)
+            s.blit(lab, (r.left - lab.get_width() - 10, y - lab.get_height() / 2))
+            num = self.font_small.render(str(corda), True, MUTED)
+            s.blit(num, (r.left - lab.get_width() - num.get_width() - 16, y - num.get_height() / 2 + 1))
+
+    def _draw_tab(self, now, t0, t1):
+        """Notas sobre as cordas: barra com a duração + círculo com o número da casa."""
+        s = self.screen
+        rad = int(min(17, self.roll.height / 6.6 * 0.36))
+        bar_h = max(8, int(rad * 1.1))
+        sung = self.sung_voices()
+        order = [i for i in range(len(self.song.voices)) if i not in sung] + sung
+        for vi in order:
+            v = self.song.voices[vi]
+            base = VOICE_COLORS[vi % len(VOICE_COLORS)]
+            sel = vi in sung
+            for n in v.notes:
+                if n.end < t0 or n.start > t1 or n.string is None:
+                    continue
+                x0, x1 = self.x_of(n.start, now), self.x_of(n.end, now)
+                y = self.string_y(n.string)
+                rect = pygame.Rect(x0, y - bar_h / 2, max(3, x1 - x0), bar_h)
+                if not sel:
+                    pygame.draw.rect(s, dim(base, 0.35), rect, border_radius=bar_h // 2)
+                    continue
+                pygame.draw.rect(s, dim(base, 0.5), rect, border_radius=bar_h // 2)
+                acc = self.singer_of(vi).scorers[vi].note_accuracy(n)
+                done = acc is not None and n.start < now - self.latency
+                col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3)) if done else base
+                if done:
+                    prog = min(1.0, (now - self.latency - n.start) / max(1e-6, n.duration))
+                    fill = rect.copy(); fill.width = max(1, int(rect.width * prog))
+                    pygame.draw.rect(s, col, fill, border_radius=bar_h // 2)
+                # círculo da casa, no início da nota
+                edge = (255, 215, 0) if n.golden else (235, 238, 248)
+                pygame.draw.circle(s, col, (int(x0), int(y)), rad)
+                pygame.draw.circle(s, edge, (int(x0), int(y)), rad, 2)
+                num = self.font.render(str(n.fret), True, BG)
+                s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
+
+    def _draw_tab_now(self, now):
+        """Na linha do agora: um anel na corda da nota esperada, verde se o que soa está
+        afinado com ela, laranja se não; o nome do que soa ao lado."""
+        s = self.screen
+        for k, sg in enumerate(self.singers):
+            v = self.song.voices[sg.voice_idx]
+            n = v.note_at(now - self.latency)
+            if n is None or n.string is None or sg.current_pitch is None:
+                continue
+            y = int(self.string_y(n.string))
+            ok = sg.current_cents is not None and abs(sg.current_cents) <= self.tolerance
+            col = HIT if ok else MISS
+            pygame.draw.circle(s, col, (self.now_x, y), 22, 4)
+            lab = self.font_small.render(midi_to_name(sg.current_pitch, pt=True)
+                                         + (f" · G{k + 1}" if self.duet else ""), True, col)
+            s.blit(lab, (self.now_x + 26, y - 24))
+
+    # ------------------------------------------------- piano-roll (altura × tempo)
+    def _draw_pitch_rows(self, row_h):
+        s, r = self.screen, self.roll
+        # linhas das notas
+        for p in range(self.pmin, self.pmax + 1):
+            y = self.y_of(p)
+            col = GRID_C if p % 12 == 0 else GRID
+            if p % 12 in (1, 3, 6, 8, 10):
+                pygame.draw.rect(s, (24, 26, 36), (r.left, y - row_h / 2, r.width, row_h))
+            pygame.draw.line(s, col, (r.left, y), (r.right, y), 1)
+            if p % 12 in (0, 2, 4, 5, 7, 9, 11):
+                lab = self.font_small.render(midi_to_name(p), True, MUTED if p % 12 else TEXT)
+                s.blit(lab, (r.left - lab.get_width() - 8, y - lab.get_height() / 2))
+
+    def _draw_pitch_notes(self, now, t0, t1, bar_h):
+        s = self.screen
         # notas: vozes não selecionadas primeiro (apagadas), a sua por cima
         sung = self.sung_voices()
         order = [i for i in range(len(self.song.voices)) if i not in sung] + sung
@@ -559,18 +706,8 @@ class App:
             if len(pts) > 1:
                 self._draw_trace(pts)
 
-        # palhetadas (guitarra): marcas na base do piano-roll, no instante do ataque
-        if self.guitar:
-            for k, sg in enumerate(self.singers):
-                col = VOICE_COLORS[sg.voice_idx % 8] if self.duet else TEXT
-                for to in sg.onsets:
-                    if t0 - 0.1 <= to <= t1:
-                        x = self.x_of(to, now)
-                        y = r.bottom - 4 - 12 * k
-                        pygame.draw.polygon(s, col, [(x, y - 10), (x - 5, y), (x + 5, y)])
-
-        # linha do "agora" + bolinha de cada cantor (anel na cor da voz no dueto)
-        pygame.draw.line(s, NOW, (self.now_x, r.top), (self.now_x, r.bottom), 2)
+    def _draw_pitch_balls(self, now):
+        s = self.screen
         for k, sg in enumerate(self.singers):
             if sg.current_pitch is None:
                 continue
@@ -583,28 +720,6 @@ class App:
             if self.duet:
                 lab = self.font_small.render(f"C{k + 1}", True, ring)
                 s.blit(lab, (self.now_x + 14, cy - lab.get_height() / 2))
-        s.set_clip(clip)
-        pygame.draw.rect(s, GRID_C, r, 1)
-
-        self._draw_header(now)
-        self._draw_lyrics(now)
-        self._draw_tuner(now)
-        if self.finished:
-            self._draw_results()
-        elif not self.clock.running:
-            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.guitar else "cantar"),
-                                       True, TEXT)
-            s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
-            if self.from_menu:
-                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
-                s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
-        text, until = self.toast
-        if text and time.perf_counter() < until:
-            ts = self.font.render(text, True, TEXT)
-            box = pygame.Rect(0, 0, ts.get_width() + 28, 34)
-            box.midtop = (r.centerx, r.top + 12)
-            pygame.draw.rect(s, (40, 44, 62), box, border_radius=17)
-            s.blit(ts, (box.left + 14, box.top + 8))
 
     def _draw_reference_curve(self, now, t0, t1):
         v = self.song.voices[self.voice_idx]
@@ -886,7 +1001,7 @@ class App:
         tname = midi_to_name(target.midi, pt=True) if target else "—"
         s.blit(self.font_big.render(tname, True, VOICE_COLORS[self.voice_idx % 8]), (px, top + 124))
         if self.guitar and target is not None:
-            s.blit(self.font_small.render(position_label(target.midi), True, MUTED), (px, top + 176))
+            s.blit(self.font_small.render(note_position_label(target), True, MUTED), (px, top + 176))
         # medidor de cents
         my = top + 220
         c = self.current_cents

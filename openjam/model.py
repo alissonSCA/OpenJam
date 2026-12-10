@@ -22,6 +22,8 @@ class Note:
     lyric: str = ""       # sílaba/palavra cantada nesta nota
     golden: bool = False  # nota "dourada" (vale mais pontos, como no UltraStar)
     phrase_end: bool = False  # última nota de uma frase (quebra de linha da letra)
+    string: Optional[int] = None  # guitarra: corda (1 = Mi agudo … 6 = Mi grave)
+    fret: Optional[int] = None    # guitarra: casa (0 = corda solta)
 
     @property
     def duration(self) -> float:

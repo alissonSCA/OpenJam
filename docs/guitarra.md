@@ -4,9 +4,10 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 
 | Etapa | Conteúdo | Estado |
 |---|---|---|
-| 1 | Notas soltas (melodias, riffs, escalas): altura + palhetada, afinador, gravar/analisar | **feito** (só com guitarrista sintético) |
-| 1b | Medir com gravações reais (DI) e calibrar os limiares | próximo |
-| 2 | Tablatura: MusicXML com `<string>/<fret>`, Guitar Pro (PyGuitarPro), digitação automática para MIDI | — |
+| 1 | Notas soltas (melodias, riffs, escalas): altura + palhetada, afinador, gravar/analisar | **feito** |
+| 1b | Medir com gravações reais (DI) e calibrar os limiares | **feito** (7 de 8 gravações; falta a demo tocada junto) |
+| 2a | Tela em tablatura: 6 cordas, número da casa em cada nota, digitação automática | **feito** |
+| 2b | Tablatura vinda do arquivo: MusicXML com `<string>/<fret>`, Guitar Pro (PyGuitarPro) | — |
 | 3 | Acordes: *verificar* o acorde esperado (chroma/CQT), cifras ChordPro | — |
 | 4 | Ritmo de batida; técnicas (bend, slide, hammer-on, vibrato) | — |
 
@@ -39,10 +40,9 @@ pontuação do canto (fração dos quadros afinados durante toda a nota) não se
 A interface é a mesma do `Scorer` (`feed`, `note_accuracy`, `total`, `percent`) mais
 `feed_onset`, então o app, o dueto e o resultado funcionam sem mudanças estruturais.
 
-**Interface.** O piano-roll continua (a tablatura é a etapa 2). Mudanças: marcas ▲ das
-palhetadas na base, corda/casa sugerida para a nota esperada (1ª posição — a de casa mais
-baixa), guia com timbre de corda pinçada, resultado com atraso mediano das palhetadas.
-A extensão vertical mostra todas as notas (sem cortar extremos: as cordas soltas graves importam).
+**Interface.** Tablatura (etapa 2a, abaixo) com marcas ▲ das palhetadas na base, corda/casa
+da nota esperada no painel, guia com timbre de corda pinçada e o atraso mediano das palhetadas no
+resultado. `T` volta ao piano-roll, que na guitarra mostra todas as notas (sem cortar extremos).
 
 **Afinador** (`--afinador`, ou `F2` no menu com Guitarra selecionada): corda mais próxima,
 ponteiro em cents (afinada em ±5 cents), mediana de 7 quadros para o ponteiro não tremer.
@@ -74,7 +74,57 @@ Na demo (44 notas, 80 bpm):
 
 O sintético é otimista: o próximo passo é repetir isso com gravações reais.
 
-## Etapa 1b — roteiro de gravações (sua guitarra, canal 1)
+## Etapa 1b — o que as gravações reais mostraram
+
+Guitarra DI na HD-II (canal 1), 7 gravações (a 08, demo tocada junto, saiu quase muda e precisa
+ser refeita). Nível bom: pico −3 a −11 dBFS, ruído de fundo −66 a −90 dB, silêncio com pico −47 dBFS.
+
+| Gravação | Antes | Depois dos ajustes |
+|---|---|---|
+| 01 cordas soltas (deixando soar) | Si3 e Mi4 subindo lidos como **Mi2** | 98,6% (Mi4: nota 0,83) |
+| 02 Mi grave repetido (16) | 19 ataques: 2 duplos + 1 ruído | 16 + 1 ruído entre as partes; 100% |
+| 03 escala de Dó | alturas e ataques certos | 100% |
+| 04 casas altas (até a 22ª) | alturas certas; 6ª corda na 12ª–17ª fica +23 a +39 cents | 100% |
+| 05 ligados | hammer-on/pull-off sem palhetada: corretamente *não* são ataques; a altura segue (Lá→Si→Dó) | — |
+| 06 palm mute | 16/16, alturas exatas | 100% |
+| 07 silêncio | 0 ataques | 0 ataques |
+| 02 tocado contra a nota errada (Si3/Mi4/Mi3/Si4 esperados) | — | 2% (não aceita o Mi2 como harmônico) |
+
+Ajustes feitos:
+
+1. **Palheta encostando na corda.** Antes do ataque de verdade há um ruidinho ~20 dB abaixo,
+   20–50 ms antes (a palheta toca a corda para abafar a anterior). Cada ataque agora só é
+   confirmado ~50 ms depois, e só vale se chegar a 12 dB do pico seguinte. Somado a um período
+   refratário de 120 ms (um repique só conta se for tão forte quanto a palhetada anterior).
+2. **Corda grave soando "engole" a nota nova.** Com o Mi2 soando, o Si3 (3º harmônico) e o Mi4 (4º)
+   fazem a mistura ter o período do Mi2 — o YIN responde Mi2. Na pontuação (que sabe a nota
+   esperada), quando a detectada é um sub-harmônico da esperada, confere-se no espectro se o pico
+   da esperada se destaca dos harmônicos vizinhos da corda grave: nota nova 6–15 dB, só a corda
+   grave ≤ 4,5 dB → limiar de 5 dB (`masked_by_lower_string`).
+3. **Janela de altura menor**: 50–250 ms depois da palhetada (antes 50–350). A identidade da nota
+   está no começo; o fim do decaimento só atrapalhava (e é onde a nota nova perde para a corda grave).
+4. **Várias palhetadas candidatas por nota**: um ruído de mão perto do início não "rouba" a
+   palhetada de verdade — vale a candidata que dá a maior nota.
+
+Observações para depois: as notas saem sistematicamente +5 a +12 cents no ataque (palhetada forte;
+normal) e até +40 cents nas casas altas das cordas graves e nos ligados com força — perto da
+tolerância de 50 cents. Ruídos sem altura ("?") aparecem ao mexer a mão; não pontuam.
+
+## Etapa 2a — tablatura na tela
+
+As 6 cordas na horizontal (1ª, Mi agudo, em cima, como na tablatura escrita) e cada nota sobre a
+sua corda: barra com a duração e um círculo com o **número da casa** no início. A barra se pinta
+de verde/laranja conforme a nota; na linha do "agora", um anel na corda da nota esperada mostra
+se o que soa está afinado com ela. `T` alterna com o piano-roll.
+
+Corda e casa vêm de `assign_frets` (programação dinâmica): a mão fica numa caixa de 4 casas;
+notas dentro dela são de graça, sair custa um deslocamento (mais barato depois de pausa); corda
+solta não move a mão; casas baixas preferidas e, acima da 12ª, cordas agudas. Na demo, tudo
+cai na 1ª posição (escala de Dó: 5/3, 4/0, 4/2, 4/3, 3/0, 3/2, 2/0, 2/1). Notas que já trazem
+corda/casa (`Note.string`, `Note.fret`) são respeitadas — é por aí que entram MusicXML e Guitar
+Pro na etapa 2b.
+
+## Roteiro de gravações (sua guitarra, canal 1)
 
 Grave cada item com `--gravar` (mono, 44,1 kHz), deixando o pico entre −12 e −3 dBFS:
 

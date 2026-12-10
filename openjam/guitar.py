@@ -32,7 +32,7 @@ from .pitch import NOTE_NAMES_PT, YinDetector, midi_to_hz, midi_to_name
 STANDARD_TUNING = (40, 45, 50, 55, 59, 64)
 STRING_NAMES = ("Mi", "Lá", "Ré", "Sol", "Si", "Mi")
 GUITAR_RANGE = (40, 88)          # Mi2 .. Mi6 (24 casas)
-ONSET_BUFFER = 4096              # amostras que o OnsetTracker precisa ver a cada chamada
+ONSET_BUFFER = 8192              # amostras que o OnsetTracker precisa ver a cada chamada
 
 
 # ----------------------------------------------------------------- detecção
@@ -50,17 +50,23 @@ class OnsetTracker:
     blocos de 256 amostras (~6 ms) do sinal PRÉ-ENFATIZADO (diferença primeira), que
     realça o "clique" da palheta; há ataque quando um bloco sobe `rise_db` acima da
     mediana dos blocos anteriores. Detecta também a mesma nota palhetada de novo
-    enquanto a anterior ainda soa."""
+    enquanto a anterior ainda soa. Cada ataque só é confirmado ~50 ms depois
+    (`lookahead`, ~50 ms), para descartar o ruído da palheta encostando na corda."""
 
     def __init__(self, sr: int = 44100, block: int = 256, rise_db: float = 9.0,
-                 history: int = 6, min_gap: float = 0.06, floor_rms: float = 0.003):
+                 history: int = 6, min_gap: float = 0.06, floor_rms: float = 0.003,
+                 refractory: float = 0.12, lookahead: int = 9, pretouch_db: float = 12.0):
         self.sr, self.block, self.rise_db = sr, block, rise_db
         self.history, self.min_gap, self.floor_rms = history, min_gap, floor_rms
+        self.refractory = refractory
+        self.lookahead = lookahead                    # blocos (~30 ms) de espera para confirmar
+        self.pretouch = 10 ** (-pretouch_db / 20)
         self.reset()
 
     def reset(self) -> None:
         self.last_t = -math.inf          # fim do último bloco já examinado
         self.last_onset = -math.inf
+        self.last_peak = 0.0
 
     def update(self, x: np.ndarray, t: float) -> list[float]:
         x = np.asarray(x, np.float64)
@@ -75,10 +81,12 @@ class OnsetTracker:
         e = np.sqrt(np.mean(d.reshape(n, b) ** 2, axis=1)) + 1e-9
         lvl = np.sqrt(np.mean(x.reshape(n, b) ** 2, axis=1)) + 1e-9
         out = []
-        for i in range(self.history, n):
+        la = self.lookahead
+        for i in range(self.history, n - la):
             t_end = t - (n - 1 - i) * b / self.sr
             if t_end <= self.last_t + 1e-9:
                 continue
+            self.last_t = t_end
             if lvl[i] < self.floor_rms:
                 continue
             ref = float(np.median(e[i - self.history:i]))
@@ -87,14 +95,22 @@ class OnsetTracker:
             if (20 * math.log10(e[i] / ref) < self.rise_db
                     and 20 * math.log10(lvl[i] / ref_l) < self.rise_db - 3):
                 continue
+            # encostar a palheta na corda antes de palhetar faz um ruidinho ~20 dB abaixo do
+            # ataque de verdade: só vale se este bloco chegar perto do pico dos próximos ~50 ms
+            if e[i] < float(e[i:i + la + 1].max()) * self.pretouch:
+                continue
             # instante preciso: 1ª amostra do bloco que passa de 3× o nível anterior
             seg = np.abs(d[i * b:(i + 1) * b])
             k = int(np.argmax(seg > 3 * ref)) if (seg > 3 * ref).any() else b // 2
             t_on = t_end - (b - k) / self.sr
-            if t_on - self.last_onset >= self.min_gap:
-                out.append(t_on)
-                self.last_onset = t_on
-        self.last_t = max(self.last_t, t)
+            gap = t_on - self.last_onset
+            # repique logo depois de uma palhetada (palheta raspando, corda batendo):
+            # até `refractory` s, só conta se o clique for tão forte quanto o anterior
+            if gap < self.min_gap or (gap < self.refractory and e[i] < self.last_peak):
+                continue
+            out.append(t_on)
+            self.last_onset = t_on
+            self.last_peak = float(e[i])
         return out
 
 
@@ -150,7 +166,42 @@ def analyze_guitar(signal: np.ndarray, sr: int, fps: float = 100.0) -> list[Play
 @dataclass
 class _PluckState:
     frames: list = field(default_factory=list)   # (t, cents | None)
-    onset: Optional[float] = None
+    onsets: list = field(default_factory=list)   # palhetadas candidatas (a melhor vale)
+
+
+def masked_by_lower_string(frame: np.ndarray, sr: int, detected_midi: float,
+                           expected_midi: float, min_db: float = 5.0) -> Optional[float]:
+    """Uma corda grave que continua soando "engole" a nota nova quando a nova é um
+    harmônico dela (Si3 = 3º harmônico do Mi2 solto, Mi4 = 4º...): o período da mistura
+    é o da corda grave e o YIN responde Mi2. Se a nota esperada é o harmônico k (2..8)
+    da detectada e o pico dela se destaca ≥ `min_db` dos harmônicos vizinhos da corda
+    grave, ela está mesmo soando: devolve a altura medida (MIDI). Senão, None.
+    Medido nas gravações reais: nota nova 6–15 dB; só a corda grave ≤ 4 dB."""
+    f_det, f_exp = midi_to_hz(detected_midi), midi_to_hz(expected_midi)
+    k = f_exp / f_det
+    kr = round(k)
+    if not 2 <= kr <= 8 or abs(1200 * math.log2(k / kr)) > 35:
+        return None
+    x = np.asarray(frame, np.float64)
+    n_fft = 16384
+    spec = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(len(x)), n_fft))
+    df = sr / n_fft
+
+    def peak(f):
+        i = int(round(f / df))
+        lo, hi = max(1, i - 4), min(len(spec) - 1, i + 5)
+        j = lo + int(np.argmax(spec[lo:hi]))
+        return spec[j], j
+
+    m, j = peak(f_det * kr)
+    side = 0.5 * (peak(f_det * (kr - 1))[0] + peak(f_det * (kr + 1))[0])
+    if m <= 0 or 20 * math.log10(m / (side + 1e-12)) < min_db:
+        return None
+    a, b, c = spec[j - 1], spec[j], spec[j + 1]          # pico com interpolação parabólica
+    den = a - 2 * b + c
+    jj = j + (0.5 * (a - c) / den if abs(den) > 1e-12 else 0.0)
+    f = jj * df
+    return 69.0 + 12.0 * math.log2(f / 440.0) if f > 0 else None
 
 
 @dataclass
@@ -170,9 +221,11 @@ class PluckScorer:
     octave_free: bool = False
     window: float = 0.15
     attack: float = 0.05
-    judge: float = 0.30
+    judge: float = 0.20
+    sr: int = 44100
     state: dict = field(default_factory=dict)
     extra_onsets: list = field(default_factory=list)   # palhetadas fora de qualquer nota
+    last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
 
     def reset(self) -> None:
         self.state.clear()
@@ -196,29 +249,45 @@ class PluckScorer:
         return out
 
     def feed_onset(self, t: float) -> Optional[Note]:
-        """Registra uma palhetada no instante t (já com latência compensada)."""
+        """Registra uma palhetada no instante t (já com latência compensada). Fica como
+        candidata da nota mais próxima; na hora de pontuar vale a melhor candidata — um
+        ruído de mão perto da nota não "rouba" a palhetada de verdade."""
         cands = [n for n in self._candidates(t) if abs(t - n.start) <= self.window]
         if not cands:
             self.extra_onsets.append(t)
             return None
         n = min(cands, key=lambda n: abs(t - n.start))
-        st = self.state.setdefault(id(n), _PluckState())
-        if st.onset is None or abs(t - n.start) < abs(st.onset - n.start):
-            st.onset = t
-            return n
-        self.extra_onsets.append(t)
-        return None
+        self.state.setdefault(id(n), _PluckState()).onsets.append(t)
+        return n
 
-    def feed(self, t: float, played_midi: Optional[float]) -> Optional[float]:
-        """Registra um quadro de altura; devolve o desvio em cents da nota ativa."""
+    def _cents(self, played_midi: Optional[float], n: Note, frame) -> Optional[float]:
         from .scoring import cents_off
+        if played_midi is None:
+            return None
+        c = cents_off(played_midi, n.midi, self.octave_free)
+        if abs(c) > self.tolerance_cents and frame is not None:
+            fixed = masked_by_lower_string(frame, self.sr, played_midi, n.midi)
+            if fixed is not None:
+                self.last_fixed = fixed
+                return cents_off(fixed, n.midi, self.octave_free)
+        return c
+
+    def feed(self, t: float, played_midi: Optional[float], frame=None) -> Optional[float]:
+        """Registra um quadro de altura; devolve o desvio em cents da nota ativa.
+        Com `frame` (o áudio do quadro), confere se a nota esperada está soando mesmo
+        quando uma corda grave mascara a detecção (ver masked_by_lower_string)."""
+        self.last_fixed = None
         for n in self._candidates(t):
-            c = None if played_midi is None else cents_off(played_midi, n.midi, self.octave_free)
-            self.state.setdefault(id(n), _PluckState()).frames.append((t, c))
+            self.state.setdefault(id(n), _PluckState()).frames.append(
+                (t, self._cents(played_midi, n, frame)))
         cur = self.voice.note_at(t)
         if cur is None or played_midi is None:
             return None
-        return cents_off(played_midi, cur.midi, self.octave_free)
+        fixed_before = self.last_fixed
+        c = self._cents(played_midi, cur, frame)
+        if fixed_before is not None and self.last_fixed is None:
+            self.last_fixed = fixed_before
+        return c
 
     def _prev_same(self, note: Note) -> bool:
         notes = self.voice.notes
@@ -230,16 +299,8 @@ class PluckScorer:
         p = notes[i - 1]
         return round(p.midi) == round(note.midi) and p.end >= note.start - 0.15
 
-    def timing_of(self, note: Note) -> Optional[float]:
-        """Atraso (+) ou adiantamento (−) da palhetada, em segundos; None se não houve."""
-        st = self.state.get(id(note))
-        return None if st is None or st.onset is None else st.onset - note.start
-
-    def note_accuracy(self, note: Note) -> Optional[float]:
-        st = self.state.get(id(note))
-        if st is None:
-            return None
-        ref = st.onset if st.onset is not None else note.start
+    def _evaluate(self, note: Note, st: _PluckState, onset: Optional[float]) -> Optional[float]:
+        ref = onset if onset is not None else note.start
         e0 = ref + self.attack
         e1 = min(max(note.end, e0 + 0.08), e0 + self.judge)
         fr = [c for (t, c) in st.frames if e0 <= t <= e1]
@@ -247,12 +308,36 @@ class PluckScorer:
             return None
         ok = sum(1 for c in fr if c is not None and abs(c) <= self.tolerance_cents)
         pitch = min(1.0, ok / len(fr) / 0.7)
-        if st.onset is not None:
-            dt = abs(st.onset - note.start)
+        if onset is not None:
+            dt = abs(onset - note.start)
             timing = 1.0 if dt <= 0.05 else 1.0 - 0.5 * (dt - 0.05) / max(1e-6, self.window - 0.05)
         else:
             timing = 0.0 if self._prev_same(note) else 0.5
         return pitch * max(0.0, timing)
+
+    def _best(self, note: Note) -> tuple[Optional[float], Optional[float]]:
+        """(nota, palhetada escolhida) — a candidata que dá a maior nota."""
+        st = self.state.get(id(note))
+        if st is None:
+            return None, None
+        best: tuple[Optional[float], Optional[float]] = (None, None)
+        for on in st.onsets or [None]:
+            a = self._evaluate(note, st, on)
+            if a is not None and (best[0] is None or a > best[0]):
+                best = (a, on)
+        return best
+
+    def timing_of(self, note: Note) -> Optional[float]:
+        """Atraso (+) ou adiantamento (−) da palhetada, em segundos; None se não houve."""
+        acc, on = self._best(note)
+        if on is None:
+            st = self.state.get(id(note))
+            if st and st.onsets:      # nenhuma deu altura medível: a mais próxima
+                on = min(st.onsets, key=lambda o: abs(o - note.start))
+        return None if on is None else on - note.start
+
+    def note_accuracy(self, note: Note) -> Optional[float]:
+        return self._best(note)[0]
 
     def total(self, upto: Optional[float] = None) -> tuple[float, float]:
         """(pontos, máximo até agora) — 10.000 pontos na música inteira."""
@@ -294,6 +379,72 @@ def position_label(midi: float, tuning=STANDARD_TUNING) -> str:
     corda, casa = p
     nome = STRING_NAMES[len(tuning) - corda]
     return f"corda {corda} ({nome}) solta" if casa == 0 else f"corda {corda} ({nome}), casa {casa}"
+
+
+def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24) -> None:
+    """Escolhe corda e casa de cada nota (preenche Note.string/Note.fret) minimizando o
+    trabalho da mão esquerda, por programação dinâmica:
+      * a mão fica numa "caixa" de 4 casas (um dedo por casa); notas dentro dela são
+        de graça, sair dela custa um deslocamento (mais barato depois de uma pausa);
+      * corda solta não move a mão;
+      * leve preferência por casas baixas e por não pular de corda à toa.
+    Notas que já têm corda e casa (vindas da partitura) são respeitadas."""
+    if not notes:
+        return
+    cands = []
+    for n in notes:
+        if n.string is not None and n.fret is not None:
+            cands.append([(n.string, n.fret)])
+        else:
+            cands.append(fret_positions(n.midi, tuning, max_fret) or [None])
+    # estado: (índice da posição, casa onde a mão está — 0 = ainda não posicionada)
+    INF = float("inf")
+    prev = {}
+    for ci, p in enumerate(cands[0]):
+        hand = 0 if p is None or p[1] == 0 else max(1, p[1] - 2)
+        prev[(ci, hand)] = (0.0 if p is None else
+                            0.12 * p[1] + 0.15 * max(0, p[1] - 12) + 0.02 * p[1] * (p[0] - 1), None)
+    layers = [prev]
+    for k in range(1, len(notes)):
+        gap = notes[k].start - notes[k - 1].end
+        cur: dict = {}
+        for (pci, hand), (cost, _) in prev.items():
+            p = cands[k - 1][pci]
+            for ci, q in enumerate(cands[k]):
+                c, new_hand = cost, hand
+                if q is not None:
+                    s_q, f_q = q
+                    # casas baixas; acima da 12ª e nas cordas graves, cada vez mais caro
+                    c += 0.12 * f_q + 0.15 * max(0, f_q - 12) + 0.02 * f_q * (s_q - 1)
+                    if p is not None:
+                        c += 0.15 * abs(s_q - p[0])
+                    if f_q > 0:
+                        if hand == 0:
+                            new_hand = max(1, f_q - 2)
+                        elif not hand <= f_q <= hand + 3:
+                            new_hand = f_q if f_q < hand else f_q - 3
+                            c += (1.0 + 0.3 * abs(new_hand - hand)) * (0.5 if gap > 0.8 else 1.0)
+                key = (ci, new_hand)
+                if c < cur.get(key, (INF, None))[0]:
+                    cur[key] = (c, (pci, hand))
+        layers.append(cur)
+        prev = cur
+    key = min(prev, key=lambda k_: prev[k_][0])
+    for k in range(len(notes) - 1, -1, -1):
+        p = cands[k][key[0]]
+        if p is not None:
+            notes[k].string, notes[k].fret = p
+        key = layers[k][key][1]
+
+
+def note_position_label(note: Note, tuning=STANDARD_TUNING) -> str:
+    """'corda 5 (Lá), casa 3' usando a corda/casa da nota (ou a sugestão)."""
+    if note.string is None or note.fret is None:
+        return position_label(note.midi, tuning)
+    nome = STRING_NAMES[len(tuning) - note.string]
+    if note.fret == 0:
+        return f"corda {note.string} ({nome}) solta"
+    return f"corda {note.string} ({nome}), casa {note.fret}"
 
 
 def nearest_string(midi: float, tuning=STANDARD_TUNING) -> tuple[int, float]:

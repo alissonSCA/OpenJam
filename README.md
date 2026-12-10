@@ -117,6 +117,8 @@ Durante a música, `ESC` volta para o menu.
 | `M` | metrônomo (faixa de clique, ex.: do Moises): liga/desliga |
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
+| `T` | (guitarra) tablatura ↔ piano-roll |
+| `T` | (guitarra) tablatura ↔ piano-roll |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
 | `,` `.` | letra `.lrc` 50 ms mais cedo / mais tarde (fica gravado) |
 | `ESC` | sair (ou voltar ao menu) |
@@ -256,12 +258,13 @@ python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (tamb
 ![guitarra](exemplos/preview_guitarra_13s.png)
 
 - **A nota vale pelo ataque.** Diferente do canto, a nota da guitarra é palhetada e decai: o OpenJam
-  detecta cada **palhetada** (marcas ▲ na base do piano-roll) e avalia a altura logo depois dela.
+  detecta cada **palhetada** (marcas ▲ na base) e avalia a altura logo depois dela.
   Nota = altura certa × tempo certo (até ±50 ms vale tudo; até ±150 ms vale parte). Deixar a nota
   anterior soando não vale para uma nota repetida: palhete de novo.
 - **Oitava importa** (é outra casa ou outra corda): a oitava livre começa desligada (`O` liga).
-- O painel mostra a **corda e a casa sugeridas** para a nota esperada (1ª posição). A tablatura de
-  verdade vem na próxima etapa.
+- **Tablatura**: as 6 cordas (1ª, Mi agudo, em cima) e cada nota na sua corda com o **número da
+  casa**. Corda e casa são escolhidas automaticamente para a mão andar o mínimo (1ª posição
+  sempre que dá; corda solta não move a mão). `T` alterna com o piano-roll.
 - A **guia** (`G`) toca as notas com timbre de corda pinçada.
 - No fim, o resultado mostra o **atraso mediano** das palhetadas e as palhetadas fora de hora —
   se tudo aparecer sempre atrasado pelo mesmo tanto, ajuste a latência com `-` `=`.

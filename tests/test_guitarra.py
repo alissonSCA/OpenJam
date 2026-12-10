@@ -13,9 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from openjam.guitar import (OnsetTracker, analyze_guitar, guitar_demo_song, guitar_detector,
-                            nearest_string, position_label, simulate_guitarist, suggest_position,
-                            synth_pluck)
+from openjam.guitar import (OnsetTracker, analyze_guitar, assign_frets, guitar_demo_song,
+                            guitar_detector, nearest_string, note_position_label, position_label,
+                            simulate_guitarist, suggest_position, synth_pluck)
 from openjam.model import Note, Song, Voice
 
 SR = 44100
@@ -152,6 +152,78 @@ def test_cordas_casas_e_afinador():
     assert tu2.cents is None
 
 
+def test_digitacao_tablatura():
+    v = guitar_demo_song().voices[0]
+    assign_frets(v.notes)
+    pos = [(n.string, n.fret) for n in v.notes]
+    assert pos[:6] == [(6, 0), (5, 0), (4, 0), (3, 0), (2, 0), (1, 0)]          # cordas soltas
+    assert pos[6:14] == [(5, 3), (4, 0), (4, 2), (4, 3), (3, 0), (3, 2), (2, 0), (2, 1)]  # Dó maior
+    assert all(f <= 3 for _, f in pos)                                         # tudo na 1ª posição
+    assert note_position_label(v.notes[6]) == "corda 5 (Lá), casa 3"
+    # agudos: fica na 1ª corda, sem ir para casas altas das cordas graves
+    ns = [Note(i * 0.5, i * 0.5 + 0.4, m) for i, m in enumerate([76, 79, 81, 83, 86])]
+    assign_frets(ns)
+    assert [n.string for n in ns[1:]] == [1, 1, 1, 1] and ns[-1].fret == 22
+    # corda/casa vindas da partitura são respeitadas
+    ns = [Note(0, 0.4, 64, string=2, fret=5), Note(0.5, 0.9, 65)]
+    assign_frets(ns)
+    assert (ns[0].string, ns[0].fret) == (2, 5) and ns[1].fret is not None
+
+
+def test_corda_grave_soando_nao_engole_a_nota_nova():
+    """Mi2 continua soando e toca-se o Si3 (3º harmônico dele): o YIN responde Mi2, mas a
+    pontuação confere no espectro que o Si3 está soando. Tocar só o Mi2 continua errado."""
+    e2 = synth_pluck(40, 3.5, SR, amp=0.4)
+    b3 = synth_pluck(59, 1.0, SR, amp=0.25, seed=2)
+    e4 = synth_pluck(64, 1.0, SR, amp=0.25, seed=3)
+    x = np.zeros(int(4.0 * SR), np.float32)
+    x[int(0.5 * SR):int(0.5 * SR) + len(e2)] += e2[: len(x) - int(0.5 * SR)]
+    x[int(1.5 * SR):int(1.5 * SR) + len(b3)] += b3
+    x[int(2.5 * SR):int(2.5 * SR) + len(e4)] += e4
+    s = Song(voices=[Voice("g", [Note(0.5, 1.45, 40), Note(1.5, 2.45, 59), Note(2.5, 3.4, 64)])])
+    sc = _tocar(s, x).scorers[0]
+    assert [round(sc.note_accuracy(n) or 0, 1) for n in s.voices[0].notes] == [1.0, 1.0, 1.0]
+    # só o Mi2, repalhetado nas mesmas horas: as notas agudas valem 0
+    only = simulate_guitarist(Voice("g", [Note(n.start, n.end, 40) for n in s.voices[0].notes]))
+    sc = _tocar(s, only).scorers[0]
+    assert [round(sc.note_accuracy(n) or 0, 1) for n in s.voices[0].notes][1:] == [0.0, 0.0]
+
+
+DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados", "guitarra")
+# gravações reais (guitarra DI): o que foi tocado em cada uma, nota por nota
+GRAVACOES = {
+    "01_cordas_soltas": [40, 45, 50, 55, 59, 64, 64, 59, 55, 50, 45, 40],
+    "02_mi_grave_repetido": [40] * 16,
+    "03_escala_do": [48, 50, 52, 53, 55, 57, 59, 60, 60, 60, 59, 57, 55, 53, 52, 50, 48],
+    "04_casas_altas": [76, 76, 79, 79, 81, 81, 83, 83, 86, 86, 52, 52, 55, 55, 57, 57],
+    "06_abafado": [40] * 8 + [45] * 8,
+}
+
+
+def test_gravacoes_reais():
+    """Regressão com gravações reais, se existirem em tests/dados/guitarra/: cada palhetada
+    com altura vira uma nota esperada (com a altura que foi de fato tocada) e o OpenJam tem
+    de dar ≥ 95% tocando a própria gravação."""
+    if not os.path.isdir(DADOS):
+        return
+    from openjam.importers.audio import read_audio
+    for name, pitches in GRAVACOES.items():
+        path = os.path.join(DADOS, name + ".wav")
+        if not os.path.exists(path):
+            continue
+        x, sr = read_audio(path)
+        ons = [p.onset for p in analyze_guitar(x, sr) if p.midi is not None]
+        assert len(ons) == len(pitches), (name, len(ons))
+        notes = [Note(o, (ons[k + 1] if k + 1 < len(ons) else o + 0.8) - 0.05, m)
+                 for k, (o, m) in enumerate(zip(ons, pitches))]
+        s = Song(voices=[Voice("g", notes, instrument="guitarra")])
+        assert _tocar(s, x).scorers[0].percent() >= 95, name
+    silencio = os.path.join(DADOS, "07_silencio.wav")
+    if os.path.exists(silencio):
+        x, sr = read_audio(silencio)
+        assert analyze_guitar(x, sr) == []
+
+
 def test_midi_com_trilha_de_guitarra():
     import mido
     from types import SimpleNamespace
@@ -197,6 +269,11 @@ def test_interface_guitarra_e_afinador_renderizam():
     app.draw(9.0)
     app.finished = True
     app.draw(9.0)
+    assert app.tab_view and all(n.string is not None for n in s.voices[0].notes)
+    import pygame as pg
+    app.handle_key(pg.K_t); app.draw(9.0)                     # piano-roll
+    assert not app.tab_view
+    app.handle_key(pg.K_t); assert app.tab_view
     tu = Tuner(SR)
     tu.update(synth_pluck(50, 0.5, SR)[4000:8096])
     f = pygame.font.Font(None, 30)
