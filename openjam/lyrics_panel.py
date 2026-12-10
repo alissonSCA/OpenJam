@@ -5,7 +5,10 @@ Permite, para a música escolhida:
     Trabalho, Documentos, pastas da biblioteca, pasta da música) ou Ctrl+O para
     procurar em outra pasta (seletor de arquivos do sistema, se houver);
   - remover a letra (DEL duas vezes);
-  - deslocar a letra no tempo: ← mais cedo, → mais tarde (SHIFT: passos maiores), 0 zera.
+  - deslocar a letra no tempo: ← mais cedo, → mais tarde (SHIFT: passos maiores), 0 zera;
+  - A: ajuste automático — compara a letra com as notas da voz (ver lyrics_align.py) e
+    aplica se a confiança for alta; com confiança média ou baixa só sugere (A de novo
+    aplica). Ao adicionar uma letra, o ajuste é calculado e SUGERIDO.
 
 Aceita .lrc e os arquivos do LRCLIB (YAML com tempo por palavra e JSON da API). A
 letra é copiada para o lado da música ("musica.zip" → "musica.lrc"); veja lyrics.py.
@@ -45,6 +48,10 @@ class LyricsPanel:
         self.scroll = 0
         self._picker: Optional[threading.Thread] = None
         self._picked: Optional[tuple[Optional[str], str]] = None
+        self._align: Optional[threading.Thread] = None
+        self._align_out = None            # Alignment | None | Exception
+        self._align_apply = False         # aplicar quando terminar (A) ou só sugerir
+        self.suggestion = None            # (Alignment, offset_ms alvo)
         self.refresh()
         self.files = lyric_candidates(self.path, self.extra_dirs)
 
@@ -67,8 +74,10 @@ class LyricsPanel:
             return
         self.status = st
         self.changed = True
+        self.suggestion = None
         kind = "palavra por palavra" if st.words else "linha por linha"
-        self.notify(f"Letra adicionada: {st.lines} linhas ({kind})", OK)
+        self.notify(f"Letra adicionada: {st.lines} linhas ({kind}). Calculando o ajuste…", OK, 60)
+        self.auto_align(apply=False)
 
     def remove(self):
         now = time.perf_counter()
@@ -80,6 +89,7 @@ class LyricsPanel:
             self.notify("Aperte DEL de novo para remover a letra", WARN, 3)
             return
         self.confirm_remove_until = 0
+        self.suggestion = None
         try:
             self.status = remove_song_lrc(self.path)
         except OSError as e:
@@ -93,6 +103,7 @@ class LyricsPanel:
         if self.status is None or self.status.path is None:
             self.notify("Adicione uma letra primeiro")
             return
+        self.suggestion = None
         new = 0 if delta_ms == 0 else self.status.offset_ms + delta_ms
         try:
             self.status = set_song_offset(self.path, new)
@@ -100,6 +111,79 @@ class LyricsPanel:
             self.notify(f"Não consegui gravar o deslocamento: {e}", WARN, 6)
             return
         self.changed = True
+
+    # ------------------------------------------------- ajuste automático
+    def auto_align(self, apply: bool = True):
+        """Calcula (em segundo plano) o deslocamento comparando a letra com as notas da
+        voz. apply=True: aplica se a confiança não for baixa; False: só sugere."""
+        if self.status is None or self.status.path is None:
+            self.notify("Adicione uma letra primeiro")
+            return
+        if self._align and self._align.is_alive():
+            self._align_apply = self._align_apply or apply
+            return
+        if apply and self.suggestion is not None:
+            self._apply_suggestion()
+            return
+        self._align_apply = apply
+        self._align_out = None
+        path, base = self.path, self.status.offset_ms   # o offset com que a letra é lida
+
+        def run():
+            try:
+                from .importers import load_song
+                from .lyrics_align import estimate
+                song = load_song(path)
+                self._align_out = (estimate(song.lyrics, song), base)
+            except Exception as e:  # arquivo ruim etc.
+                self._align_out = e
+        self._align = threading.Thread(target=run, daemon=True)
+        self._align.start()
+        self.notify("Comparando a letra com a voz… (na primeira vez a voz é analisada)", TEXT, 120)
+
+    def _align_done(self):
+        out, self._align_out = self._align_out, None
+        if isinstance(out, Exception):
+            self.notify(f"Não deu para calcular o ajuste: {out}", WARN, 6)
+            return
+        a, base = out if out else (None, 0)
+        if a is None:
+            self.notify("Esta música não tem notas de voz para comparar com a letra "
+                        "(ou a letra é curta demais). Ajuste ouvindo.", WARN, 7)
+            return
+        self.suggestion = (a, base + a.offset_delta_ms)
+        if abs(a.shift) < 0.005 and a.confidence != "baixa":
+            self.suggestion = None
+            self.notify("A letra já está no lugar (confiança " + a.confidence + ")", OK, 5)
+        elif self._align_apply and a.confidence == "alta":
+            self._apply_suggestion()
+        elif a.confidence == "baixa":
+            self.notify(f"Não achei com segurança (palpite: {a.describe()}). A aplica mesmo "
+                        f"assim; melhor conferir ouvindo.", WARN, 9)
+        elif self._align_apply:   # média: confirma com outro A
+            self.notify(f"Sugestão: letra {a.describe()} (confiança média) — A de novo aplica; "
+                        f"confira ouvindo", WARN, 12)
+        else:
+            self.notify(f"Sugestão: letra {a.describe()} (confiança {a.confidence}) — A aplica",
+                        OK, 12)
+
+    def _apply_suggestion(self):
+        a, target = self.suggestion
+        try:
+            self.status = set_song_offset(self.path, target)
+        except (OSError, ValueError) as e:
+            self.notify(f"Não consegui gravar o deslocamento: {e}", WARN, 6)
+            return
+        self.suggestion = None
+        self.changed = True
+        self.notify(f"Ajustado: letra {a.describe()} (confiança {a.confidence}). "
+                    f"← → ou , . na música para refinar", OK, 8)
+
+    def wait_align(self, timeout: float = 120):
+        """(testes) espera o cálculo do ajuste terminar e processa o resultado."""
+        if self._align:
+            self._align.join(timeout)
+        self.poll()
 
     def browse(self):
         if self._picker and self._picker.is_alive():
@@ -116,6 +200,9 @@ class LyricsPanel:
         self.notify("Escolha o arquivo na janela que abriu…", TEXT, 60)
 
     def poll(self):
+        if self._align and not self._align.is_alive():
+            self._align = None
+            self._align_done()
         if self._picker and not self._picker.is_alive():
             self._picker = None
             path, err = self._picked or (None, "")
@@ -158,6 +245,8 @@ class LyricsPanel:
             self.shift(-(BIG_STEP_MS if shift else STEP_MS))
         elif key in (pygame.K_0, pygame.K_KP0):
             self.shift(0)
+        elif key == pygame.K_a:
+            self.auto_align(apply=True)
         return True
 
     def move(self, d: int):
@@ -200,10 +289,17 @@ class LyricsPanel:
                 desc = "sem deslocamento"
             else:
                 desc = f"{abs(off) / 1000:.2f} s mais {'cedo' if off > 0 else 'tarde'}".replace(".", ",")
-            s.blit(font.render(f"Deslocamento: {desc}", True, ACCENT if off else TEXT),
-                   (x, y + 50))
+            ot = font.render(f"Deslocamento: {desc}", True, ACCENT if off else TEXT)
+            s.blit(ot, (x, y + 50))
+            if self.suggestion is not None:
+                a, _t = self.suggestion
+                sg = font.render(f"sugestão: {a.describe()} (confiança {a.confidence}) — A aplica",
+                                 True, OK if a.confidence != "baixa" else WARN)
+                s.blit(sg, (x + ot.get_width() + 28, y + 50))
+            elif self._align is not None:
+                s.blit(font.render("calculando o ajuste…", True, MUTED), (x + ot.get_width() + 28, y + 50))
             h = small.render(f"←  mais cedo     →  mais tarde     (SHIFT: {BIG_STEP_MS} ms)     "
-                             f"0  zerar     DEL  remover", True, MUTED)
+                             f"0  zerar     A  ajuste automático     DEL  remover", True, MUTED)
             s.blit(h, (x, y + 74))
         y += 112
 

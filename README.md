@@ -221,6 +221,12 @@ Há dois jeitos de ter letra na tela:
   kdialog ou tkinter). Aceita `.lrc` e os arquivos do LRCLIB: o YAML com tempo por palavra e o
   JSON da API (precisa do `pyyaml` para o YAML);
 - **deslocar** — `←` mais cedo, `→` mais tarde (50 ms; com `SHIFT`, 500 ms), `0` zera;
+- **ajuste automático** — `A` compara a letra com as **notas da voz** (da partitura ou extraídas
+  da faixa de voz) e acha o deslocamento: primeiro o início de cada linha × o início de cada
+  frase cantada (busca em ±8 s), depois cada palavra × o início das notas. Com confiança alta
+  aplica direto; média ou baixa só sugere (`A` de novo aplica). Ao adicionar uma letra o ajuste
+  é calculado e **sugerido**. Em músicas muito repetitivas pode errar por uma frase — confira
+  ouvindo;
 - **remover** — `DEL` duas vezes. O arquivo vai para `~/.cache/openjam/letras_removidas`, não é
   apagado.
 
@@ -265,6 +271,7 @@ openjam/
   lyrics.py       letra sincronizada .lrc (por linha ou por palavra); letra de cada música
                   (adicionar/trocar/remover/deslocar; YAML/JSON do LRCLIB)
   lyrics_panel.py painel "Letra sincronizada" do menu (Ctrl+L)
+  lyrics_align.py ajuste automático da letra: compara as linhas/palavras com as notas da voz
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
   audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música

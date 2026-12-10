@@ -220,6 +220,78 @@ def test_teclas_virgula_e_ponto_durante_a_musica():
     app.draw(1.5)
 
 
+# ------------------------------------------------------------- ajuste automático
+def _musica_e_letra(atraso=0.8, n_linhas=24, seed=1):
+    """UltraStar com frases irregulares + um .lrc (por palavra) com as mesmas frases
+    `atraso` segundos depois. BPM 150 → 1 batida UltraStar = 0,1 s."""
+    import random
+    rnd = random.Random(seed)
+    us = ["#TITLE:Teste", "#ARTIST:Alguém", "#BPM:150", "#GAP:0"]
+    lrc = []
+    beat = 20
+    for _ in range(n_linhas):
+        ws = []
+        for _w in range(rnd.randint(3, 7)):
+            ln = rnd.choice([2, 3, 4, 6])
+            us.append(f": {beat} {ln} {rnd.randint(0, 7)} la ")
+            ws.append(beat * 0.1)
+            beat += ln + rnd.choice([0, 0, 1])
+        us.append(f"- {beat + 2}")
+        t0 = ws[0] + atraso
+        lrc.append(f"[{_mmss(t0)}]" + "".join(f"<{_mmss(w + atraso)}>la " for w in ws))
+        beat += rnd.choice([8, 12, 16, 20, 30])          # silêncio entre frases
+    us.append("E")
+    return "\n".join(us) + "\n", "\n".join(lrc) + "\n"
+
+
+def _mmss(t):
+    m, s = divmod(t, 60)
+    return f"{int(m):02d}:{s:05.2f}"
+
+
+def test_ajuste_automatico_acha_o_deslocamento():
+    from openjam.lyrics_align import estimate
+    d = tempfile.mkdtemp()
+    for atraso in (0.8, -1.5, 3.2, 0.0):
+        us, lrc = _musica_e_letra(atraso)
+        txt = _arquivo(d, "m.txt", us)
+        song = load_song(txt, lyrics=_arquivo(d, "m.lrc", lrc))
+        a = estimate(song.lyrics, song)
+        assert a is not None and a.confidence == "alta", (atraso, a)
+        assert abs(a.shift + atraso) < 0.03, (atraso, a)
+        if atraso:
+            assert a.match > a.match_before
+    # letra curta demais / música sem notas: não estima
+    song = load_song(txt, lyrics=_arquivo(d, "curta.lrc", "[00:01.00]só uma linha\n"))
+    assert estimate(song.lyrics, song) is None
+
+
+def test_ajuste_automatico_no_painel():
+    from openjam.lyrics_panel import LyricsPanel
+    from openjam.library import describe
+    d = tempfile.mkdtemp()
+    us, lrc = _musica_e_letra(0.8)
+    txt = _arquivo(d, "musica.txt", us)
+    baixada = _arquivo(d, "musica baixada.lrc", lrc)
+    pygame.init()
+    screen = pygame.Surface((1280, 720))
+    p = LyricsPanel(describe(txt, "ultrastar"))
+    assert p.files[0] == baixada
+    p.handle_key(pygame.K_RETURN)                 # adiciona → calcula e só SUGERE
+    p.wait_align()
+    a, alvo = p.suggestion
+    assert a.confidence == "alta" and abs(alvo - 800) <= 30
+    assert lyric_status(txt).offset_ms == 0       # ainda não aplicou
+    p.draw(screen, (pygame.font.Font(None, 16),) * 4)
+    p.handle_key(pygame.K_a)                      # A aplica a sugestão
+    assert abs(lyric_status(txt).offset_ms - 800) <= 30 and p.suggestion is None
+    assert abs(load_song(txt).lyrics[0].start - 2.0) < 0.05   # 1ª nota em 2,0 s
+    # mexer à mão e pedir de novo: A calcula e aplica direto
+    p.handle_key(pygame.K_RIGHT, pygame.KMOD_SHIFT)
+    p.handle_key(pygame.K_a); p.wait_align()
+    assert abs(lyric_status(txt).offset_ms - 800) <= 30
+
+
 def test_candidatos_vem_primeiro_o_que_lembra_a_musica():
     d = tempfile.mkdtemp()
     z = _zip_moises(d)
