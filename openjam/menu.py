@@ -48,12 +48,32 @@ class Menu:
         self._inst_rects: list[pygame.Rect] = []
         self.list_rect = pygame.Rect(40, 222, W - 80, H - 222 - 56)
         self.panel = None   # painel de letra aberto (LyricsPanel)
+        self._opt_rects: dict[str, pygame.Rect] = {}
+        from . import settings
+        from .scoring import DEFAULT_LEVEL, LEVELS
+        lvl = settings.get("nivel", DEFAULT_LEVEL)
+        self.level = lvl if lvl in LEVELS else DEFAULT_LEVEL
         self._refilter()
 
     # ------------------------------------------------------------- estado
     @property
     def instrument_id(self) -> str:
         return INSTRUMENTS[self.instrument][0]
+
+    def cycle_level(self, step: int = 1) -> None:
+        """Nível de exigência (F4 ou clique): Iniciante → Intermediário → Avançado."""
+        from . import settings
+        from .scoring import LEVEL_ORDER, LEVELS
+        i = (LEVEL_ORDER.index(self.level) + step) % len(LEVEL_ORDER)
+        self.level = LEVEL_ORDER[i]
+        settings.put("nivel", self.level)
+        self.notify(f"Nível: {LEVELS[self.level].name}")
+
+    def latency_ms(self) -> Optional[int]:
+        """Latência calibrada para o instrumento escolhido (None = nunca calibrada)."""
+        from . import settings
+        v = settings.get(settings.latency_key(self.instrument_id))
+        return int(v) if isinstance(v, (int, float)) else None
 
     @property
     def instrument_ready(self) -> bool:
@@ -136,6 +156,12 @@ class Menu:
                 if r.collidepoint(ev.pos):
                     self.set_instrument(i)
                     return None
+            if self._opt_rects.get("nivel", pygame.Rect(0, 0, 0, 0)).collidepoint(ev.pos):
+                self.cycle_level()
+                return None
+            if self._opt_rects.get("latencia", pygame.Rect(0, 0, 0, 0)).collidepoint(ev.pos) \
+                    and self.instrument_ready:
+                return "calibrar"
             for r, idx in self._row_rects:
                 if r.collidepoint(ev.pos):
                     now = time.perf_counter()
@@ -162,6 +188,11 @@ class Menu:
             return "play" if self.selected else None
         if key == pygame.K_F2 and self.instrument_id == "guitarra":
             return "afinador"
+        if key == pygame.K_F3 and self.instrument_ready:
+            return "calibrar"
+        if key == pygame.K_F4:
+            self.cycle_level()
+            return None
         if key == pygame.K_UP:
             self.move(-1)
         elif key == pygame.K_DOWN:
@@ -259,6 +290,7 @@ class Menu:
                 s.blit(extra, (r.left + 28 + lab.get_width(), r.centery - extra.get_height() / 2 + 2))
             self._inst_rects.append(r)
             x += wdt + 12
+        self._draw_options(s)
 
         # busca
         box = pygame.Rect(40, 156, W - 80, 46)
@@ -315,6 +347,28 @@ class Menu:
             s.blit(t2, (W / 2 - t2.get_width() / 2, H / 2 + 8))
         if self.panel is not None and not loading:
             self.panel.draw(s, (self.font, self.font_small, self.font_row, self.font_mid))
+
+    def _draw_options(self, s):
+        """Nível e latência: dois botões discretos à direita da fila de instrumentos."""
+        from .scoring import LEVELS
+        self._opt_rects = {}
+        lat = self.latency_ms()
+        items = [("nivel", f"Nível: {LEVELS[self.level].name}", "F4")]
+        if self.instrument_ready:
+            items.append(("latencia", (f"Latência: {lat} ms" if lat is not None
+                                       else "Latência: calibrar"), "F3"))
+        x = W - 40
+        for key, text, fk in reversed(items):
+            lab = self.font_small.render(text, True, TEXT)
+            kk = self.font_small.render(fk, True, MUTED)
+            wdt = lab.get_width() + kk.get_width() + 34
+            r = pygame.Rect(x - wdt, 99, wdt, 30)
+            pygame.draw.rect(s, (30, 33, 46), r, border_radius=15)
+            pygame.draw.rect(s, (58, 63, 84), r, 1, border_radius=15)
+            s.blit(lab, (r.left + 14, r.centery - lab.get_height() / 2))
+            s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
+            self._opt_rects[key] = r
+            x = r.left - 10
 
     def _draw_list(self, s):
         r = self.list_rect
@@ -407,9 +461,9 @@ class Menu:
                     if act == "play" and self.selected:
                         self.error = ""
                         return self.selected
-                    if act == "afinador":
+                    if act in ("afinador", "calibrar"):
                         self.error = ""
-                        return "afinador"   # type: ignore[return-value]
+                        return act          # type: ignore[return-value]
                 self.draw(screen)
                 pygame.display.flip()
                 fps.tick(30)

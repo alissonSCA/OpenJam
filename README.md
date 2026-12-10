@@ -93,6 +93,8 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | `ENTER` | cantar a música escolhida |
 | `← →` | trocar de instrumento (**Voz** ou **Guitarra**; os outros estão no roteiro) |
 | `F2` | (Guitarra) abrir o afinador |
+| `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
+| `F4` | nível: Iniciante → Intermediário → Avançado (botão "Nível"; fica salvo) |
 | `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
 | `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
@@ -268,7 +270,24 @@ python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (tamb
   sempre que dá; corda solta não move a mão). `T` alterna com o piano-roll.
 - A **guia** (`G`) toca as notas com timbre de corda pinçada.
 - No fim, o resultado mostra o **atraso mediano** das palhetadas e as palhetadas fora de hora —
-  se tudo aparecer sempre atrasado pelo mesmo tanto, ajuste a latência com `-` `=`.
+  se tudo aparecer sempre atrasado pelo mesmo tanto, **calibre a latência** (abaixo).
+
+### Latência e nível (voz e guitarra)
+
+- **Calibrar latência** (`F3` no menu ou `python -m openjam --calibrar --instrumento guitarra`):
+  o OpenJam toca 4 cliques de contagem e 8 medidos; palhete a corda solta (ou bata palma, na voz)
+  junto com cada um. A diferença mediana entre clique e ataque é a latência do seu caminho de
+  áudio, salva por instrumento em `~/.config/openjam/config.json` e usada como padrão
+  (`--latencia` ainda vale para uma vez só).
+- **Nível** (`F4` no menu ou `--nivel`): muda a régua, não a conta.
+
+  | Nível | Afinação | Tempo cheio até | Palhetada conta até | Ligado sem palhetada |
+  |---|---|---|---|---|
+  | Iniciante | ±60 cents | ±150 ms | ±250 ms | vale cheio |
+  | Intermediário | ±50 cents | ±80 ms | ±150 ms | vale cheio |
+  | Avançado | ±30 cents | ±40 ms | ±120 ms | vale metade |
+
+  Na voz, o nível muda a tolerância de afinação.
 
 Para medir a detecção com a **sua** guitarra (o próximo passo do módulo):
 
@@ -323,6 +342,8 @@ openjam/
   guitar.py       guitarra: YIN ajustado, detector de palhetadas, pontuação por nota pinçada,
                   corda/casa sugerida, guitarrista sintético, demo
   tuner.py        afinador de guitarra
+  calibrate.py    calibração de latência (cliques × ataques)
+  settings.py     preferências salvas (nível, latência calibrada)
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
 ```

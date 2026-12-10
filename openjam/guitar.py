@@ -279,8 +279,9 @@ class PluckScorer:
     Nota = altura × tempo:
       altura  fração dos quadros afinados logo depois do ataque (de `attack` até
               `judge` segundos; 70% já vale nota cheia, a nota decai e oscila);
-      tempo   1,0 até ±50 ms do início escrito; cai até 0,5 no limite de `window`.
-              Sem ataque detectado, mas com a altura certa (ligado, hammer-on): 0,5;
+      tempo   1,0 até ±`full_window` do início escrito; cai até 0,5 no limite de `window`.
+              Sem ataque detectado, mas com a altura certa (ligado, hammer-on):
+              `legato_credit`;
               se a nota anterior for a MESMA, sem nova palhetada vale 0 (deixar a
               nota anterior soando não conta)."""
     voice: Voice
@@ -290,6 +291,8 @@ class PluckScorer:
     attack: float = 0.05
     judge: float = 0.20
     sr: int = 44100
+    full_window: float = 0.05     # até aqui o ataque vale tempo cheio
+    legato_credit: float = 0.5    # nota certa sem palhetada (ligado)
     state: dict = field(default_factory=dict)
     extra_onsets: list = field(default_factory=list)   # palhetadas fora de qualquer nota
     last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
@@ -382,9 +385,10 @@ class PluckScorer:
         pitch = min(1.0, ok / len(fr) / 0.7)
         if onset is not None:
             dt = abs(onset - note.start)
-            timing = 1.0 if dt <= 0.05 else 1.0 - 0.5 * (dt - 0.05) / max(1e-6, self.window - 0.05)
+            fw = min(self.full_window, self.window)
+            timing = 1.0 if dt <= fw else 1.0 - 0.5 * (dt - fw) / max(1e-6, self.window - fw)
         else:
-            timing = 0.0 if self._prev_same(note) else 0.5
+            timing = 0.0 if self._prev_same(note) else self.legato_credit
         return pitch * max(0.0, timing)
 
     def _best(self, note: Note) -> tuple[Optional[float], Optional[float]]:

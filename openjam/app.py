@@ -36,7 +36,7 @@ from .guitar import (ONSET_BUFFER, STRING_NAMES, OnsetTracker, PluckScorer, Spec
                      assign_frets, guitar_detector, note_position_label)
 from .model import Song
 from .pitch import YinDetector, midi_to_name
-from .scoring import Scorer, cents_off
+from .scoring import LEVELS, Scorer, cents_off
 
 W, H = 1280, 720
 BG = (18, 20, 28)
@@ -84,7 +84,7 @@ class Singer:
     """Um cantor (ou guitarrista): sua entrada de áudio, detector, trilha, voz e pontuação."""
 
     def __init__(self, name: str, inp, voice_idx: int, song: Song, sr: int,
-                 tolerance: float, octave_free: bool, instrument: str = "voz"):
+                 tolerance: float, octave_free: bool, instrument: str = "voz", level=None):
         self.name = name
         self.inp = inp
         self.voice_idx = voice_idx
@@ -98,7 +98,11 @@ class Singer:
             self.detector = guitar_detector(sr)
             self.onset_tracker: Optional[OnsetTracker] = OnsetTracker(sr)
             self.spectra: Optional[SpectrumHistory] = SpectrumHistory(sr)
-            self.scorers = [PluckScorer(v, tolerance, octave_free, sr=sr) for v in song.voices]
+            kw = {} if level is None else dict(window=level.timing_window,
+                                               full_window=level.timing_full,
+                                               legato_credit=level.legato)
+            self.scorers = [PluckScorer(v, tolerance, octave_free, sr=sr, **kw)
+                            for v in song.voices]
         else:
             self.detector = YinDetector(sr, threshold=0.15, min_rms=0.008)
             self.onset_tracker = None
@@ -122,12 +126,17 @@ class Singer:
 class App:
     def __init__(self, song: Song, audio_input, sample_rate: int = 44100,
                  latency: float = 0.06, voice: int = 0, guide_mode: Optional[int] = None,
-                 sound: bool = True, tolerance: float = 50.0,
+                 sound: bool = True, tolerance: Optional[float] = 50.0,
                  engine: Optional[AudioEngine] = None,
-                 second_input=None, voice2: int = 1, instrument: str = "voz"):
+                 second_input=None, voice2: int = 1, instrument: str = "voz",
+                 level: Optional[str] = None):
         self.song = song
         self.sr = sample_rate
         self.latency = latency
+        # nível: muda a régua (afinação, tempo, ligados); sem nível, vale `tolerance`
+        self.level = LEVELS.get(level) if level else None
+        if tolerance is None:               # sem --tolerancia: a do nível (ou 50 cents)
+            tolerance = self.level.cents if self.level is not None else 50.0
         self.tolerance = tolerance
         self.instrument = instrument
         self.guitar = instrument == "guitarra"
@@ -145,10 +154,11 @@ class App:
         nv = len(song.voices)
         who = "Guitarra" if self.guitar else "Cantor"
         self.singers = [Singer(f"{who} 1", audio_input, min(voice, nv - 1), song, sample_rate,
-                               tolerance, self.octave_free, instrument)]
+                               tolerance, self.octave_free, instrument, self.level)]
         if second_input is not None:      # modo dueto: dois microfones/canais
             self.singers.append(Singer(f"{who} 2", second_input, min(voice2, nv - 1), song,
-                                       sample_rate, tolerance, self.octave_free, instrument))
+                                       sample_rate, tolerance, self.octave_free, instrument,
+                                       self.level))
         self.pps = 170.0          # pixels por segundo
         self.now_x = int(W * 0.30)
         self.roll = pygame.Rect(70, 92, W - 70 - 230, H - 92 - 90)
@@ -848,7 +858,8 @@ class App:
                 x -= 26
         dur = self.song.duration
         m1, s1 = divmod(int(max(0, now)), 60); m2, s2 = divmod(int(dur), 60)
-        info = (f"{m1}:{s1:02d}/{m2}:{s2:02d}   guia: {GUIDE_MODES[self.guide_mode]}   "
+        lvl = f"nível: {self.level.name}   " if self.level else ""
+        info = (f"{m1}:{s1:02d}/{m2}:{s2:02d}   {lvl}guia: {GUIDE_MODES[self.guide_mode]}   "
                 f"oitava livre: {'sim' if self.octave_free else 'não'}   "
                 f"tom: {self.transpose:+d}   latência: {int(self.latency * 1000)} ms")
         it = self.font_small.render(info, True, MUTED)

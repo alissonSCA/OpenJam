@@ -239,6 +239,49 @@ def test_gravacoes_reais():
         assert analyze_guitar(x, sr) == []
 
 
+def test_calibracao_de_latencia():
+    from openjam.calibrate import LatencyCalibrator
+    from openjam.guitar import ONSET_BUFFER
+    for lat in (0.0, 0.045, 0.13):
+        cal = LatencyCalibrator(SR)
+        rng = np.random.default_rng(4)
+        notes = [Note(c + lat + rng.normal(0, 0.006), c + lat + 0.3, 40) for c in cal.clicks]
+        sig = simulate_guitarist(Voice("g", notes))
+        pad = np.concatenate([np.zeros(ONSET_BUFFER, np.float32), sig])
+        t = 0.0
+        while t < cal.end_time:
+            e = int(t * SR)
+            cal.feed(pad[e:e + ONSET_BUFFER], t)
+            t += 1 / 60
+        got, msg = cal.result()
+        assert got is not None and abs(got - lat) < 0.012, (lat, got, msg)
+    # tocando fora do ritmo / sem tocar: não salva nada
+    cal = LatencyCalibrator(SR)
+    cal.onsets = [cal.measured_clicks[0] + 0.05, cal.measured_clicks[3] + 0.2]
+    assert cal.result()[0] is None
+
+
+def test_niveis_mudam_a_regua():
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+    s = _curta()
+    v = s.voices[0]
+    sig = simulate_guitarist(v, timing=0.1, detune_cents=40)
+    pct = {}
+    for lvl in ("iniciante", "intermediario", "avancado"):
+        app = App(s, FileInput(sig, SR), latency=0.0, engine=AudioEngine(SR, "null"),
+                  instrument="guitarra", level=lvl, tolerance=None)
+        app.clock.running = True
+        t = 0.0
+        while t < s.duration + 0.5:
+            app.update(t); t += 1 / 60
+        pct[lvl] = app.scorers[0].percent()
+    assert pct["iniciante"] > 97                      # 100 ms e 40 cents: ok para iniciante
+    assert pct["iniciante"] > pct["intermediario"] > pct["avancado"]
+    assert pct["avancado"] < 10                       # 40 cents passa da tolerância (30)
+
+
 def test_midi_com_trilha_de_guitarra():
     import mido
     from types import SimpleNamespace

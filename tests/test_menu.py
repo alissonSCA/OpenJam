@@ -99,6 +99,14 @@ def test_menu_teclado_e_render():
     assert "Primeiros passos na guitarra (demo)" in [e.title for e in m.items]
     assert "Ode à Alegria (demo)" not in [e.title for e in m.items]
     assert m.handle_key(pygame.K_F2) == "afinador"
+    assert m.handle_key(pygame.K_F3) == "calibrar"
+    from openjam import settings
+    lvl0 = m.level
+    m.handle_key(pygame.K_F4)
+    assert m.level != lvl0 and settings.get("nivel") == m.level      # fica salvo
+    for _ in range(2):
+        m.handle_key(pygame.K_F4)
+    assert m.level == lvl0
     m.draw(screen)
     # instrumento ainda não disponível: lista vazia e ENTER não toca
     m.handle_key(pygame.K_RIGHT)

@@ -13,6 +13,25 @@ from typing import Optional
 from .model import Note, Voice
 
 
+@dataclass(frozen=True)
+class Level:
+    """Nível de exigência. A pontuação é a mesma conta; o nível só muda a régua."""
+    name: str
+    cents: float           # tolerância de afinação
+    timing_full: float     # guitarra: até aqui (s) o ataque vale tempo cheio
+    timing_window: float   # guitarra: limite (s) para a palhetada contar para a nota
+    legato: float          # guitarra: quanto vale a nota certa sem palhetada (ligado)
+
+
+LEVELS = {
+    "iniciante": Level("Iniciante", 60.0, 0.15, 0.25, 1.0),
+    "intermediario": Level("Intermediário", 50.0, 0.08, 0.15, 1.0),
+    "avancado": Level("Avançado", 30.0, 0.04, 0.12, 0.5),
+}
+LEVEL_ORDER = ["iniciante", "intermediario", "avancado"]
+DEFAULT_LEVEL = "intermediario"
+
+
 def cents_off(sung_midi: float, target_midi: float, octave_free: bool = False) -> float:
     d = (sung_midi - target_midi) * 100.0
     if octave_free:

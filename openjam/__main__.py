@@ -56,8 +56,14 @@ def main(argv=None):
     ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
     ap.add_argument("--canais", default="1,2",
                     help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão 1,2")
-    ap.add_argument("--latencia", type=float, default=60, help="compensação de latência em ms (padrão 60)")
-    ap.add_argument("--tolerancia", type=float, default=50, help="tolerância de afinação em cents (padrão 50)")
+    ap.add_argument("--latencia", type=float, default=None,
+                    help="compensação de latência em ms (padrão: a calibrada com --calibrar, senão 60)")
+    ap.add_argument("--calibrar", action="store_true",
+                    help="mede a latência tocando junto com cliques e salva como padrão")
+    ap.add_argument("--nivel", choices=["iniciante", "intermediario", "avancado"], default=None,
+                    help="nível de exigência (padrão: o escolhido no menu, senão intermediario)")
+    ap.add_argument("--tolerancia", type=float, default=None,
+                    help="tolerância de afinação em cents (padrão: a do nível)")
     ap.add_argument("--transpor", type=int, default=0, help="transpor a música em semitons")
     ap.add_argument("--dispositivo", help="microfone (número ou nome; ver --dispositivos)")
     ap.add_argument("--dispositivos", action="store_true", help="lista dispositivos de áudio e sai")
@@ -106,6 +112,16 @@ def main(argv=None):
         except Exception as e:   # PortAudio ausente, dispositivo/canal inexistente...
             print(f"Não consegui gravar: {e}\nVeja os dispositivos com --dispositivos.")
             return 1
+        return 0
+
+    if a.calibrar:
+        from .calibrate import run_calibration
+        try:
+            inp, _, sr, _ = _open_inputs(a, solo=True)
+        except RuntimeError as e:
+            print(e); return 1
+        _, lat = run_calibration(inp, sr, engine=_engine(a, sr), instrument=a.instrumento)
+        print(f"Latência salva: {lat * 1000:.0f} ms" if lat is not None else "Nada salvo.")
         return 0
 
     if a.afinador:
@@ -193,24 +209,44 @@ def _open_inputs(a, solo: bool = False):
         print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
     else:
         inp = mic.channel(canais[0]) if canais[0] != 0 else mic
-    return inp, inp2, sr, a.latencia / 1000.0
+    return inp, inp2, sr, _latency_ms(a) / 1000.0
+
+
+def _latency_ms(a, instrument=None) -> float:
+    """--latencia > a calibrada para o instrumento > 60 ms."""
+    if a.latencia is not None:
+        return a.latencia
+    from . import settings
+    return float(settings.get(settings.latency_key(instrument or a.instrumento), 60))
+
+
+def _level(a) -> str:
+    from . import settings
+    from .scoring import DEFAULT_LEVEL, LEVELS
+    lvl = a.nivel or settings.get("nivel", DEFAULT_LEVEL)
+    return lvl if lvl in LEVELS else DEFAULT_LEVEL
+
+
+def _engine(a, sr):
+    from .engine import AudioEngine
+    out = a.saida
+    if out is not None and out.isdigit():
+        out = int(out)
+    return AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
 
 
 def _make_app(a, song, instrument=None):
     from .app import App
-    from .engine import AudioEngine
     inp, inp2, sr, latency = _open_inputs(a)
-    out = a.saida
-    if out is not None and out.isdigit():
-        out = int(out)
-    engine = AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
+    engine = _engine(a, sr)
     if song.stems:
         print("Carregando faixas...")
     instrument = instrument or a.instrumento
     a.instrumento = instrument
+    latency = _latency_ms(a, instrument) / 1000.0 if not a.simular else latency
     app = App(song, inp, sample_rate=sr, latency=latency, voice=_default_voice(a, song) - 1,
               guide_mode=None if a.guia is None else int(a.guia),
-              tolerance=a.tolerancia, engine=engine,
+              tolerance=a.tolerancia, engine=engine, level=_level(a),
               second_input=inp2, voice2=a.voz2 - 1, instrument=instrument)
     app.transpose = a.transpor
     return app
@@ -243,6 +279,20 @@ def _menu(a) -> int:
             entry = menu.run(screen)
             if entry is None:
                 return 0
+            if entry == "calibrar":
+                from .calibrate import run_calibration
+                try:
+                    inp, _, sr, _ = _open_inputs(a, solo=True)
+                except RuntimeError as e:
+                    menu.error = str(e); print(e); continue
+                closed, lat = run_calibration(inp, sr, engine=_engine(a, sr),
+                                              instrument=menu.instrument_id, standalone=False)
+                if lat is not None:
+                    menu.notify(f"Latência salva: {lat * 1000:.0f} ms")
+                if closed:
+                    return 0
+                screen = pygame.display.get_surface()
+                continue
             if entry == "afinador":
                 from .tuner import run_tuner
                 try:
