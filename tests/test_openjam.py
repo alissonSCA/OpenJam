@@ -141,6 +141,51 @@ def test_extrair_melodia_de_wav():
     assert dedup(got) == dedup(want), (got, want)
 
 
+COMPASSOS_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Voz</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+      <direction><sound tempo="60"/></direction>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration></note>
+    </measure>
+    <measure number="1">
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>3</duration></note>
+    </measure>
+    <measure number="2">
+      <attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>3</duration></note>
+    </measure>
+  </part>
+</score-partwise>"""
+
+
+def test_grade_de_compassos():
+    # MusicXML: anacruse de 1 tempo, um 3/4 e um 6/8 (2 tempos pontuados), a 60 bpm
+    p = os.path.join(TMP, "compassos.musicxml")
+    open(p, "w").write(COMPASSOS_XML)
+    s = load_song(p)
+    assert s.beats == [(0.0, True), (1.0, True), (2.0, False), (3.0, False),
+                       (4.0, True), (5.5, False), (7.0, True)], s.beats
+    # demo (4/4, 90 bpm, primeira nota em 3 s): compasso na 1ª nota e a cada 4 tempos
+    d = demo_song()
+    bars = [t for t, b in d.beats if b]
+    assert abs(bars[1] - 3.0) < 1e-9 and abs(bars[2] - bars[1] - 4 * 60 / 90) < 1e-9
+    assert d.beats[0][0] >= 0 and d.beats[-1][0] >= d.duration
+    assert d.beats_between(3.0, 4.4) == [(3.0, True), (3.0 + 2 / 3, False), (3.0 + 4 / 3, False)]
+    # MIDI sem time_signature: 4/4 no andamento do arquivo
+    pm = os.path.join(TMP, "grade.mid")
+    export_midi(d, pm, bpm=120)
+    sm = load_song(pm)
+    assert sm.beats[:5] == [(0.0, True), (0.5, False), (1.0, False), (1.5, False), (2.0, True)]
+    # UltraStar: tempo = #BPM, compasso começa no #GAP
+    pu = os.path.join(TMP, "grade.txt")
+    export_ultrastar(d, pu)
+    su = load_song(pu)
+    assert su.beats[0] == (0.0, True) and abs(su.beats[1][0] - 0.2) < 1e-9
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -4,7 +4,7 @@ Também contém exportadores simples para UltraStar e MIDI.
 """
 from __future__ import annotations
 
-from .model import Note, Song, Voice
+from .model import Note, Song, Voice, regular_beats
 from .pitch import NOTE_NAMES_PT
 
 # (midi, duração em tempos)
@@ -39,9 +39,11 @@ def _voice(name: str, seq, bpm: float, lead_in: float) -> Voice:
 
 
 def demo_song(bpm: float = 90.0, lead_in: float = 3.0) -> Song:
-    return Song(title="Ode à Alegria (demo)", artist="L. v. Beethoven",
+    song = Song(title="Ode à Alegria (demo)", artist="L. v. Beethoven",
                 voices=[_voice("Melodia", MELODY, bpm, lead_in),
                         _voice("Harmonia", HARMONY, bpm, lead_in)])
+    song.beats = regular_beats(lead_in, 60.0 / bpm, 4, song.duration + 2.0)
+    return song
 
 
 def simulate_singer(voice: Voice, sr: int = 44100, detune_cents: float = 0.0,

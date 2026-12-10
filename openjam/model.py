@@ -7,6 +7,7 @@ reaproveitem o mesmo código.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -104,6 +105,16 @@ class Song:
     audio_offset: float = 0.0          # segundos a somar ao relógio do áudio
     stems: list[Stem] = field(default_factory=list)  # faixas separadas (multitrack)
     lyrics: list = field(default_factory=list)       # LyricLine (letra .lrc), opcional
+    # grade rítmica: (tempo em s, True = início de compasso). Vazia se a fonte não tem
+    # andamento (gravações/faixas sem partitura).
+    beats: list[tuple[float, bool]] = field(default_factory=list)
+
+    def beats_between(self, t0: float, t1: float) -> list[tuple[float, bool]]:
+        i = bisect_left(self.beats, (t0, False))
+        out = []
+        while i < len(self.beats) and self.beats[i][0] <= t1:
+            out.append(self.beats[i]); i += 1
+        return out
 
     @property
     def duration(self) -> float:
@@ -138,3 +149,20 @@ class Song:
                 link = f" → voz {st.voice_idx + 1}" if st.voice_idx is not None else ""
                 lines.append(f"  - {st.name} ({st.kind}){link}  [{st.duration:.0f}s]")
         return "\n".join(lines)
+
+
+def regular_beats(anchor: float, sec_per_beat: float, beats_per_bar: int,
+                  until: float, since: float = 0.0) -> list[tuple[float, bool]]:
+    """Grade de andamento constante; `anchor` é um início de compasso. Estende-se
+    para trás até `since` (contagem antes da primeira nota)."""
+    if sec_per_beat <= 0:
+        return []
+    k = -int((anchor - since) // sec_per_beat)
+    out = []
+    while True:
+        t = anchor + k * sec_per_beat
+        if t > until:
+            return out
+        if t >= since - 1e-9:
+            out.append((t, k % beats_per_bar == 0))
+        k += 1

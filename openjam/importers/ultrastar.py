@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from ..model import Note, Song, Voice
+from ..model import Note, Song, Voice, regular_beats
 
 
 def _read_text(path: str) -> str:
@@ -87,4 +87,7 @@ def load_ultrastar(path: str) -> Song:
                                 midi=60 + pitch, lyric=lyric, golden=(tag == "*")))
         v.sort()
         song.voices.append(v)
+    # UltraStar não guarda a fórmula de compasso: supõe 4/4, com o #BPM como semínima
+    # (4 unidades UltraStar por tempo) e o #GAP num início de compasso.
+    song.beats = regular_beats(gap, 4 * sec_per_beat, 4, song.duration + 2.0)
     return song

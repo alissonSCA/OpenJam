@@ -36,6 +36,8 @@ MUTED = (130, 136, 160)
 HIT = (80, 220, 120)
 MISS = (255, 150, 60)
 NOW = (255, 255, 255)
+BAR_LINE = (92, 100, 132)    # separa os compassos
+BEAT_LINE = (44, 49, 67)     # separa os tempos (discreta)
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
 GUIDE_MODES = ["desligada", "sua voz", "todas"]
@@ -414,6 +416,14 @@ class App:
         clip = s.get_clip(); s.set_clip(r)
         t0 = now - (self.now_x - r.left) / self.pps
         t1 = now + (r.right - self.now_x) / self.pps
+
+        # linhas de tempo (discretas) e de compasso (mais fortes), por baixo das notas
+        for bt, is_bar in self.song.beats_between(t0, t1):
+            x = round(self.x_of(bt, now))
+            if is_bar:
+                pygame.draw.line(s, BAR_LINE, (x, r.top), (x, r.bottom), 2)
+            else:
+                pygame.draw.line(s, BEAT_LINE, (x, r.top), (x, r.bottom), 1)
         bar_h = max(6, row_h * 0.7)
 
         # notas: vozes não selecionadas primeiro (apagadas), a sua por cima

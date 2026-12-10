@@ -19,12 +19,17 @@ def load_midi(path: str) -> Song:
 
     # 1) mapa de andamento (tempo) global
     tempo_events = []
+    meters = []   # (tick, numerador, denominador)
+    last_tick = 0
     for track in mf.tracks:
         tick = 0
         for msg in track:
             tick += msg.time
             if msg.type == "set_tempo":
                 tempo_events.append((tick, msg.tempo))
+            elif msg.type == "time_signature":
+                meters.append((tick, msg.numerator, msg.denominator))
+        last_tick = max(last_tick, tick)
     tempo_events.sort()
     if not tempo_events or tempo_events[0][0] != 0:
         tempo_events.insert(0, (0, 500000))
@@ -78,4 +83,26 @@ def load_midi(path: str) -> Song:
             for n in v.notes:
                 n.lyric = lyr_by_time.get(round(n.start, 3), "")
             song.voices.append(v)
+    song.beats = _beat_grid(meters, last_tick, tpb, t2s)
     return song
+
+
+def _beat_grid(meters, last_tick: int, tpb: int, t2s) -> list[tuple[float, bool]]:
+    """Tempos e compassos a partir dos eventos time_signature (padrão: 4/4)."""
+    meters = sorted(meters)
+    if not meters or meters[0][0] != 0:
+        meters.insert(0, (0, 4, 4))
+    out = []
+    for i, (start, num, den) in enumerate(meters):
+        stop = meters[i + 1][0] if i + 1 < len(meters) else last_tick
+        step = tpb * 4 / den
+        per_bar = num
+        if den >= 8 and num % 3 == 0 and num > 3:   # 6/8, 9/8, 12/8: tempo pontuado
+            step *= 3; per_bar = num // 3
+        k = 0
+        while start + k * step < stop or (i + 1 == len(meters) and k % per_bar):
+            out.append((t2s(int(round(start + k * step))), k % per_bar == 0))
+            k += 1
+    if out:
+        out.append((t2s(int(round(start + k * step))), True))  # barra final
+    return out

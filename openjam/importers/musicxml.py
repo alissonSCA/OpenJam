@@ -77,9 +77,13 @@ def load_musicxml(path: str) -> Song:
     # (part_id, voice) -> lista de [start_q, end_q, midi, lyric]
     raw: dict[tuple[str, str], list[list]] = {}
 
-    for part in root.findall("part"):
+    # compassos da 1ª parte (todas compartilham os compassos): (início_q, fim_q, tempos, unidade)
+    bars: list[tuple[float, float, int, int]] = []
+
+    for pi, part in enumerate(root.findall("part")):
         pid = part.get("id")
         divisions = 1.0
+        meter = (4, 4)
         pos = 0.0  # em semínimas
         for measure in part.findall("measure"):
             measure_start = pos
@@ -91,6 +95,10 @@ def load_musicxml(path: str) -> Song:
                     d = el.findtext("divisions")
                     if d:
                         divisions = float(d)
+                    try:
+                        meter = (int(el.findtext("time/beats")), int(el.findtext("time/beat-type")))
+                    except (TypeError, ValueError):
+                        pass
                 elif tag in ("direction", "sound"):
                     snd = el if tag == "sound" else el.find(".//sound")
                     if snd is not None and snd.get("tempo"):
@@ -139,6 +147,8 @@ def load_musicxml(path: str) -> Song:
                         pos += dur
                         max_pos = max(max_pos, pos)
             pos = max(max_pos, measure_start)
+            if pi == 0:
+                bars.append((measure_start, pos, *meter))
 
     song = Song(title=title, artist=artist)
     voices_per_part: dict[str, int] = {}
@@ -154,4 +164,23 @@ def load_musicxml(path: str) -> Song:
                                     for s, e, m, l in notes])
         v.sort()
         song.voices.append(v)
+    song.beats = _beat_grid(bars, tempo)
     return song
+
+
+def _beat_grid(bars, tempo: "_TempoMap") -> list[tuple[float, bool]]:
+    """Linhas de compasso e de tempo a partir dos compassos lidos (anacruse incluída)."""
+    out = []
+    for start, end, beats, unit in bars:
+        if end <= start:
+            continue
+        step = 4.0 / unit                       # tempo = a unidade da fórmula (semínima em x/4)
+        if unit >= 8 and beats % 3 == 0 and beats > 3:
+            step *= 3                           # compostos (6/8, 9/8, 12/8): tempo pontuado
+        q, first = start, True
+        while q < end - 1e-6:
+            out.append((tempo.seconds(q), first))
+            q += step; first = False
+    if bars:
+        out.append((tempo.seconds(bars[-1][1]), True))  # barra final
+    return out
