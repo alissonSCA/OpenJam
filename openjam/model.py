@@ -108,6 +108,11 @@ class Song:
     # grade rítmica: (tempo em s, True = início de compasso). Vazia se a fonte não tem
     # andamento (gravações/faixas sem partitura).
     beats: list[tuple[float, bool]] = field(default_factory=list)
+    # informações extras (ex.: do nome dado pelo Moises): tom, andamento e afinação do Lá
+    key: str = ""
+    bpm: float = 0.0
+    a4_hz: float = 0.0
+    source_path: Optional[str] = None  # arquivo/pasta de onde a música veio
 
     def beats_between(self, t0: float, t1: float) -> list[tuple[float, bool]]:
         i = bisect_left(self.beats, (t0, False))
@@ -138,6 +143,9 @@ class Song:
     def summary(self) -> str:
         lines = [f"{self.title}" + (f" — {self.artist}" if self.artist else ""),
                  f"Duração: {self.duration:.1f}s"]
+        extra = describe_extra(self.key, self.bpm, self.a4_hz)
+        if extra:
+            lines.append(extra)
         for i, v in enumerate(self.voices, 1):
             lo, hi = v.pitch_range()
             from .pitch import midi_to_name
@@ -149,6 +157,16 @@ class Song:
                 link = f" → voz {st.voice_idx + 1}" if st.voice_idx is not None else ""
                 lines.append(f"  - {st.name} ({st.kind}){link}  [{st.duration:.0f}s]")
         return "\n".join(lines)
+
+
+def describe_extra(key: str = "", bpm: float = 0.0, a4_hz: float = 0.0) -> str:
+    """'C minor · 120 bpm · Lá = 427 Hz' (a afinação só aparece se não for 440 Hz)."""
+    parts = [key] if key else []
+    if bpm:
+        parts.append(f"{bpm:g} bpm")
+    if a4_hz and abs(a4_hz - 440) >= 0.5:
+        parts.append(f"Lá = {a4_hz:g} Hz")
+    return " · ".join(parts)
 
 
 def regular_beats(anchor: float, sec_per_beat: float, beats_per_bar: int,

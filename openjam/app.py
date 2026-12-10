@@ -11,6 +11,7 @@ Teclas:
   C       mostrar a curva real do cantor (faixas de voz analisadas)
   M       metrônomo (faixa de clique, ex.: do Moises): liga/desliga
   - =     latência −/+ 10 ms                     ESC  sair (ou volta ao menu)
+  , .     letra .lrc mais cedo / mais tarde (50 ms; fica gravado no .lrc da música)
 """
 from __future__ import annotations
 
@@ -383,10 +384,27 @@ class App:
             d = 1 if key == pygame.K_RIGHTBRACKET else -1
             self.song.transpose(d); self.transpose += d; self._update_range()
             self._refresh_guide()
+        elif key in (pygame.K_COMMA, pygame.K_PERIOD) and self.song.lyrics:
+            self.shift_lyrics(50 if key == pygame.K_COMMA else -50)
         elif key in (pygame.K_MINUS, pygame.K_EQUALS, pygame.K_KP_MINUS, pygame.K_KP_PLUS):
             d = 0.01 if key in (pygame.K_EQUALS, pygame.K_KP_PLUS) else -0.01
             self.latency = max(0.0, round(self.latency + d, 3))
         return True
+
+    def shift_lyrics(self, delta_ms: int):
+        """Desloca a letra .lrc (delta > 0 = mais cedo) e grava o novo [offset:]."""
+        from .lyrics import shift_lines, write_offset
+        shift_lines(self.song.lyrics, -delta_ms / 1000.0)
+        try:
+            total = write_offset(self.song, delta_ms)
+        except (OSError, ValueError) as e:
+            self.notify(f"Letra deslocada (não gravei: {e})")
+            return
+        if total == 0:
+            self.notify("Letra: sem deslocamento")
+        else:
+            self.notify(f"Letra {abs(total) / 1000:.2f} s mais {'cedo' if total > 0 else 'tarde'}"
+                        .replace(".", ","))
 
     # ---------------------------------------------------------------- análise
     def update(self, t: float):

@@ -33,14 +33,22 @@ def load_song(path: str, audio: str | None = None, lyrics: str | None = None) ->
     """Carrega um arquivo — ou uma PASTA de faixas separadas (multitrack).
     Uma letra .lrc é anexada se for passada ou encontrada ao lado do arquivo."""
     song = _load(path, audio)
-    from ..lyrics import find_lrc, load_lrc
-    lrc = lyrics or getattr(song, "_lrc_hint", None) or find_lrc(path)
+    song.source_path = path
+    from ..lyrics import find_lrc, load_lrc, resolve_song_lrc
+    # prioridade: --letra > letra da música escolhida no menu (ao lado dela) > a que vem
+    # dentro do zip/pasta ou indicada no openjam.toml > um .lrc com o mesmo nome
+    own, disabled = resolve_song_lrc(path)
+    lrc = lyrics or own or (None if disabled else
+                            getattr(song, "_lrc_hint", None) or find_lrc(path))
     if lrc and os.path.exists(lrc):
         song.lyrics, meta = load_lrc(lrc)
-        if meta.get("ti") and (song.title in ("", "Sem título")
+        song.lyrics_path = lrc                      # type: ignore[attr-defined]
+        song.lyrics_explicit = bool(lyrics)         # type: ignore[attr-defined]
+        guessed = getattr(song, "_title_guessed", False)
+        if meta.get("ti") and (song.title in ("", "Sem título") or guessed
                                or getattr(song, "_title_from_folder", False)):
             song.title = meta["ti"]
-        if not song.artist and meta.get("ar"):
+        if meta.get("ar") and (not song.artist or guessed):
             song.artist = meta["ar"]
     return song
 

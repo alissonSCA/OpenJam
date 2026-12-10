@@ -7,6 +7,8 @@ Teclas:
   ← →          trocar de instrumento
   TAB          ordenar por título / artista
   F5           procurar músicas novas nas pastas
+  Ctrl+L       letra sincronizada da música escolhida: adicionar, trocar, remover,
+               deslocar no tempo (ver lyrics_panel.py)
   ESC          limpa a busca; com a busca vazia, sai
 Mouse: clique escolhe, duplo clique toca, rodinha rola a lista.
 """
@@ -45,6 +47,7 @@ class Menu:
         self._row_rects: list[tuple[pygame.Rect, int]] = []
         self._inst_rects: list[pygame.Rect] = []
         self.list_rect = pygame.Rect(40, 222, W - 80, H - 222 - 56)
+        self.panel = None   # painel de letra aberto (LyricsPanel)
         self._refilter()
 
     # ------------------------------------------------------------- estado
@@ -114,6 +117,10 @@ class Menu:
         """Devolve 'play', 'quit' ou None."""
         if ev.type == pygame.QUIT:
             return "quit"
+        if self.panel is not None:
+            if not self.panel.handle_event(ev):
+                self.close_lyrics()
+            return None
         if ev.type in (pygame.TEXTINPUT, pygame.KEYDOWN):
             self.error = ""
         if ev.type == pygame.TEXTINPUT:
@@ -175,6 +182,8 @@ class Menu:
             self.notify(f"Ordenado por {'artista' if self.sort_by == 'artista' else 'título'}")
         elif key == pygame.K_BACKSPACE:
             self.backspace(word=bool(ctrl))
+        elif key == pygame.K_l and ctrl:
+            self.open_lyrics()
         elif key == pygame.K_u and ctrl:
             self.query = ""
             self._refilter(self.selected)
@@ -184,6 +193,24 @@ class Menu:
             self._refilter(cur)
             self.notify(f"{len(self.all)} músicas na biblioteca")
         return None
+
+    def open_lyrics(self):
+        e = self.selected
+        if e is None:
+            return
+        if not e.path:
+            self.notify("A música demo não aceita letra .lrc")
+            return
+        from .lyrics_panel import LyricsPanel
+        self.panel = LyricsPanel(e, self.dirs)
+
+    def close_lyrics(self):
+        panel, self.panel = self.panel, None
+        if panel and panel.changed and self.rescan:   # a letra pode trazer título/artista
+            path = panel.path
+            self.all = self.rescan()
+            keep = next((x for x in self.all if x.path == path), None)
+            self._refilter(keep)
 
     # ------------------------------------------------------------- desenho
     def init_fonts(self):
@@ -257,7 +284,8 @@ class Menu:
 
         # rodapé
         hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER cantar  ·  ←→ instrumento  ·  "
-                "TAB ordenar  ·  F5 atualizar  ·  ESC " + ("limpar busca" if self.query else "sair"))
+                "TAB ordenar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
+                + ("limpar busca" if self.query else "sair"))
         h = self.font_small.render(hint, True, MUTED)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
 
@@ -280,6 +308,8 @@ class Menu:
             t2 = self.font_small.render("Na primeira vez, faixas e gravações são analisadas "
                                         "(pode levar alguns segundos).", True, MUTED)
             s.blit(t2, (W / 2 - t2.get_width() / 2, H / 2 + 8))
+        if self.panel is not None and not loading:
+            self.panel.draw(s, (self.font, self.font_small, self.font_row, self.font_mid))
 
     def _draw_list(self, s):
         r = self.list_rect
@@ -323,13 +353,19 @@ class Menu:
             tr.midright = (rr.right - 16, rr.centery)
             pygame.draw.rect(s, kc, tr, 1, border_radius=12)
             s.blit(tag, (tr.left + 10, tr.centery - tag.get_height() / 2))
-            if e.voices > 1:
-                v = self.font_small.render(f"{e.voices} vozes", True, MUTED)
-                s.blit(v, (tr.left - v.get_width() - 14, rr.centery - v.get_height() / 2))
+            info = "  ·  ".join(x for x in (getattr(e, "extra", ""),
+                                            f"{e.voices} vozes" if e.voices > 1 else "") if x)
+            right = tr.left
+            if info:
+                v = self.font_small.render(info, True, MUTED)
+                right = tr.left - v.get_width() - 14
+                s.blit(v, (right, rr.centery - v.get_height() / 2))
             if sel and e.path:
                 p = self.font_small.render(_short(e.path), True, dim(MUTED, 0.7))
-                s.blit(p, (rr.left + 30 + max(t.get_width(), a.get_width()),
-                           rr.top + 28))
+                px = rr.left + 30 + max(t.get_width(), a.get_width())
+                room = right - 20 - px
+                if room > 40:
+                    s.blit(p, (px, rr.top + 28), pygame.Rect(0, 0, room, p.get_height()))
             self._row_rects.append((rr, idx))
         s.set_clip(clip)
         # barra de rolagem

@@ -21,11 +21,11 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
-from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar
+from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moises
 
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl")
 MAX_DEPTH = 4
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 # instrumentos do menu: (id, nome, disponível)
 INSTRUMENTS = [
@@ -48,6 +48,14 @@ class SongEntry:
     kind: str = "audio"          # ultrastar | musicxml | midi | faixas | audio | demo
     voices: int = 0              # 0 = desconhecido (só se sabe ao carregar)
     instruments: list[str] = field(default_factory=lambda: ["voz"])
+    key: str = ""                # tom, andamento e afinação (ex.: do nome dado pelo Moises)
+    bpm: float = 0.0
+    a4_hz: float = 0.0
+
+    @property
+    def extra(self) -> str:
+        from .model import describe_extra
+        return describe_extra(self.key, self.bpm, self.a4_hz)
 
     @property
     def kind_label(self) -> str:
@@ -177,13 +185,35 @@ def _read_musicxml(path: str) -> tuple[str, str, int]:
 def _read_folder(path: str) -> tuple[str, str]:
     from .importers.stems import _load_manifest
     t, a = _split_name(path)
+    man = {}
     if os.path.isdir(path):
         try:
             man = _load_manifest(path)
         except Exception:
             man = {}
-        return man.get("titulo") or t, man.get("artista") or a
-    return t, a
+    if not man.get("titulo"):
+        # título adivinhado do nome do arquivo: a letra ([ti:]/[ar:]) é mais confiável
+        lt, la = _lrc_title(path)
+        if lt:
+            return lt, la or a
+    return man.get("titulo") or t, man.get("artista") or a
+
+
+def _lrc_title(path: str) -> tuple[str, str]:
+    from .lyrics import _META, resolve_song_lrc
+    own, _ = resolve_song_lrc(path)
+    if not own:
+        return "", ""
+    meta = {}
+    try:
+        with open(own, encoding="utf-8", errors="replace") as f:
+            for line in f.read(4000).splitlines():
+                m = _META.match(line.strip())
+                if m:
+                    meta[m.group(1).lower()] = m.group(2).strip()
+    except OSError:
+        pass
+    return meta.get("ti", ""), meta.get("ar", "")
 
 
 def describe(path: str, kind: str) -> SongEntry:
@@ -201,7 +231,9 @@ def describe(path: str, kind: str) -> SongEntry:
             voices = 1
     except Exception:
         pass
-    return SongEntry(path, title, artist, kind, voices)
+    info = parse_moises(os.path.splitext(os.path.basename(os.path.normpath(path)))[0])[1]
+    return SongEntry(path, title, artist, kind, voices, key=info.get("key", ""),
+                     bpm=info.get("bpm", 0.0), a4_hz=info.get("hz", 0.0))
 
 
 def _mtime(path: str) -> float:
@@ -211,6 +243,10 @@ def _mtime(path: str) -> float:
             toml = os.path.join(path, "openjam.toml")
             if os.path.exists(toml):
                 m = max(m, os.path.getmtime(toml))
+        from .lyrics import song_lrc_path
+        lrc = song_lrc_path(path)   # a letra pode trazer título/artista
+        if os.path.exists(lrc):
+            m = max(m, os.path.getmtime(lrc))
         return m
     except OSError:
         return 0.0

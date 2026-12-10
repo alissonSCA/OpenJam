@@ -108,10 +108,44 @@ def _pretty(raw: str) -> str:
     return raw.replace("_", " ").strip(" -.").title() or raw
 
 
+# Nome gerado pelo Moises (moises.ai) ao exportar as faixas:
+#   "<nome original>-<tom>-<bpm>bpm-<afinação>hz.zip"
+#   "<nome original>-<faixa>-<tom>-<bpm>bpm-<afinação>hz.wav"
+# O "nome original" costuma ser o título do vídeo, com ( ) , : trocados por "_".
+MOISES_RE = re.compile(
+    r"^(?P<base>.*?)-(?P<key>[A-G][#b♯♭]?(?: (?:major|minor))?)-(?P<bpm>\d+(?:\.\d+)?)bpm"
+    r"-(?P<hz>\d+(?:\.\d+)?)hz(?: ?\(\d+\))?$", re.I)
+
+# ruídos comuns em títulos de vídeo: "(Official Music Video)", "(Lyrics)", "[HD]"...
+_NOISE = (r"official|oficial|lyrics?|letra|legendad[oa]|tradu[cç][aã]o|audio|áudio|video|vídeo|"
+          r"clipe|visuali[sz]er|hd|hq|4k|remaster(?:ed)?(?: \d{4})?|ao vivo|live")
+_NOISE_PAREN = re.compile(r"\s*[(\[][^)\]]*\b(?:" + _NOISE + r")\b[^)\]]*[)\]]", re.I)
+
+
+def parse_moises(name: str) -> tuple[str, dict]:
+    """Separa o sufixo do Moises: ("Bon Jovi - Its My Life _Lyrics_", {"key": "C minor",
+    "bpm": 120.0, "hz": 440.0}). Sem o padrão do Moises devolve (name, {})."""
+    m = MOISES_RE.match(name.strip())
+    if not m:
+        return name, {}
+    return m.group("base"), {"key": m.group("key"), "bpm": float(m.group("bpm")),
+                             "hz": float(m.group("hz"))}
+
+
+def clean_title(raw: str) -> str:
+    """Limpa um nome de arquivo/vídeo: '_Part 2_' → '(Part 2)', 'Billie Eilish_ Khalid' →
+    'Billie Eilish, Khalid', tira '(Official Video)', '(Lyrics)', '(1)'..."""
+    t = parse_moises(raw)[0]
+    t = re.sub(r"\s*\(\d+\)$", "", t)                                 # cópia: "música(1)"
+    t = re.sub(r"(?:(?<=\s)|^)_([^_]+?)_(?=\s|-|$)", r"(\1)", t)        # _X_ → (X)
+    t = t.replace("_ ", ", ").replace("_", " ")
+    t = _NOISE_PAREN.sub("", t)
+    t = re.sub(r"\s+official (?:music )?(?:video|audio)\s*$", "", t, flags=re.I)
+    return re.sub(r"\s{2,}", " ", t).strip(" -.,")
+
+
 def _guess_title(prefix: str) -> tuple[str, str]:
-    t = prefix.replace("_", " ").strip(" -.")
-    t = re.sub(r"\s*\((official|lyric).*?\)|\s+official (video|audio)\s*$", "", t, flags=re.I)
-    t = re.sub(r"\s+official (video|audio)", "", t, flags=re.I).strip(" -")
+    t = clean_title(prefix)
     if " - " in t:
         artist, title = t.split(" - ", 1)
         return title.strip(), artist.strip()
@@ -400,7 +434,7 @@ def load_stems(path: str, analyze: bool = True) -> Song:
                               _tipo(fx.get("tipo", "acompanhamento")), None, float(fx.get("volume", 1.0)),
                               float(fx.get("atraso_ms", 0)) / 1000.0))
             stems[-1]._parte = fx.get("parte")  # type: ignore[attr-defined]
-        pre = ""
+        pre = suf = ""
     else:
         bases = [os.path.splitext(f)[0] for f in audio]
         pre, suf = _common_affixes(bases)
@@ -418,10 +452,14 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         prio = lambda st: (st.kind != "voz", not re.search(r"principal|lead|main", _norm(st.name)))
         stems.sort(key=prio)
 
+    pkg_name = os.path.splitext(os.path.basename(os.path.normpath(path)))[0]
     title, artist = _guess_title(pre) if pre else ("", "")
     guessed_from_folder = not title and not man.get("titulo")
     if not title:
-        title = os.path.splitext(os.path.basename(os.path.normpath(path)))[0].replace("_", " ")
+        title, artist = _guess_title(pkg_name)
+        title = title or pkg_name.replace("_", " ")
+    # tom/andamento/afinação no nome (Moises): no nome do zip/pasta ou no sufixo das faixas
+    info = parse_moises(pkg_name)[1] or (parse_moises("x" + suf)[1] if suf else {})
     title = man.get("titulo", title)
     artist = man.get("artista", artist)
 
@@ -468,7 +506,14 @@ def load_stems(path: str, analyze: bool = True) -> Song:
     song.title = man.get("titulo", song.title if score_file else title)
     song.artist = man.get("artista", song.artist or artist)
     song.stems = stems
+    if info:
+        song.key = song.key or info["key"]
+        song.bpm = song.bpm or info["bpm"]
+        song.a4_hz = song.a4_hz or info["hz"]
     song._title_from_folder = guessed_from_folder  # type: ignore[attr-defined]
+    # título/artista adivinhados do nome do arquivo (a ordem pode estar trocada):
+    # os metadados da letra .lrc ([ti:]/[ar:]), se houver, têm preferência
+    song._title_guessed = not score_file and not man.get("titulo")  # type: ignore[attr-defined]
     if man.get("letra"):
         song._lrc_hint = os.path.join(folder, man["letra"])  # type: ignore[attr-defined]
     elif folder != path:  # zip extraído: procura o .lrc na pasta extraída

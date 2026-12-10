@@ -80,7 +80,10 @@ Sem um arquivo na linha de comando, o OpenJam abre o menu. Ele lista as músicas
 um item; uma subpasta com `openjam.toml` ou com 2+ áudios é uma música de faixas separadas; numa
 pasta com partitura (ex.: UltraStar `.txt` + `.mp3`), o áudio é o acompanhamento e não aparece
 sozinho. Título e artista vêm do próprio arquivo (`#TITLE`/`#ARTIST`, MusicXML, `openjam.toml`) ou
-do nome no formato `Artista - Título`.
+do nome no formato `Artista - Título`. Nomes gerados pelo **Moises**
+(`Artista - Título _Official Video_-C minor-120bpm-440hz.zip`) são limpos, e o tom, o andamento e
+a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver letra `.lrc` com
+`[ti:]`/`[ar:]`, o título e o artista vêm dela.
 
 | Tecla | Ação |
 |---|---|
@@ -90,6 +93,7 @@ do nome no formato `Artista - Título`.
 | `← →` | trocar de instrumento (por enquanto só **Voz**; os outros estão no roteiro) |
 | `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
+| `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
 | `ESC` | limpar a busca; com a busca vazia, sair |
 
 Durante a música, `ESC` volta para o menu.
@@ -112,6 +116,7 @@ Durante a música, `ESC` volta para o menu.
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
+| `,` `.` | letra `.lrc` 50 ms mais cedo / mais tarde (fica gravado) |
 | `ESC` | sair (ou voltar ao menu) |
 
 ## Escolhendo o microfone / interface de áudio
@@ -185,7 +190,13 @@ minha_musica/              (ou minha_musica.zip)
   **muda** — `M` liga/desliga. Sem metrônomo, o andamento é estimado na bateria (ou no
   acompanhamento) supondo 4/4: em músicas rápidas pode marcar metade do andamento, e às vezes o
   "1" cai no "3". Tudo é calculado uma vez só e fica em cache.
-- **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
+- **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`); se o zip mudar, é
+  extraído de novo.
+- **Moises**: o nome que ele dá (`<nome>-<faixa>-<tom>-<bpm>bpm-<afinação>hz`) é reconhecido —
+  título e artista saem do `<nome>` (sem `_Official Video_`, `_Lyrics_`, `(1)`…), e o tom, o
+  andamento e a afinação ficam guardados na música. Como o `<nome>` costuma ser o título do vídeo,
+  às vezes vem `Título - Artista` em vez de `Artista - Título`; uma letra com `[ti:]`/`[ar:]` (ou o
+  `openjam.toml`) corrige.
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - Faixas gravadas não podem ser transpostas (o áudio ficaria em outro tom).
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
@@ -202,10 +213,25 @@ Há dois jeitos de ter letra na tela:
    embaixo. Se o `.lrc` for do tipo estendido (`<mm:ss.xx>` antes de cada palavra), cada palavra
    acende na hora certa.
 
-O `.lrc` é encontrado automaticamente na pasta das faixas, ao lado do arquivo da música
-(`musica.mid` + `musica.lrc`), pela chave `letra = "..."` do `openjam.toml`, ou com
-`--letra arquivo.lrc`. Se a letra estiver adiantada/atrasada, ajuste com a tag `[offset:+200]`
-(ms) no topo do arquivo.
+**Pelo menu**: escolha a música e aperte `Ctrl+L`. O painel mostra a letra atual e permite:
+
+- **adicionar ou trocar** — a lista traz os arquivos de letra de Downloads, Área de Trabalho,
+  Documentos, das pastas da biblioteca e da pasta da música (os que lembram o nome da música
+  primeiro); `ENTER` usa o escolhido, `Ctrl+O` abre o seletor de arquivos do sistema (zenity,
+  kdialog ou tkinter). Aceita `.lrc` e os arquivos do LRCLIB: o YAML com tempo por palavra e o
+  JSON da API (precisa do `pyyaml` para o YAML);
+- **deslocar** — `←` mais cedo, `→` mais tarde (50 ms; com `SHIFT`, 500 ms), `0` zera;
+- **remover** — `DEL` duas vezes. O arquivo vai para `~/.cache/openjam/letras_removidas`, não é
+  apagado.
+
+Durante a música, `,` e `.` também deslocam a letra (bom para acertar ouvindo).
+
+A letra escolhida é **copiada para o lado da música** com o mesmo nome (`musica.zip` →
+`musica.lrc`; numa pasta de faixas, `pasta/letra.lrc`), e o deslocamento é gravado nela como
+`[offset:+200]` (ms; positivo = letra mais cedo). Ordem de prioridade: `--letra arquivo.lrc` → o
+`.lrc` ao lado da música → o que vem dentro do zip/pasta ou na chave `letra = "..."` do
+`openjam.toml`. Se a música traz uma letra dentro do zip, "remover" grava ao lado um `.lrc` vazio
+marcado `[openjam:sem-letra]`, que a desativa sem mexer no zip.
 
 ## Dueto (dois cantores, dois microfones)
 
@@ -236,7 +262,9 @@ openjam/
   rhythm.py       andamento, tempos e compassos detectados no áudio (programação dinâmica)
   desktop.py      atalho .desktop com ícone (Linux)
   pitch.py        detector YIN em NumPy (<1 cent de erro, ~0,1 ms por quadro)
-  lyrics.py       letra sincronizada .lrc (por linha ou por palavra)
+  lyrics.py       letra sincronizada .lrc (por linha ou por palavra); letra de cada música
+                  (adicionar/trocar/remover/deslocar; YAML/JSON do LRCLIB)
+  lyrics_panel.py painel "Letra sincronizada" do menu (Ctrl+L)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
   audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
