@@ -118,7 +118,6 @@ Durante a música, `ESC` volta para o menu.
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
 | `T` | (guitarra) tablatura ↔ piano-roll |
-| `T` | (guitarra) tablatura ↔ piano-roll |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
 | `,` `.` | letra `.lrc` 50 ms mais cedo / mais tarde (fica gravado) |
 | `ESC` | sair (ou voltar ao menu) |
