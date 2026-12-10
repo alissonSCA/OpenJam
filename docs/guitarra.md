@@ -28,7 +28,7 @@ pontuação do canto (fração dos quadros afinados durante toda a nota) não se
   zumbido de captador); há ataque quando um bloco sobe 9 dB (6 dB no cru) acima da mediana dos 6
   anteriores. Detecta a **mesma nota palhetada de novo** com a anterior ainda soando, e uma nota
   longa decaindo não gera ataques falsos;
-- **altura**: fração dos quadros afinados de 50 ms a 350 ms depois da palhetada (70% já vale
+- **altura**: fração dos quadros afinados de 50 ms a 250 ms depois da palhetada (70% já vale
   nota cheia — o ataque tem um "sobe" natural de alguns cents e a nota decai);
 - **tempo**: 1,0 até ±50 ms do início escrito, caindo até 0,5 em ±150 ms; fora disso a palhetada
   conta como "fora de hora";
