@@ -14,6 +14,7 @@ Teclas:
 from __future__ import annotations
 
 import math
+import os
 import time
 from collections import deque
 from typing import Optional
@@ -43,6 +44,23 @@ VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255)
 GUIDE_MODES = ["desligada", "sua voz", "todas"]
 OWN_LEVELS = [(0.0, "muda"), (0.2, "20%"), (1.0, "100%")]
 BACK_LEVELS = [(1.0, "100%"), (0.5, "50%"), (0.0, "mudo")]
+
+
+ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
+
+
+def load_icon() -> Optional[pygame.Surface]:
+    try:
+        return pygame.image.load(ICON_PATH)
+    except (pygame.error, FileNotFoundError):
+        return None
+
+
+def set_window_icon() -> None:
+    """Ícone da janela/barra de tarefas (chamar antes de set_mode)."""
+    icon = load_icon()
+    if icon is not None:
+        pygame.display.set_icon(icon)
 
 
 def dim(c, f=0.35):
@@ -163,6 +181,8 @@ class App:
             pygame.mixer.quit()   # o som sai pelo AudioEngine, não pelo pygame
         except pygame.error:
             pass
+        if not headless:
+            set_window_icon()
         self._init_fonts(pygame.display.set_mode((W, H)) if not headless else pygame.Surface((W, H)))
 
     def _init_fonts(self, screen):

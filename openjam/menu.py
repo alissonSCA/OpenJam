@@ -18,10 +18,11 @@ from typing import Callable, Optional
 
 import pygame
 
-from .app import BG, GRID, GRID_C, MUTED, TEXT, VOICE_COLORS, H, W, dim
+from .app import BG, GRID, GRID_C, MUTED, TEXT, VOICE_COLORS, H, W, dim, load_icon
 from .library import INSTRUMENTS, SongEntry, search, sort_entries
 
 ACCENT = VOICE_COLORS[0]
+JAM = (240, 192, 32)        # amarelo do logo
 ROW_H = 54
 KIND_COLORS = {"ultrastar": (250, 210, 80), "musicxml": (150, 120, 255), "midi": (90, 220, 210),
                "faixas": (255, 110, 170), "audio": (255, 140, 90), "demo": (180, 220, 90)}
@@ -193,15 +194,22 @@ class Menu:
         self.font_row = pygame.font.Font(fb, 18)
         self.font_mid = pygame.font.Font(f, 22)
         self.font_big = pygame.font.Font(fb, 40)
+        icon = load_icon()
+        self.icon = pygame.transform.smoothscale(icon, (48, 48)) if icon else None
 
     def draw(self, screen: pygame.Surface, loading: str = ""):
         s = screen
         s.fill(BG)
         # título
-        logo = self.font_big.render("OpenJam", True, TEXT)
-        s.blit(logo, (40, 26))
+        x0 = 40
+        if self.icon:
+            s.blit(self.icon, (40, 24))
+            x0 = 40 + 48 + 14
+        open_ = self.font_big.render("Open", True, TEXT)
+        jam = self.font_big.render("Jam", True, JAM)
+        s.blit(open_, (x0, 26)); s.blit(jam, (x0 + open_.get_width(), 26))
         sub = self.font.render("Escolha o instrumento e a música", True, MUTED)
-        s.blit(sub, (44 + logo.get_width() + 16, 46))
+        s.blit(sub, (x0 + open_.get_width() + jam.get_width() + 18, 46))
 
         # instrumentos
         self._inst_rects = []

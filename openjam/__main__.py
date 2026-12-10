@@ -138,7 +138,7 @@ def _menu(a) -> int:
     """Menu inicial → música → volta ao menu (ESC), até fechar a janela."""
     import pygame
 
-    from .app import H, W
+    from .app import H, W, set_window_icon
     from .demo import demo_song
     from .importers import load_song
     from .library import default_dirs, scan
@@ -151,6 +151,7 @@ def _menu(a) -> int:
         pygame.mixer.quit()   # o som sai pelo AudioEngine
     except pygame.error:
         pass
+    set_window_icon()
     screen = pygame.display.set_mode((W, H))
     try:
         while True:

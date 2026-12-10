@@ -1,4 +1,6 @@
-# OpenJam 🎶
+<p align="center"><img src="docs/logo.png" alt="OpenJam" width="480"></p>
+
+# OpenJam
 
 Programa **open source em Python** para estudar música, no estilo Yousician/SingStar.
 A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto**.
