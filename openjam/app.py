@@ -9,6 +9,7 @@ Teclas:
   G       voz-guia sintetizada: desligada / só a sua voz / todas as vozes
   O       ignorar oitava (liga/desliga)          [ ]  transpor −/+ 1 semitom
   C       mostrar a curva real do cantor (faixas de voz analisadas)
+  M       metrônomo (faixa de clique, ex.: do Moises): liga/desliga
   - =     latência −/+ 10 ms                     ESC  sair (ou volta ao menu)
 """
 from __future__ import annotations
@@ -122,6 +123,7 @@ class App:
         self.toast: tuple[str, float] = ("", 0.0)
         self.show_curve = False    # curva real do cantor (tecla C)
         self.from_menu = False     # aberto pelo menu inicial: ESC volta para ele
+        self.click_on = False      # faixa de metrônomo começa muda (tecla M)
         self._load_tracks()
         has_own_stem = any(st.voice_idx is not None for st in song.stems)
         self.guide_mode = guide_mode if guide_mode is not None else (0 if has_own_stem else 1)
@@ -246,14 +248,16 @@ class App:
             if t.kind == "guia":
                 continue
             base = self._base_gain.get(id(t), 1.0)
-            if t.voice_idx is not None and t.voice_idx in self.sung_voices():
+            if t.kind == "metronomo":
+                t.gain = base if self.click_on else 0.0
+            elif t.voice_idx is not None and t.voice_idx in self.sung_voices():
                 t.gain = base * own
             elif t.kind == "acompanhamento":
                 t.gain = base * back
             else:
                 t.gain = base     # as outras vozes do grupo
         if self.engine.tracks:
-            n = len(self.engine.tracks)
+            n = len([t for t in self.engine.tracks if t.kind != "metronomo"])
             self.engine.master = 1.0 / max(1.0, math.sqrt(n) * 0.7)
 
     def _guide_voices(self) -> list[int]:
@@ -359,6 +363,13 @@ class App:
             else:
                 self.show_curve = not self.show_curve
                 self.notify(f"Curva do cantor: {'visível' if self.show_curve else 'oculta'}")
+        elif key == pygame.K_m:
+            if not any(t.kind == "metronomo" for t in self.engine.tracks):
+                self.notify("Esta música não tem faixa de metrônomo")
+            else:
+                self.click_on = not self.click_on
+                self._apply_mix()
+                self.notify(f"Metrônomo: {'ligado' if self.click_on else 'desligado'}")
         elif key == pygame.K_o:
             self.octave_free = not self.octave_free
             for sg in self.singers:
@@ -561,7 +572,7 @@ class App:
         if not tracks:
             return top
         s = self.screen
-        s.blit(self.font_small.render("faixas   (V sua voz · B acompanh.)", True, MUTED), (px, top))
+        s.blit(self.font_small.render("faixas   (V voz · B acomp. · M clique)", True, MUTED), (px, top))
         y = top + 20
         for t in tracks[:8]:
             mine = t.voice_idx is not None and t.voice_idx in self.sung_voices()

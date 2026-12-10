@@ -13,6 +13,8 @@ Método (Ellis, 2007, "Beat Tracking by Dynamic Programming"):
 """
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 
 HOP = 512
@@ -153,3 +155,67 @@ def detect_beats(x: np.ndarray, sr: int, beats_per_bar: int = 4,
     times = np.concatenate([times, np.array(extra)])
     grid = [(float(t), (i - phase) % beats_per_bar == 0) for i, t in enumerate(times) if t >= 0]
     return grid, bpm
+
+
+# ----------------------------------------------------------------- metrônomo
+def _split_two(v: np.ndarray) -> Optional[np.ndarray]:
+    """Separa valores em dois grupos se houver um vão claro; devolve a máscara do grupo menor."""
+    if len(v) < 4:
+        return None
+    sv = np.sort(v)
+    gaps = np.diff(sv)
+    i = int(np.argmax(gaps))
+    spread = sv[-1] - sv[0]
+    if spread <= 0 or gaps[i] < 0.35 * spread or gaps[i] < 0.08 * max(abs(sv[-1]), 1e-9):
+        return None
+    hi = v > sv[i]
+    mask = hi if hi.sum() <= (~hi).sum() else ~hi
+    return mask if mask.sum() >= max(1, 0.08 * len(v)) else None
+
+
+def detect_clicks(x: np.ndarray, sr: int, default_bar: int = 4
+                  ) -> tuple[list[tuple[float, bool]], float, int]:
+    """Lê uma faixa de metrônomo (como a do Moises): cada clique é um tempo e o clique
+    acentuado (mais agudo ou mais forte) é o início do compasso. Devolve (grade, bpm,
+    tempos por compasso). Sem acento, supõe `default_bar` a partir do 1º clique."""
+    x = np.asarray(x, np.float32)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    a = np.abs(x)
+    hop = max(1, sr // 1000)                         # 1 ms
+    n = len(a) // hop
+    if n < 10:
+        return [], 0.0, default_bar
+    env = a[: n * hop].reshape(n, hop).max(axis=1)
+    peak = np.percentile(env, 99.9)
+    if peak <= 0:
+        return [], 0.0, default_bar
+    on = env > 0.2 * peak
+    starts = np.flatnonzero(on & ~np.concatenate([[False], on[:-1]]))
+    clicks, feats = [], []
+    min_gap = 60                                     # ms: nada de cliques mais rápidos que 1000 bpm
+    for st in starts:
+        if clicks and st - clicks[-1] < min_gap:
+            continue
+        i0 = st * hop
+        seg = x[i0: i0 + int(0.02 * sr)]
+        zc = np.count_nonzero(np.diff(np.signbit(seg))) / max(1, len(seg)) * sr / 2  # ~Hz
+        clicks.append(st)
+        feats.append((zc, float(env[st: st + 30].max())))
+    if len(clicks) < 2:
+        return [], 0.0, default_bar
+    times = np.array(clicks) * hop / sr
+    f = np.array(feats)
+    accent = _split_two(f[:, 0])                     # mais agudo...
+    if accent is None:
+        accent = _split_two(f[:, 1])                 # ...ou mais forte
+    bpm = 60.0 / float(np.median(np.diff(times)))
+    if accent is not None:
+        acc_idx = np.flatnonzero(accent)
+        if len(acc_idx) >= 2:
+            per = np.diff(acc_idx)
+            vals, counts = np.unique(per, return_counts=True)
+            bar = int(vals[np.argmax(counts)])
+            if 2 <= bar <= 12:
+                return [(float(t), bool(m)) for t, m in zip(times, accent)], bpm, bar
+    return ([(float(t), i % default_bar == 0) for i, t in enumerate(times)], bpm, default_bar)

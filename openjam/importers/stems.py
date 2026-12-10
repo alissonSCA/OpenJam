@@ -23,7 +23,7 @@ Exemplo de openjam.toml:
     [[faixa]]
     arquivo = "lead_vocals.ogg"
     nome = "Voz principal"
-    tipo = "voz"                     # "voz" ou "acompanhamento"
+    tipo = "voz"                     # "voz", "acompanhamento" ou "metronomo"
     parte = 1                        # voz correspondente na partitura (número ou nome)
     volume = 1.0
     atraso_ms = 0
@@ -52,7 +52,10 @@ VOCAL_WORDS = ["vocal", "vox", "voice", "voz", "vozes", "lead", "backing", "choi
                "canto", "sing", "melodia", "melody"]
 CHOIR_WORDS = ["soprano", "mezzo", "contralto", "alto", "tenor", "baritono", "barítono"]
 
+CLICK_RE = r"click|clique|metr[oô]nom|count.?in"
+
 PT_NAMES = [  # (padrão, nome em português) — o primeiro que casar vence
+    (CLICK_RE, "Metrônomo"),
     (r"lead.?vocal|main.?vocal|voz.?principal", "Voz principal"),
     (r"(background|backing|bg).?vocal", "Vozes de apoio"),
     (r"^vocals?$|^vox$", "Voz"),
@@ -113,6 +116,10 @@ def _guess_title(prefix: str) -> tuple[str, str]:
         artist, title = t.split(" - ", 1)
         return title.strip(), artist.strip()
     return t, ""
+
+
+def _tipo(t: str) -> str:
+    return "metronomo" if re.search(CLICK_RE, _norm(t)) else t
 
 
 def _is_vocal(name: str, choir: bool) -> bool:
@@ -294,16 +301,17 @@ def _analysis_cached(path: str, x: Optional[np.ndarray], sr: int):
 
 
 DRUM_WORDS = ["drum", "bateria", "percuss", "kit"]
-BEATS_VERSION = 1
+BEATS_VERSION = 2
 
 
 def _beats_cached(stems: list[Stem]) -> list:
     """Linhas de tempo/compasso detectadas no áudio (sem partitura). Usa a bateria se
     houver; senão o acompanhamento todo; em último caso, as vozes."""
-    from ..rhythm import detect_beats
+    from ..rhythm import detect_beats, detect_clicks
+    click = [st for st in stems if st.kind == "metronomo"]
     drums = [st for st in stems if any(w in _norm(st.name + " " + os.path.basename(st.path))
                                        for w in DRUM_WORDS)]
-    src = drums or [st for st in stems if st.kind != "voz"] or stems
+    src = click[:1] or drums or [st for st in stems if st.kind not in ("voz", "metronomo")] or stems
     if not src:
         return []
     sig = "|".join(f"{os.path.abspath(st.path)}:{os.path.getsize(st.path)}:"
@@ -315,6 +323,13 @@ def _beats_cached(stems: list[Stem]) -> list:
             return [tuple(b) for b in json.load(open(cf))["beats"]]
         except (OSError, ValueError, KeyError):
             pass
+    if click:
+        x, sr = read_audio_any(click[0].path)
+        beats, bpm, bar = detect_clicks(x, sr)
+        beats = [(t + click[0].offset, b) for t, b in beats]
+        print(f"Metrônomo: ~{bpm:.0f} bpm, {bar} tempos por compasso")
+        _save_beats(cf, beats, bpm)
+        return beats
     print(f"Detectando o andamento ({', '.join(st.name for st in src)}) — só na primeira vez...")
     mix, sr = None, 44100
     for st in src:
@@ -335,12 +350,16 @@ def _beats_cached(stems: list[Stem]) -> list:
     beats, bpm = detect_beats(mix, sr, duration=max(st.offset + st.duration for st in stems))
     if bpm:
         print(f"Andamento: ~{bpm:.0f} bpm")
+    _save_beats(cf, beats, bpm)
+    return beats
+
+
+def _save_beats(cf: str, beats, bpm: float) -> None:
     try:
         os.makedirs(os.path.dirname(cf), exist_ok=True)
         json.dump({"bpm": bpm, "beats": [[round(t, 4), b] for t, b in beats]}, open(cf, "w"))
     except OSError:
         pass
-    return beats
 
 
 # --------------------------------------------------------------- carregador
@@ -378,7 +397,7 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         for fx in man["faixa"]:
             fp = os.path.join(folder, fx["arquivo"])
             stems.append(Stem(fp, fx.get("nome") or _pretty(os.path.splitext(fx["arquivo"])[0]),
-                              fx.get("tipo", "acompanhamento"), None, float(fx.get("volume", 1.0)),
+                              _tipo(fx.get("tipo", "acompanhamento")), None, float(fx.get("volume", 1.0)),
                               float(fx.get("atraso_ms", 0)) / 1000.0))
             stems[-1]._parte = fx.get("parte")  # type: ignore[attr-defined]
         pre = ""
@@ -388,7 +407,10 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         cores = [b[len(pre): len(b) - len(suf) if suf else None] or b for b in bases]
         choir = any(w in _norm(c) for c in cores for w in CHOIR_WORDS)
         for f, core in zip(audio, cores):
-            kind = "voz" if _is_vocal(core, choir) else "acompanhamento"
+            if re.search(CLICK_RE, _norm(core)):
+                kind = "metronomo"
+            else:
+                kind = "voz" if _is_vocal(core, choir) else "acompanhamento"
             stems.append(Stem(os.path.join(folder, f), _pretty(core), kind))
     for st in stems:
         st.duration = _audio_duration(st.path)

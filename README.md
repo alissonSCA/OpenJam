@@ -108,6 +108,7 @@ Durante a música, `ESC` volta para o menu.
 | `B` | volume do acompanhamento: 100% → 50% → mudo |
 | `G` | voz-guia sintetizada: desligada → só a sua voz → todas as vozes |
 | `C` | mostrar/ocultar a curva real do cantor (vozes extraídas de faixas) |
+| `M` | metrônomo (faixa de clique, ex.: do Moises): liga/desliga |
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
@@ -178,9 +179,12 @@ minha_musica/              (ou minha_musica.zip)
   [`exemplos/ode_faixas/openjam.toml`](exemplos/ode_faixas/openjam.toml): título, partitura,
   letra, tipo de cada faixa, a que voz da partitura ela corresponde, volume e atraso (para faixas
   exportadas desalinhadas).
-- **Linhas de compasso e de tempo**: sem partitura, o andamento é detectado no áudio — na
-  faixa de bateria, se houver (senão no acompanhamento) — supondo 4/4, uma vez só (fica em cache).
-  Em músicas rápidas pode marcar metade do andamento, e às vezes o "1" cai no "3" do compasso.
+- **Linhas de compasso e de tempo**: sem partitura, vêm da **faixa de metrônomo** se houver
+  (no Moises, marque o metrônomo ao exportar; arquivos com `click`, `metronome` ou `metrônomo`
+  no nome). Ela dá os tempos exatos e a fórmula de compasso (pelo clique acentuado) e fica
+  **muda** — `M` liga/desliga. Sem metrônomo, o andamento é estimado na bateria (ou no
+  acompanhamento) supondo 4/4: em músicas rápidas pode marcar metade do andamento, e às vezes o
+  "1" cai no "3". Tudo é calculado uma vez só e fica em cache.
 - **Zip**: é extraído uma única vez para o cache (`~/.cache/openjam/zips`).
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - Faixas gravadas não podem ser transpostas (o áudio ficaria em outro tom).
