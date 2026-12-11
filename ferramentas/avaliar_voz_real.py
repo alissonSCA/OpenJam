@@ -17,6 +17,8 @@ detector (não está), e comparar suavizações:
              mistura a nota de antes de uma pausa)
 
 Métricas por trecho (quadros a cada 1/60 s, como o app a 60 fps):
+  pontuação    % dos quadros dentro das NOTAS anotadas a ±50 cents da nota (oitava livre):
+               o que o app daria de nota a esse cantor
   voz pega     % dos quadros cantados (pela anotação) em que o detector deu uma altura
   falso        % dos quadros SEM canto em que o detector inventou uma altura
   certo        % dos quadros cantados com altura a até ±50 cents da anotação
@@ -83,8 +85,10 @@ def baixar(destino: str) -> str:
 
 def trechos(pasta: str) -> list[tuple[str, str, str]]:
     """[(id, wav, csv de f0)] — acha os arquivos pelo nome, seja qual for a subpasta."""
-    wavs = sorted(glob.glob(os.path.join(pasta, "**", "*.wav"), recursive=True))
-    csvs = glob.glob(os.path.join(pasta, "**", "*.csv"), recursive=True)
+    lixo = lambda c: "__MACOSX" in c or os.path.basename(c).startswith("._")
+    wavs = sorted(w for w in glob.glob(os.path.join(pasta, "**", "*.wav"), recursive=True)
+                  if not lixo(w))
+    csvs = [c for c in glob.glob(os.path.join(pasta, "**", "*.csv"), recursive=True) if not lixo(c)]
     out = []
     for w in wavs:
         tid = os.path.splitext(os.path.basename(w))[0]
@@ -106,6 +110,18 @@ def ler_f0(caminho: str) -> tuple[np.ndarray, np.ndarray]:
     d = np.genfromtxt(caminho, delimiter=",")
     d = d[~np.isnan(d).any(axis=1)]
     return d[:, 0], d[:, 1]
+
+
+def nota_em(t: np.ndarray, f0_csv: str) -> np.ndarray:
+    """Nota anotada (anotador 1) em cada instante, em MIDI (NaN fora das notas)."""
+    caminho = re.sub(r"_f0\.csv$", "_notesA1.csv", f0_csv).replace("F0", "Notes")
+    out = np.full(len(t), np.nan)
+    if not os.path.exists(caminho):
+        return out
+    for ini, hzv, dur in np.atleast_2d(np.genfromtxt(caminho, delimiter=",")):
+        if hzv > 0:
+            out[(t >= ini) & (t < ini + dur)] = 69 + 12 * np.log2(hzv / 440)
+    return out
 
 
 def f0_em(t: np.ndarray, at: np.ndarray, af: np.ndarray) -> np.ndarray:
@@ -154,7 +170,7 @@ def detectar(x: np.ndarray, sr: int, det) -> tuple[np.ndarray, dict]:
     return t, {"bruto": np.where(conf > 0.5, bruto, np.nan), "app": app, "continua": cont}
 
 
-def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float) -> dict:
+def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float, nota=None) -> dict:
     cantado = ~np.isnan(ref)
     tem = ~np.isnan(est)
     n_c, n_s = max(1, cantado.sum()), max(1, (~cantado).sum())
@@ -167,7 +183,16 @@ def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float) -> dict:
     d_ref = np.abs(np.diff(ref)) * 100
     seg = ~np.isnan(d_est) & ~np.isnan(d_ref)
     saltos = int(np.sum(seg & (d_est > 100) & (d_ref < 50)))
+    # como o app pontua: quadros dentro das notas anotadas, oitava livre, ±50 cents
+    if nota is not None and (~np.isnan(nota)).any():
+        en = (est - nota) * 100
+        en = (en + 600) % 1200 - 600
+        na = ~np.isnan(nota)
+        pont = 100 * np.sum(na & ~np.isnan(est) & (np.abs(en) <= 50)) / na.sum()
+    else:
+        pont = float("nan")
     return dict(
+        pontuacao=pont,
         voz_pega=100 * ambos.sum() / n_c,
         falso=100 * (tem & ~cantado).sum() / n_s,
         certo=100 * certo.sum() / n_c,
@@ -198,7 +223,7 @@ def pela_caixa(audios: list[np.ndarray], sr: int, entrada, saida, simular: bool)
     cc = np.fft.irfft(np.fft.rfft(janela, n) * np.conj(np.fft.rfft(sync, n)), n)[: len(janela)]
     lat = int(np.argmax(np.abs(cc)))
     print(f"Latência de ida e volta: {1000 * lat / sr:.0f} ms")
-    return [rec[i + lat: i + lat + len(a)] for i, a in zip(inicios, audios)]
+    return rec, [rec[i + lat: i + lat + len(a)] for i, a in zip(inicios, audios)]
 
 
 # ------------------------------------------------------------------ relatório
@@ -254,7 +279,11 @@ def main():
     if a.entrada or a.simular:
         modo = "caixa → microfone" + (" (simulado)" if a.simular else "")
         print(f"Tocando {len(lista)} trechos ({sum(len(x) for x in audios) / sr:.0f} s) pela caixa...")
-        audios = pela_caixa(list(audios), sr, disp(a.entrada), disp(a.saida), a.simular)
+        rec, audios = pela_caixa(list(audios), sr, disp(a.entrada), disp(a.saida), a.simular)
+        import soundfile as sf
+        os.makedirs(ad.RESULTADOS, exist_ok=True)
+        sf.write(os.path.join(ad.RESULTADOS, f"{a.nome}.flac"), rec, sr)
+        print(f"Gravação: {os.path.join(ad.RESULTADOS, a.nome)}.flac")
     else:
         modo = "direto (arquivo → detector)"
 
@@ -267,7 +296,7 @@ def main():
     for (tid, _, fcsv), x in zip(lista, audios):
         t, est = detectar(x, sr, det)
         ref = f0_em(t, *ler_f0(fcsv))
-        ms = {m: metricas(ref, est[m], hop_s) for m in METODOS}
+        ms = {m: metricas(ref, est[m], hop_s, nota_em(t, fcsv)) for m in METODOS}
         for m in METODOS:
             soma[m].append((ms[m], np.sum(~np.isnan(ref))))
             linhas.append(dict(trecho=tid, metodo=m, **{k: round(v, 2) for k, v in ms[m].items()}))
@@ -277,13 +306,13 @@ def main():
         casos.append((tid, t, ref, est, g))
 
     print("\nTotal (ponderado pelos quadros cantados de cada trecho):")
-    print(f"{'suavização':<11} {'voz pega':>8} {'falso':>6} {'certo':>6} {'oitava':>7} "
-          f"{'ruído':>7} {'saltos/s':>8}")
+    print(f"{'suavização':<11} {'pontuação':>9} {'voz pega':>8} {'falso':>6} {'certo':>6} "
+          f"{'oitava':>7} {'ruído':>7} {'saltos/s':>8}")
     for m in METODOS:
         w = np.array([n for _, n in soma[m]], float)
         med = lambda k: float(np.nansum([d[k] * n for d, n in soma[m]]) /
                               np.sum(w[[not np.isnan(d[k]) for d, _ in soma[m]]]))
-        print(f"{m:<11} {med('voz_pega'):7.1f}% {med('falso'):5.1f}% {med('certo'):5.1f}% "
+        print(f"{m:<11} {med('pontuacao'):8.1f}% {med('voz_pega'):7.1f}% {med('falso'):5.1f}% {med('certo'):5.1f}% "
               f"{med('oitava'):6.2f}% {med('ruido'):6.1f}¢ {med('saltos_s'):8.2f}")
 
     os.makedirs(ad.RESULTADOS, exist_ok=True)
@@ -294,7 +323,9 @@ def main():
     print(f"\nTabela completa (os 3 métodos): {base}.csv")
     piores = sorted(casos, key=lambda c: c[4]["certo"])[:3]
     grafico(piores, f"{base}.png")
-    print("\nComo ler: 'certo' baixo com 'ruído' e 'saltos' baixos = a voz é que varia (o detector")
+    print("\n'pontuação' = quadros das notas anotadas a ±50 cents da nota, oitava livre (o que o")
+    print("app conta); 'certo' = a ±50 cents da curva real da voz (o detector acompanha a voz?).")
+    print("Como ler: 'certo' baixo com 'ruído' e 'saltos' baixos = a voz é que varia (o detector")
     print("acompanha); 'saltos' e 'oitava' altos = o detector é que está errando.")
 
 

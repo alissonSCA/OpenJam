@@ -42,3 +42,40 @@ Na lapela + caixa, a leitura ficou igual à da simulação; só as notas mais gr
 ~+3 cents de desvio e levam ~50 ms para serem reconhecidas (contra ~25 ms nos agudos), por haver
 poucos períodos na janela e a caixa reproduzir mal os graves. A latência de ida e volta de 463 ms
 é alta demais para cantar sem calibrar; falta separar quanto é da saída e quanto é do sem-fio.
+
+## Voz humana anotada (`avaliar_voz_real.py`, vocadito, 40 trechos)
+
+2026-12-11, commit e4301de. "Pontuação" = quadros dentro das notas anotadas a ±50 cents da nota,
+oitava livre (o que o app conta). "Certo" = a ±50 cents da curva real da voz.
+
+| Caminho | Suavização | Pontuação | Voz pega | Certo | Oitava | Saltos/s |
+|---|---|---|---|---|---|---|
+| direto (arquivo → detector) | bruto | 78,7% | 97,0% | 93,2% | 2,2% | 0,75 |
+| direto | app | 77,0% | 97,0% | 82,1% | 2,2% | 1,11 |
+| caixa `default` → lapela (latência 464 ms) | bruto | — | 74,6% | 63,6% | 8,5% | 2,26 |
+| caixa → lapela | app | — | 74,6% | 60,2% | 8,2% | 2,00 |
+
+O que isso mostra:
+
+- **O detector acompanha bem a voz real** (93% dos quadros a ±50 cents da curva anotada).
+- **A mediana do app só atrasa a curva em 1 quadro (~17 ms)**: comparada com a anotação atrasada
+  1 quadro, volta aos mesmos 93%. Não tira erros de oitava (2,2% → 2,2%), porque eles duram
+  vários quadros. Uma mediana centrada daria o mesmo resultado sem atraso, mas precisa de 1
+  quadro do futuro.
+- **A maior parte do "fora da nota" é a própria voz**: mesmo com o detector seguindo a voz,
+  só 79% dos quadros ficam a ±50 cents da nota anotada (64% a ±30 cents) — escorregões na
+  entrada da nota, vibrato, ornamentos.
+- Simulação de pontuação contra as notas anotadas (YIN bruto):
+
+  | Regra | ±50 cents | ±30 cents |
+  |---|---|---|
+  | hoje (quadro a quadro) | 78,6% | 64,4% |
+  | ignorar os primeiros 80 ms de cada nota | 83,6% | 70,7% |
+  | + média dos últimos 120 ms (centro do vibrato) | 84,6% | 75,1% |
+  | só a média de 120 ms (sem folga no ataque) | 69,8% | — |
+
+  A média sozinha piora (no começo da nota ela ainda carrega a nota anterior); com a folga no
+  ataque, as duas juntas são o maior ganho, sobretudo no Avançado.
+- **Pela caixa → lapela a leitura cai muito** (oitava 8,5%, voz pega 75%; três trechos quase
+  sumiram). Parte é da caixa (pequena, sem graves) e da sala, que não existem quando a pessoa
+  canta direto no microfone; falta medir com a voz do próprio usuário.
