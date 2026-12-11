@@ -15,6 +15,9 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 ## Recursos
 
 - **Menu inicial**: escolha o instrumento e a música numa lista com **busca por título ou artista**.
+- **Tocar × Estudar**: a aba **Tocar** abre as músicas; a aba **Estudar** traz **exercícios com
+  nível** (Iniciante / Intermediário / Avançado): escalas de solo com **backing track** na
+  guitarra e vocalises no canto (ver [Estudar](#estudar-exercícios)).
 
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
   afinador em cents, **nota de 0 a 100** com notas douradas (ver [Nota](#nota-e-precisão)).
@@ -90,17 +93,48 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 |---|---|
 | digitar | buscar por título, artista ou nome do arquivo (ignora acentos e maiúsculas) |
 | `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
-| `ENTER` | cantar a música escolhida |
+| `F1` | alternar **Tocar** (músicas) / **Estudar** (exercícios) — abas no alto, à direita |
+| `ENTER` | cantar a música escolhida (ou começar o exercício) |
 | `← →` | trocar de instrumento (**Voz** ou **Guitarra**; os outros estão no roteiro) |
 | `F2` | (Guitarra) abrir o afinador |
 | `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
-| `F4` | nível: Iniciante → Intermediário → Avançado (botão "Nível"; fica salvo) |
-| `TAB` | ordenar por título / artista |
+| `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
+| `TAB` | ordenar por título / artista (em Estudar: filtrar os exercícios por nível) |
 | `F5` | procurar músicas novas nas pastas |
 | `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
 | `ESC` | limpar a busca; com a busca vazia, sair |
 
 Durante a música, `ESC` volta para o menu.
+
+### Estudar (exercícios)
+
+![estudar](exemplos/preview_estudar.png)
+
+Na aba **Estudar** (`F1`), cada instrumento tem uma lista de exercícios gerados pelo próprio
+OpenJam, separados por **nível** — `TAB` filtra (todos → Iniciante → Intermediário → Avançado).
+O painel à direita mostra o objetivo, as dicas e, na guitarra, **o desenho da escala no braço**
+(1ª corda em cima, como na tablatura; a tônica em quadrado dourado).
+
+| | Iniciante | Intermediário | Avançado |
+|---|---|---|---|
+| **Guitarra** (escalas sobre backing track) | pentatônica de Mi (aberta) e de Lá (casa 5), maior de Sol (aberta), palhetada alternada — semínimas, 70–85 bpm | pentatônica em grupos de 3, escala blues (12 compassos), menor natural, dórico (funk) — colcheias | pentatônica em grupos de 4 (semicolcheias), maior em 3 notas por corda (tercinas), arpejos que seguem os acordes, menor harmônica |
+| **Canto** (vocalises com piano) | notas longas, escala de 5 notas, terças | arpejo maior, escala maior, quintas e oitavas, escala menor | escala de 9 notas (agilidade), salto de oitava e descida, cromática |
+
+O exercício abre como uma música: tablatura (ou piano-roll), nota de 0 a 100, mesma régua de
+**exigência** (`F4`) e de latência. O **acompanhamento é sintetizado** (bateria, baixo e teclado
+em rock, pop, balada, blues ou funk; piano no canto), com **1 compasso de contagem**; o acorde que
+está soando (e o próximo) aparece no alto. `B` muda o volume do acompanhamento, `M` liga o
+metrônomo, `G` a guia e `[` `]` transpõem — o acompanhamento é refeito no tom novo. Na guitarra a
+**tônica é nota dourada** (vale o dobro). Os vocalises que "sobem meio tom" trocam o acorde junto.
+
+```bash
+python -m openjam --exercicios              # lista (id, nível, andamento)
+python -m openjam --exercicio g-blues-la    # abre direto um exercício
+```
+
+![blues](exemplos/preview_estudar_blues.png)
+
+Detalhes e como criar novos exercícios: [`docs/estudar.md`](docs/estudar.md).
 
 ### Teclas durante a música
 
@@ -305,7 +339,8 @@ python -m openjam --info musica.gp5                            # lista as trilha
   junto com cada um. A diferença mediana entre clique e ataque é a latência do seu caminho de
   áudio, salva por instrumento em `~/.config/openjam/config.json` e usada como padrão
   (`--latencia` ainda vale para uma vez só).
-- **Nível** (`F4` no menu ou `--nivel`): muda a régua, não a conta.
+- **Nível de exigência** (`F4` no menu — botão "Exigência" — ou `--nivel`): muda a régua, não a
+  conta. (É independente do nível dos exercícios do modo Estudar.)
 
   | Nível | Afinação | Tempo cheio até | Palhetada conta até | Ligado sem palhetada |
   |---|---|---|---|---|
@@ -374,7 +409,9 @@ openjam/
   audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
   library.py      biblioteca: acha as músicas nas pastas, lê título/artista (com cache), busca
-  menu.py         menu inicial: instrumento, lista de músicas, busca
+  menu.py         menu inicial: instrumento, abas Tocar/Estudar, lista, busca, painel do exercício
+  exercises.py    exercícios do modo Estudar (escalas de guitarra, vocalises) → Song
+  backing.py      acompanhamento sintetizado (bateria, baixo, teclado; 6 estilos) e metrônomo
   app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
   guitar.py       guitarra: YIN ajustado, detector de palhetadas, pontuação por nota pinçada,
@@ -424,7 +461,8 @@ latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético.
 - [ ] Modo "todas as vozes" para uma pessoa (segue a voz que tem nota a cada momento)
 - [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
-- [ ] Exercícios gerados: escalas, intervalos, arpejos, "repita a frase"
+- [x] Exercícios gerados (modo Estudar): escalas, intervalos, arpejos, com nível e backing track
+- [ ] Exercícios: "repita a frase" (chamada e resposta) e improviso livre pontuado pela escala
 - [ ] Modo prática: repetir um trecho em loop e diminuir o andamento
 - [ ] Histórico de progresso (SQLite) e relatório de notas mais desafinadas
 - [ ] Gravar a performance e exportar WAV

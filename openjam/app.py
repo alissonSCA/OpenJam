@@ -22,6 +22,7 @@ início escrito; as palhetadas aparecem como marcas ▲ na base.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 import os
 import time
 from collections import deque
@@ -283,7 +284,24 @@ class App:
             else:
                 self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx))
             del x
+        self._add_rendered(self.song.audio_tracks)
         self._base_gain = {id(t): t.gain for t in self.engine.tracks}
+
+    def _add_rendered(self, tracks):
+        """Faixas já sintetizadas (acompanhamento e metrônomo dos exercícios)."""
+        for name, x, kind in tracks:
+            if self.engine.sr != 44100:
+                x = resample(x, 44100, self.engine.sr)
+            self.engine.add(Track(name, x, 1.0, kind=kind))
+
+    def _rerender_backing(self):
+        """Transpôs um exercício: o acompanhamento acompanha a nova tonalidade."""
+        tracks = self.song.backing_fn(self.transpose)
+        for kind in {k for _n, _x, k in tracks}:
+            self.engine.remove_kind(kind)
+        self._add_rendered(tracks)
+        self._base_gain = {id(t): self._base_gain.get(id(t), t.gain) for t in self.engine.tracks}
+        self._apply_mix()
 
     def _apply_mix(self):
         own = OWN_LEVELS[self.own_level][0]
@@ -465,6 +483,8 @@ class App:
                 return True
             d = 1 if key == pygame.K_RIGHTBRACKET else -1
             self.song.transpose(d); self.transpose += d; self._update_range()
+            if self.song.backing_fn is not None:
+                self._rerender_backing()
             if self.guitar:                    # outra altura: outras casas
                 for v in self.song.voices:
                     for n in v.notes:
@@ -873,6 +893,7 @@ class App:
                 pygame.draw.rect(s, col, rect, 2, border_radius=14)
             s.blit(lab, (x + 9, 54))
             x += rect.width + 8
+        pills_end = x
         tt = now - self.latency
         if not self.duet:
             # em destaque a nota (curva de scoring.grade); discreta, a precisão nas notas
@@ -899,10 +920,28 @@ class App:
                 f"tom: {self.transpose:+d}   latência: {int(self.latency * 1000)} ms")
         it = self.font_small.render(info, True, MUTED)
         s.blit(it, (W - it.get_width() - 16, 56))
+        if self.song.chords:
+            self._draw_chord(now, pills_end + 8)
         # barra de progresso
         pygame.draw.rect(s, GRID, (0, H - 4, W, 4))
         if dur:
             pygame.draw.rect(s, VOICE_COLORS[self.voice_idx % 8], (0, H - 4, W * min(1, now / dur), 4))
+
+    def _draw_chord(self, now: float, x: float):
+        """Exercícios: o acorde que está soando (e o próximo), ao lado das vozes."""
+        from .backing import chord_label, transpose_chord
+        cs = self.song.chords
+        i = max(0, bisect_right([c[0] for c in cs], now) - 1)
+        cur = chord_label(transpose_chord(cs[i][1], self.transpose))
+        s = self.screen
+        lab = self.font_small.render("acorde", True, MUTED)
+        s.blit(lab, (x, 58))
+        big = self.font_mid.render(cur, True, (240, 192, 32))
+        s.blit(big, (x + lab.get_width() + 8, 48))
+        if i + 1 < len(cs) and cs[i + 1][1] != cs[i][1]:
+            nxt = self.font_small.render("→ " + chord_label(transpose_chord(cs[i + 1][1], self.transpose)),
+                                         True, MUTED)
+            s.blit(nxt, (x + lab.get_width() + 16 + big.get_width(), 58))
 
     def _draw_lyrics(self, now):
         """Letra estilo karaokê. Solo: frase atual + próxima da sua voz.

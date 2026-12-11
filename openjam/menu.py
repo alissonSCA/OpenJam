@@ -1,11 +1,18 @@
 """Menu inicial: escolher o instrumento e a música (com busca por título/artista).
 
+Dois modos, nas abas do topo (F1 alterna):
+  Tocar     a biblioteca de músicas (o que existia antes);
+  Estudar   exercícios gerados (exercises.py): escalas com acompanhamento na guitarra,
+            vocalises no canto — cada um com nível (Iniciante / Intermediário / Avançado),
+            e um painel com o objetivo, as dicas e o desenho da escala no braço.
+
 Teclas:
   digitar      busca por título, artista ou nome do arquivo (sem acento, sem maiúsculas)
   ↑ ↓ PgUp PgDn Home End   escolher a música
   ENTER        tocar a música escolhida
   ← →          trocar de instrumento
-  TAB          ordenar por título / artista
+  TAB          ordenar por título / artista  (Estudar: filtrar por nível)
+  F1           alterna Tocar / Estudar
   F5           procurar músicas novas nas pastas
   Ctrl+L       letra sincronizada da música escolhida: adicionar, trocar, remover,
                deslocar no tempo (ver lyrics_panel.py)
@@ -20,7 +27,8 @@ from typing import Callable, Optional
 
 import pygame
 
-from .app import BG, GRID, GRID_C, MUTED, TEXT, VOICE_COLORS, H, W, dim, load_icon
+from .app import (BG, GRID, GRID_C, MUTED, STRING_COLORS, TEXT, VOICE_COLORS, H, W, dim,
+                  load_icon)
 from .library import INSTRUMENTS, SongEntry, search, sort_entries
 
 ACCENT = VOICE_COLORS[0]
@@ -28,6 +36,7 @@ JAM = (240, 192, 32)        # amarelo do logo
 ROW_H = 54
 KIND_COLORS = {"ultrastar": (250, 210, 80), "musicxml": (150, 120, 255), "midi": (90, 220, 210),
                "faixas": (255, 110, 170), "audio": (255, 140, 90), "demo": (180, 220, 90)}
+MODES = [("tocar", "Tocar"), ("estudar", "Estudar")]
 
 
 class Menu:
@@ -53,6 +62,11 @@ class Menu:
         from .scoring import DEFAULT_LEVEL, LEVELS
         lvl = settings.get("nivel", DEFAULT_LEVEL)
         self.level = lvl if lvl in LEVELS else DEFAULT_LEVEL
+        mode = settings.get("modo", "tocar")
+        self.mode = mode if mode in dict(MODES) else "tocar"
+        self.ex_level: Optional[str] = None     # filtro de nível dos exercícios (None = todos)
+        self._mode_rects: list[tuple[pygame.Rect, str]] = []
+        self.list_rect.width = (W - 80) * (0.56 if self.studying else 1)
         self._refilter()
 
     # ------------------------------------------------------------- estado
@@ -79,8 +93,35 @@ class Menu:
     def instrument_ready(self) -> bool:
         return INSTRUMENTS[self.instrument][2]
 
+    @property
+    def studying(self) -> bool:
+        return self.mode == "estudar"
+
+    def set_mode(self, mode: str):
+        from . import settings
+        if mode == self.mode:
+            return
+        self.mode = mode
+        settings.put("modo", mode)
+        self.query = ""
+        self._refilter()
+        self.list_rect.width = (W - 80) * (0.56 if self.studying else 1)
+
+    def cycle_ex_level(self):
+        from .exercises import LEVEL_NAMES, LEVEL_ORDER
+        order = [None] + LEVEL_ORDER
+        self.ex_level = order[(order.index(self.ex_level) + 1) % len(order)]
+        self._refilter(self.selected)
+        self.notify("Exercícios: " + (LEVEL_NAMES[self.ex_level] if self.ex_level else "todos os níveis"))
+
     def _refilter(self, keep: Optional[SongEntry] = None):
-        self.items = sort_entries(search(self.all, self.query, self.instrument_id), self.sort_by)
+        if self.studying:
+            from .exercises import exercises_for
+            self.items = [e for e in exercises_for(self.instrument_id, self.ex_level)
+                          if e.matches(self.query)]
+        else:
+            self.items = sort_entries(search(self.all, self.query, self.instrument_id),
+                                      self.sort_by)
         if not self.instrument_ready:
             self.items = []
         self.sel = self.items.index(keep) if keep in self.items else 0
@@ -152,6 +193,10 @@ class Menu:
             self.scroll = max(0, min(self.scroll - ev.y * 3,
                                      max(0, len(self.items) - self.visible_rows)))
         elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            for r, mode in self._mode_rects:
+                if r.collidepoint(ev.pos):
+                    self.set_mode(mode)
+                    return None
             for i, r in enumerate(self._inst_rects):
                 if r.collidepoint(ev.pos):
                     self.set_instrument(i)
@@ -193,6 +238,9 @@ class Menu:
         if key == pygame.K_F4:
             self.cycle_level()
             return None
+        if key == pygame.K_F1:
+            self.set_mode("tocar" if self.studying else "estudar")
+            return None
         if key == pygame.K_UP:
             self.move(-1)
         elif key == pygame.K_DOWN:
@@ -209,6 +257,8 @@ class Menu:
             self.set_instrument(self.instrument - 1)
         elif key == pygame.K_RIGHT:
             self.set_instrument(self.instrument + 1)
+        elif key == pygame.K_TAB and self.studying:
+            self.cycle_ex_level()
         elif key == pygame.K_TAB:
             self.sort_by = "artista" if self.sort_by == "titulo" else "titulo"
             self._refilter(self.selected)
@@ -229,7 +279,7 @@ class Menu:
 
     def open_lyrics(self):
         e = self.selected
-        if e is None:
+        if e is None or self.studying:
             return
         if not e.path:
             self.notify("A música demo não aceita letra .lrc")
@@ -251,6 +301,7 @@ class Menu:
         fb = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica", bold=True) or f
         self.font = pygame.font.Font(f, 16)
         self.font_small = pygame.font.Font(f, 13)
+        self.font_tiny = pygame.font.Font(f, 11)
         self.font_row = pygame.font.Font(fb, 18)
         self.font_mid = pygame.font.Font(f, 22)
         self.font_big = pygame.font.Font(fb, 40)
@@ -268,8 +319,10 @@ class Menu:
         open_ = self.font_big.render("Open", True, TEXT)
         jam = self.font_big.render("Jam", True, JAM)
         s.blit(open_, (x0, 26)); s.blit(jam, (x0 + open_.get_width(), 26))
-        sub = self.font.render("Escolha o instrumento e a música", True, MUTED)
+        sub = self.font.render("Escolha o instrumento e "
+                               + ("o exercício" if self.studying else "a música"), True, MUTED)
         s.blit(sub, (x0 + open_.get_width() + jam.get_width() + 18, 46))
+        self._draw_modes(s)
 
         # instrumentos
         self._inst_rects = []
@@ -302,27 +355,42 @@ class Menu:
         if self.query:
             q = self.font_mid.render(self.query, True, TEXT)
         else:
-            q = self.font_mid.render("Buscar por título ou artista…", True, MUTED)
+            q = self.font_mid.render("Buscar exercício…" if self.studying
+                                     else "Buscar por título ou artista…", True, MUTED)
         s.blit(q, (box.left + 48, box.centery - q.get_height() / 2))
         if int(time.perf_counter() * 2) % 2 == 0:
             xq = box.left + 48 + (q.get_width() if self.query else 0) + 2
             pygame.draw.line(s, TEXT, (xq, box.top + 12), (xq, box.bottom - 12), 2)
         n = len(self.items)
-        info = self.font_small.render(
-            f"{n} música{'s' if n != 1 else ''} · ordem: {'artista' if self.sort_by == 'artista' else 'título'} (TAB)",
-            True, MUTED)
+        if self.studying:
+            from .exercises import LEVEL_NAMES
+            info = self.font_small.render(
+                f"{n} exercício{'s' if n != 1 else ''} · nível: "
+                f"{LEVEL_NAMES[self.ex_level] if self.ex_level else 'todos'} (TAB)", True, MUTED)
+        else:
+            info = self.font_small.render(
+                f"{n} música{'s' if n != 1 else ''} · ordem: "
+                f"{'artista' if self.sort_by == 'artista' else 'título'} (TAB)", True, MUTED)
         s.blit(info, (box.right - info.get_width() - 22, box.centery - info.get_height() / 2))
 
         # lista
         self._draw_list(s)
+        if self.studying and self.instrument_ready:
+            self._draw_details(s)
 
         # rodapé
         guitar = self.instrument_id == "guitarra"
-        hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER " + ("tocar" if guitar else "cantar")
-                + "  ·  ←→ instrumento  ·  "
-                + ("F2 afinador  ·  " if guitar else "")
-                + "TAB ordenar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
-                + ("limpar busca" if self.query else "sair"))
+        if self.studying:
+            hint = ("↑↓ escolher  ·  ENTER começar  ·  ←→ instrumento  ·  TAB nível  ·  "
+                    + ("F2 afinador  ·  " if guitar else "")
+                    + "F1 tocar músicas  ·  ESC " + ("limpar busca" if self.query else "sair"))
+        else:
+            hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER "
+                    + ("tocar" if guitar else "cantar")
+                    + "  ·  ←→ instrumento  ·  "
+                    + ("F2 afinador  ·  " if guitar else "")
+                    + "TAB ordenar  ·  F1 estudar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
+                    + ("limpar busca" if self.query else "sair"))
         h = self.font_small.render(hint, True, MUTED)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
 
@@ -353,7 +421,7 @@ class Menu:
         from .scoring import LEVELS
         self._opt_rects = {}
         lat = self.latency_ms()
-        items = [("nivel", f"Nível: {LEVELS[self.level].name}", "F4")]
+        items = [("nivel", f"Exigência: {LEVELS[self.level].name}", "F4")]
         if self.instrument_ready:
             items.append(("latencia", (f"Latência: {lat} ms" if lat is not None
                                        else "Latência: calibrar"), "F3"))
@@ -380,7 +448,10 @@ class Menu:
                              "Baixo, teclado e bateria estão no roteiro.")
             return
         if not self.items:
-            if self.query:
+            if self.studying:
+                self._center_msg(s, "Nenhum exercício encontrado",
+                                 "TAB troca o nível · ESC limpa a busca")
+            elif self.query:
                 self._center_msg(s, f"Nada encontrado para “{self.query}”",
                                  "A busca procura no título, no artista e no nome do arquivo. "
                                  "ESC limpa a busca.")
@@ -405,8 +476,8 @@ class Menu:
             sub = e.artist or "artista desconhecido"
             a = self.font_small.render(sub, True, MUTED if e.artist else dim(MUTED, 0.6))
             s.blit(a, (rr.left + 18, rr.top + 28))
-            # etiqueta do formato + nº de vozes
-            kc = KIND_COLORS.get(e.kind, MUTED)
+            # etiqueta do formato (ou do nível do exercício) + nº de vozes
+            kc = getattr(e, "tag_color", None) or KIND_COLORS.get(e.kind, MUTED)
             tag = self.font_small.render(e.kind_label, True, kc)
             tr = pygame.Rect(0, 0, tag.get_width() + 20, 24)
             tr.midright = (rr.right - 16, rr.centery)
@@ -435,6 +506,142 @@ class Menu:
             by = r.top + (r.height - bh) * self.scroll / max(1, n - self.visible_rows)
             pygame.draw.rect(s, GRID, (r.right + 10, r.top, 5, r.height), border_radius=2)
             pygame.draw.rect(s, GRID_C, (r.right + 10, by, 5, bh), border_radius=2)
+
+    def _draw_modes(self, s):
+        """Abas Tocar / Estudar, à direita do título."""
+        self._mode_rects = []
+        x = W - 40
+        for mode, name in reversed(MODES):
+            sel = mode == self.mode
+            lab = self.font_mid.render(name, True, BG if sel else TEXT)
+            r = pygame.Rect(0, 0, lab.get_width() + 40, 42)
+            r.topright = (x, 26)
+            if sel:
+                pygame.draw.rect(s, JAM, r, border_radius=21)
+            else:
+                pygame.draw.rect(s, (58, 63, 84), r, 2, border_radius=21)
+            s.blit(lab, (r.centerx - lab.get_width() / 2, r.centery - lab.get_height() / 2))
+            self._mode_rects.append((r, mode))
+            x = r.left - 10
+        k = self.font_small.render("F1", True, MUTED)
+        s.blit(k, (x - k.get_width() - 4, 26 + 21 - k.get_height() / 2))
+
+    def _wrap(self, text: str, font, width: int) -> list[str]:
+        out, cur = [], ""
+        for w in text.split():
+            t = (cur + " " + w).strip()
+            if font.size(t)[0] <= width or not cur:
+                cur = t
+            else:
+                out.append(cur); cur = w
+        if cur:
+            out.append(cur)
+        return out
+
+    def _draw_details(self, s):
+        """Painel do exercício escolhido: objetivo, desenho da escala (ou da melodia), dicas."""
+        e = self.selected
+        lr = self.list_rect
+        box = pygame.Rect(lr.right + 30, lr.top, W - 40 - lr.right - 30, lr.height - 6)
+        pygame.draw.rect(s, (24, 27, 38), box, border_radius=12)
+        if e is None:
+            return
+        x, y, wdt = box.left + 20, box.top + 16, box.width - 40
+        # nível + andamento + acompanhamento
+        tag = self.font_small.render(e.level_name, True, BG)
+        tr = pygame.Rect(x, y, tag.get_width() + 20, 24)
+        pygame.draw.rect(s, e.tag_color, tr, border_radius=12)
+        s.blit(tag, (tr.left + 10, tr.centery - tag.get_height() / 2))
+        style = {"piano": "piano"}.get(e.style, e.style)
+        meta = self.font_small.render(f"{e.bpm:g} bpm  ·  acompanhamento: {style}", True, MUTED)
+        s.blit(meta, (tr.right + 12, tr.centery - meta.get_height() / 2))
+        y = tr.bottom + 12
+        for line in self._wrap(e.title, self.font_row, wdt):
+            t = self.font_row.render(line, True, TEXT)
+            s.blit(t, (x, y)); y += t.get_height() + 2
+        y += 6
+        for line in self._wrap(e.goal, self.font, wdt):
+            t = self.font.render(line, True, (200, 204, 220))
+            s.blit(t, (x, y)); y += t.get_height() + 2
+        y += 12
+        if e.shape:
+            y = self._draw_fretboard(s, e, pygame.Rect(x, y, wdt, 150)) + 12
+        elif e.pattern:
+            head = self.font_small.render("Notas", True, MUTED)
+            s.blit(head, (x, y)); y += head.get_height() + 4
+            for line in self._wrap(e.pattern, self.font, wdt):
+                t = self.font.render(line, True, JAM)
+                s.blit(t, (x, y)); y += t.get_height() + 2
+            y += 12
+        head = self.font_small.render("Dicas", True, MUTED)
+        s.blit(head, (x, y)); y += head.get_height() + 4
+        for tip in e.tips:
+            lines = self._wrap(tip, self.font_small, wdt - 16)
+            if y + len(lines) * 17 > box.bottom - 36:
+                break
+            pygame.draw.circle(s, e.tag_color, (x + 4, y + 8), 3)
+            for line in lines:
+                t = self.font_small.render(line, True, TEXT)
+                s.blit(t, (x + 16, y)); y += 17
+            y += 5
+        foot = self.font_tiny.render("no exercício: B acompanhamento · M metrônomo · G guia · "
+                                     "[ ] transpor", True, MUTED)
+        s.blit(foot, (x, box.bottom - 26))
+
+    def _draw_fretboard(self, s, e, r: pygame.Rect) -> int:
+        """Desenho da escala no braço: 1ª corda em cima (como na tablatura), tônica dourada."""
+        from .exercises import fret_midi
+        from .pitch import NOTE_NAMES_PT
+        frets = [f for fs in e.shape.values() for f in fs]
+        lo, hi = min(frets), max(frets)
+        first = max(1, lo)
+        last = max(hi, first + 3)
+        ncol = last - first + 1
+        open_w = 22 if lo == 0 else 0
+        left = r.left + 26 + open_w
+        cw = (r.right - left) / ncol
+        top, sh = r.top + 10, 20                           # espaço entre cordas
+        bottom = top + 5 * sh
+        # traste zero (pestana) ou número da 1ª casa
+        for c in range(ncol + 1):
+            xx = left + c * cw
+            width = 5 if (c == 0 and first == 1) else 1
+            pygame.draw.line(s, (90, 96, 120), (xx, top), (xx, bottom), width)
+        for c in range(ncol):
+            fr = first + c
+            num = self.font_tiny.render(str(fr), True, TEXT if fr in (3, 5, 7, 9, 12) else MUTED)
+            s.blit(num, (left + (c + 0.5) * cw - num.get_width() / 2, bottom + 8))
+        for corda in range(1, 7):
+            yy = top + (corda - 1) * sh
+            pygame.draw.line(s, dim(STRING_COLORS[corda], 0.55), (left - open_w, yy), (r.right, yy),
+                             1 + (corda > 3))
+            name = self.font_tiny.render(str(corda), True, STRING_COLORS[corda])
+            s.blit(name, (r.left, yy - name.get_height() / 2))
+            for fr in e.shape.get(corda, []):
+                xx = left - open_w / 2 - 2 if fr == 0 else left + (fr - first + 0.5) * cw
+                midi = fret_midi(corda, fr)
+                root = e.root_pc is not None and midi % 12 == e.root_pc
+                rad = 8
+                if root:                     # tônica: quadrado branco/dourado (não confunde
+                    q = pygame.Rect(0, 0, 2 * rad + 2, 2 * rad + 2)   # com a cor da corda)
+                    q.center = (int(xx), int(yy))
+                    pygame.draw.rect(s, TEXT, q.inflate(4, 4), border_radius=4)
+                    pygame.draw.rect(s, JAM, q, border_radius=3)
+                    pygame.draw.rect(s, STRING_COLORS[corda], q.inflate(-10, -10), border_radius=2)
+                elif fr == 0:
+                    pygame.draw.circle(s, STRING_COLORS[corda], (xx, yy), rad - 1, 2)
+                else:
+                    pygame.draw.circle(s, STRING_COLORS[corda], (xx, yy), rad)
+        y = bottom + 26
+        if e.root_pc is not None:
+            q = pygame.Rect(r.left, y + 1, 13, 13)
+            pygame.draw.rect(s, TEXT, q.inflate(2, 2), border_radius=3)
+            pygame.draw.rect(s, JAM, q, border_radius=3)
+            leg = self.font_small.render(f"tônica ({NOTE_NAMES_PT[e.root_pc]})  ·  números = casas"
+                                         + ("  ·  ○ corda solta" if lo == 0 else ""), True, MUTED)
+            s.blit(leg, (r.left + 18, y))
+            y += leg.get_height()
+        return y
 
     def _center_msg(self, s, title, detail):
         r = self.list_rect

@@ -13,6 +13,11 @@ Exemplos:
   python -m openjam musica.txt --dueto --dispositivo 3   # dueto: canal 1 e 2 da interface
   python -m openjam --info arquivo.mxl       # só mostra as vozes encontradas
 
+Estudar (exercícios com acompanhamento; no menu: aba Estudar ou F1):
+  python -m openjam --exercicios                         # lista os exercícios e os níveis
+  python -m openjam --exercicio g-penta-la               # pentatônica de Lá com backing track
+  python -m openjam --exercicio v-cinco-notas            # vocalise de 5 notas
+
 Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
   python -m openjam --instrumento guitarra --demo          # exercício de demonstração
   python -m openjam musica.mid --instrumento guitarra      # toque a melodia/trilha de guitarra
@@ -39,6 +44,10 @@ def main(argv=None):
                     help="(Linux) cria o atalho do OpenJam no menu de aplicativos, com o ícone")
     ap.add_argument("--remover-atalho", action="store_true", help="(Linux) remove o atalho")
     ap.add_argument("--demo", action="store_true", help="abre a música demo direto, sem o menu")
+    ap.add_argument("--exercicio", metavar="ID",
+                    help="abre um exercício do modo Estudar direto (ver --exercicios)")
+    ap.add_argument("--exercicios", action="store_true",
+                    help="lista os exercícios de canto e guitarra (com o nível) e sai")
     ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
     ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
     ap.add_argument("--voz", type=int, default=None,
@@ -89,6 +98,11 @@ def main(argv=None):
             print("O OpenJam agora aparece no menu de aplicativos, com o ícone.")
         return 0
 
+    if a.exercicios:
+        from .exercises import describe_all
+        print(describe_all())
+        return 0
+
     if a.dispositivos:
         import sounddevice as sd
         print(sd.query_devices())
@@ -135,10 +149,19 @@ def main(argv=None):
 
     from .importers import load_song
 
-    if not a.arquivo and not a.demo and not a.info:
+    if not a.arquivo and not a.demo and not a.info and not a.exercicio:
         return _menu(a)
 
-    song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else _demo(a.instrumento)
+    if a.exercicio:
+        from .exercises import find
+        ex = find(a.exercicio)
+        if ex is None:
+            print(f"Exercício desconhecido: {a.exercicio}. Veja a lista com --exercicios.")
+            return 1
+        a.instrumento = ex.instrument
+        song = ex.build()
+    else:
+        song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else _demo(a.instrumento)
     if a.transpor:
         song.transpose(a.transpor)
     print(song.summary())
@@ -308,7 +331,11 @@ def _menu(a) -> int:
             pygame.event.pump()
             try:
                 instr = menu.instrument_id
-                song = load_song(entry.path, a.audio, a.letra) if entry.path else _demo(instr)
+                if hasattr(entry, "build"):                     # exercício (aba Estudar)
+                    song = entry.build()
+                else:
+                    song = (load_song(entry.path, a.audio, a.letra) if entry.path
+                            else _demo(instr))
                 if a.transpor:
                     song.transpose(a.transpor)
                 print(song.summary())

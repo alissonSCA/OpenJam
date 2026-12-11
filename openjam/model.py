@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -118,6 +118,11 @@ class Song:
     bpm: float = 0.0
     a4_hz: float = 0.0
     source_path: Optional[str] = None  # arquivo/pasta de onde a música veio
+    # faixas já renderizadas (ex.: acompanhamento dos exercícios): (nome, áudio float, tipo)
+    audio_tracks: list = field(default_factory=list)
+    # refaz `audio_tracks` numa outra tonalidade (semitons) — permite transpor exercícios
+    backing_fn: Optional[Callable[[int], list]] = None
+    chords: list = field(default_factory=list)       # (tempo em s, cifra), se houver
 
     def beats_between(self, t0: float, t1: float) -> list[tuple[float, bool]]:
         i = bisect_left(self.beats, (t0, False))
