@@ -38,6 +38,22 @@ quadro se for preciso); sem afinação, notas abaixo do Mi1 pedem o baixo de 5 c
 - Demo própria: `bass_demo_song()` — cordas soltas, escala de Dó desde o Dó2 e uma linha de tônica
   e quinta (Dó, Fá, Sol, Dó).
 
+## Música de teste
+
+`exemplos/groove_de_teste_baixo.gp5` (composição própria, gerada por
+`ferramentas/gerar_musica_baixo.py`; aparece no menu, no Baixo e na Guitarra): Mi menor, 90 bpm,
+baixo + guitarra base (que vira a banda sintetizada). A parte A (tocada 2×) é de colcheias na
+mesma nota — Mi, Lá e Sol soltos/na 3ª casa —, o caso frágil; a B é tônica-quinta-oitava (Em, C,
+G, D); a C tem hammer-on, pull-off e um Mi grave em semibreve. Com o baixista sintético: 100%
+(fundamental a 25%: 100%; 60 ms atrasado: 97,5%).
+
+```bash
+python -m openjam exemplos/groove_de_teste_baixo.gp5 --instrumento baixo --dispositivo <interface>
+```
+
+Quando a música tem trilha de baixo, as outras trilhas são acompanhamento e ficam na altura
+escrita; só música **sem** trilha de baixo tem a melodia descida de oitava.
+
 ## Números com o baixista sintético
 
 `simulate_guitarist(..., profile=BASS)` toca com o timbre do perfil: ataque com o dedo (clique

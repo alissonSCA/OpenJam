@@ -410,6 +410,7 @@ nível e latência — com outra régua. Detalhes e números em [docs/baixo.md](
 
 ```bash
 python -m openjam --instrumento baixo --demo                 # cordas soltas, escala de Dó, tônica e quinta
+python -m openjam exemplos/groove_de_teste_baixo.gp5 --instrumento baixo   # música de teste (baixo + guitarra)
 python -m openjam musica.gp5 --instrumento baixo             # 1ª trilha de baixo do arquivo
 python -m openjam musica.mid --instrumento baixo             # trilha de baixo (GM 32–39); sem ela, a melodia
 python -m openjam --afinador --instrumento baixo             # afinador de baixo (também: F2 no menu)
@@ -420,8 +421,8 @@ python -m openjam --analisar gravacao.wav --instrumento baixo
   5 cordas ou quando há notas abaixo do Mi1. Afinações diferentes (drop D) vêm do arquivo.
 - **Tablatura** com as cordas do baixo nas mesmas cores da guitarra (Mi vermelho, Lá amarelo,
   Ré azul, Sol laranja; Si grave roxo).
-- **Qualquer melodia** da biblioteca também aparece no Baixo: ela desce de oitava até a região do
-  baixo (um aviso mostra quantas oitavas).
+- **Qualquer melodia** da biblioteca também aparece no Baixo: numa música sem trilha de baixo, ela
+  desce de oitava até a região do baixo (um aviso mostra quantas oitavas).
 - A altura é julgada um pouco mais tarde que na guitarra (de 100 a 350 ms depois do ataque): a
   nota grave precisa de um quadro maior para ser medida.
 

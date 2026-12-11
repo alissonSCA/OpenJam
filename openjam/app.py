@@ -172,8 +172,9 @@ class App:
         if self.plucked:
             mine = song.voices[min(voice, len(song.voices) - 1)]
             self.profile = profile_for(instrument, mine.tuning, mine.notes)
-            # melodia (de outra trilha) no baixo: algumas oitavas abaixo, na região do baixo
-            if instrument == "baixo":
+            # música sem trilha de baixo, tocada no baixo: as melodias descem algumas oitavas,
+            # para a região do baixo (com trilha de baixo, as outras são acompanhamento: ficam)
+            if instrument == "baixo" and not any(v.instrument == "baixo" for v in song.voices):
                 shifts = {fit_to_range(v.notes, self.profile) for v in song.voices
                           if v.instrument != "baixo"}
                 low = min(shifts, default=0)

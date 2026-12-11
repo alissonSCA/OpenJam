@@ -170,6 +170,45 @@ def test_midi_e_guitarpro_com_trilha_de_baixo():
     assert g.notes[0].string is not None and g.notes[0].string <= 5   # refeita para o baixo
 
 
+def test_musica_de_teste_do_baixo():
+    """exemplos/groove_de_teste_baixo.gp5 (gerado por ferramentas/gerar_musica_baixo.py):
+    baixo + guitarra; no baixo, a trilha de baixo é a escolhida e a guitarra (acompanhamento)
+    NÃO desce de oitava."""
+    import importlib.util
+    import tempfile
+    from openjam.importers import load_song
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "gerar", os.path.join(root, "ferramentas", "gerar_musica_baixo.py"))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    import guitarpro
+    path = os.path.join(tempfile.mkdtemp(), "groove.gp5")
+    guitarpro.write(mod.build(), path)
+    s = load_song(path)
+    kinds = [v.instrument for v in s.voices]
+    assert kinds == ["guitarra", "baixo"] and s.bpm == 90
+    b = s.voices[1]
+    assert b.tuning == BASS.tuning and len(b.notes) == 83          # parte A tocada 2×
+    assert sum(n.legato for n in b.notes) == 2                     # hammer-on e pull-off
+    g0 = [n.midi for n in s.voices[0].notes]
+    app = _tocar_voz(s, simulate_guitarist(b, profile=BASS), voice=1)
+    assert app.octave_note == "" and [n.midi for n in s.voices[0].notes] == g0
+    assert app.scorers[1].percent() > 97
+
+
+def _tocar_voz(song, sig, voice):
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+    app = App(song, FileInput(sig, SR), latency=0.0, engine=AudioEngine(SR, "null"),
+              instrument="baixo", voice=voice)
+    app.clock.running = True
+    t = 0.0
+    while t < song.duration + 0.5:
+        app.update(t); t += 1 / 60
+    return app
+
+
 def test_interface_do_baixo_renderiza():
     import pygame as pg
     from openjam.app import App, string_colors
