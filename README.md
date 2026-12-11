@@ -111,7 +111,9 @@ python -m openjam --nova-atividade                 # (professor) cria uma ativid
 
 Opções úteis: `--voz N` (voz que você canta), `--transpor N` (semitons), `--latencia MS`,
 `--tolerancia CENTS`, `--letra arquivo.lrc`, `--dispositivo` (entrada), `--saida` (saída),
-`--guia 0|1|2`, `--sem-som`, `--simular arquivo.wav` (usa um WAV como se fosse o microfone).
+`--guia 0|1|2`, `--sem-som`, `--simular arquivo.wav` (usa um WAV como se fosse o microfone),
+`--gravar-sessao` (grava a voz e o que o app leu, para comparar depois com
+[`ferramentas/comparar_sessao.py`](ferramentas/README.md)).
 Veja todas com `python -m openjam --help`.
 
 ### Menu inicial
@@ -488,6 +490,7 @@ openjam/
                   corda/casa sugerida, guitarrista sintético, demo
   tuner.py        afinador de guitarra
   calibrate.py    calibração de latência (cliques × ataques)
+  sessao.py       --gravar-sessao: grava a voz do cantor 1 e cada quadro analisado
   settings.py     preferências da máquina (latência) e, com aluno escolhido, as dele (via store)
   store.py        SQLite local: alunos, resultados/recordes, tempo de prática, atividades
   profile_screen.py  tela "Quem vai estudar?"

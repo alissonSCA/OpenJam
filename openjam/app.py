@@ -173,6 +173,7 @@ class App:
         # pulado trechos); o resultado vira a comemoração na tela final
         self.on_finish = None
         self.celebration = None
+        self.recorder = None       # SessionRecorder (--gravar-sessao): grava voz + quadros
         self._skipped = False
         self.practice_seconds = 0.0   # tempo tocando de verdade (relógio rodando)
         self._load_tracks()
@@ -400,6 +401,8 @@ class App:
         if t > self.clock.now() + 1.0:     # pulou um trecho: o resultado não vale recorde
             self._skipped = True
         self.clock.seek(t)
+        if self.recorder is not None:
+            self.recorder.event("pular", t)
         for sg in self.singers:
             sg.history.clear()
             sg.onsets.clear()
@@ -408,6 +411,8 @@ class App:
                 sg.spectra.clear()
 
     def restart(self):
+        if self.recorder is not None:
+            self.recorder.event("recomecar", 0.0)
         for sg in self.singers:
             sg.reset()
         self.finished = False
@@ -527,9 +532,16 @@ class App:
     def update(self, t: float):
         """Lê o áudio mais recente de cada cantor, detecta o pitch e pontua."""
         ts = t - self.latency
-        for sg in self.singers:
+        rec = self.recorder
+        for k, sg in enumerate(self.singers):
+            gravar = rec is not None and k == 0
+            amostras = None
             if sg.onset_tracker is not None:
-                buf = sg.inp.latest(max(self.frame, ONSET_BUFFER), t)
+                n_ler = max(self.frame, ONSET_BUFFER)
+                if gravar:
+                    buf, amostras = rec.read(sg.inp, n_ler, t)
+                else:
+                    buf = sg.inp.latest(n_ler, t)
                 x = buf[-self.frame:]
                 if self.clock.running or t > 0:
                     sg.spectra.push(t - self.latency, buf)
@@ -537,6 +549,8 @@ class App:
                         sg.onsets.append(to - self.latency)
                         for sc in sg.scorers:
                             sc.feed_onset(to - self.latency)
+            elif gravar:
+                x, amostras = rec.read(sg.inp, self.frame, t)
             else:
                 x = sg.inp.latest(self.frame, t)
             r = sg.detector.detect(x)
@@ -565,6 +579,10 @@ class App:
                 if i == sg.voice_idx:
                     sg.current_cents = c
             sg.history.append((ts, sg.current_pitch, sg.current_cents))
+            if gravar:
+                alvo = self.song.voices[sg.voice_idx].note_at(ts)
+                rec.on_frame(t, ts, amostras, r, sg.current_pitch, sg.current_cents,
+                             alvo.midi if alvo is not None else None)
         if t > self.song.duration + 1.0 and not self.finished:
             self.finished = True
             self._report_finish()
@@ -1283,6 +1301,11 @@ class App:
                 pygame.display.flip()
                 fps.tick(60)
         finally:
+            if self.recorder is not None:
+                try:
+                    self.recorder.save()
+                except Exception as e:          # não perde a saída do app por isso
+                    print("Aviso: não consegui gravar a sessão:", e)
             mics = []
             for sg in self.singers:
                 sg.inp.stop()

@@ -41,11 +41,13 @@ class RingBuffer:
     def __init__(self, size: int):
         self.buf = np.zeros(size, np.float32)
         self.pos = 0
+        self.total = 0          # amostras escritas desde o começo
         self.lock = threading.Lock()
 
     def write(self, x: np.ndarray) -> None:
         with self.lock:
             n = len(x)
+            self.total += n
             if n >= len(self.buf):
                 self.buf[:] = x[-len(self.buf):]
                 self.pos = 0
@@ -62,6 +64,11 @@ class RingBuffer:
     def latest(self, n: int) -> np.ndarray:
         with self.lock:
             return np.roll(self.buf, -self.pos)[-n:].copy()
+
+    def latest_counted(self, n: int) -> tuple[np.ndarray, int]:
+        """As últimas n amostras e o total escrito até elas, lidos juntos."""
+        with self.lock:
+            return np.roll(self.buf, -self.pos)[-n:].copy(), self.total
 
 
 class MicInput:
@@ -81,6 +88,7 @@ class MicInput:
         n_in = max(self.channels) + 1
         self.rings = {c: RingBuffer(sample_rate) for c in self.channels}  # 1 s de histórico
         self.levels = {c: 0.0 for c in self.channels}
+        self.taps: dict = {}      # canal → função(x) chamada a cada bloco (gravar a sessão)
         self._started = False
 
         def cb(indata, frames, t, status):
@@ -88,6 +96,9 @@ class MicInput:
                 x = indata[:, c]
                 self.rings[c].write(x)
                 self.levels[c] = float(np.sqrt(np.mean(x * x)))
+                tap = self.taps.get(c)
+                if tap is not None:
+                    tap(x)
 
         try:
             self.stream = sd.InputStream(samplerate=sample_rate, channels=n_in, dtype="float32",
