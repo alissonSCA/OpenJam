@@ -4,10 +4,17 @@ Cada quadro de análise durante uma nota é classificado como acerto se o
 desvio estiver dentro da tolerância (em cents). A nota recebe a fração de
 quadros acertados; notas douradas valem o dobro. Opcionalmente ignora a
 oitava (útil quando um homem canta uma melodia escrita para voz feminina).
+
+A voz real não é uma linha reta: ela escorrega para entrar na nota e oscila no
+vibrato. Por isso (medido com voz anotada, ver docs/deteccao.md):
+- os primeiros `attack_grace` segundos de cada nota não contam (nem acerto nem erro);
+- o desvio de cada quadro é a MÉDIA dos desvios dos últimos `window` segundos da
+  mesma nota, ou seja, o centro do vibrato, e não o ponto em que a oscilação está.
 """
 from __future__ import annotations
 
 import math
+from collections import deque
 
 from dataclasses import dataclass, field
 from typing import Optional
@@ -63,28 +70,53 @@ class NoteScore:
         return self.hits / self.frames if self.frames else 0.0
 
 
+ATTACK_GRACE = 0.08     # s no começo de cada nota que não contam (a voz "escorrega" para entrar)
+PITCH_WINDOW = 0.12     # s de média do desvio (cobre ~2/3 de um ciclo de vibrato de 5,5 Hz)
+
+
 @dataclass
 class Scorer:
     voice: Voice
     tolerance_cents: float = 50.0
     octave_free: bool = True
+    attack_grace: float = ATTACK_GRACE
+    window: float = PITCH_WINDOW
     per_note: dict[int, NoteScore] = field(default_factory=dict)
+    _recent: deque = field(default_factory=deque, repr=False)   # (t, midi cantado)
 
     def reset(self) -> None:
         self.per_note.clear()
+        self._recent.clear()
 
     def feed(self, t: float, sung_midi: Optional[float]) -> Optional[float]:
         """Registra um quadro no tempo t (já com latência compensada).
         Retorna o desvio em cents (ou None se não há nota / não cantou)."""
+        rec = self._recent
+        if sung_midi is not None:
+            rec.append((t, sung_midi))
+        while rec and rec[0][0] <= t - self.window:
+            rec.popleft()
         note = self.voice.note_at(t)
         if note is None:
             return None
-        idx = id(note)
-        ns = self.per_note.setdefault(idx, NoteScore())
-        ns.frames += 1
+        grace = min(self.attack_grace, 0.3 * note.duration)   # notas curtas: até 30% delas
         if sung_midi is None:
+            c = None
+        elif self.window > 0 and rec:
+            # média dos desvios recentes desta nota depois do ataque (o escorregão de entrada
+            # e a nota anterior ficam de fora)
+            ini = note.start + grace
+            ds = [cents_off(m, note.midi, self.octave_free) for tm, m in rec if tm >= ini]
+            c = sum(ds) / len(ds) if ds else cents_off(sung_midi, note.midi, self.octave_free)
+        else:
+            c = cents_off(sung_midi, note.midi, self.octave_free)
+        # ataque: mostra o desvio, mas não conta
+        if t - note.start < grace:
+            return c
+        ns = self.per_note.setdefault(id(note), NoteScore())
+        ns.frames += 1
+        if c is None:
             return None
-        c = cents_off(sung_midi, note.midi, self.octave_free)
         ns.cents_sum += c
         if abs(c) <= self.tolerance_cents:
             ns.hits += 1

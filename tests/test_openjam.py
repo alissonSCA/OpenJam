@@ -200,3 +200,37 @@ if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
             fn(); print("ok", name)
+
+
+def _feed_curva(curva, tol=50.0, **kw):
+    """Alimenta o Scorer com uma curva de altura (função t → midi|None) a 60 quadros/s
+    sobre uma nota Dó4 de 1 s."""
+    from openjam.model import Note, Voice
+    sc = Scorer(Voice("v", [Note(1.0, 2.0, 60.0)]), tol, True, **kw)
+    for k in range(int(3.0 * 60)):
+        t = k / 60
+        sc.feed(t, curva(t))
+    return sc.percent()
+
+
+def test_pontuacao_tolera_vibrato_e_escorregao():
+    """Voz real: vibrato de ±40 cents e entrada escorregando de 1 semitom abaixo.
+    Quadro a quadro, o Avançado (±30) puniria; com a média e a folga no ataque, não."""
+    import math
+    vib = lambda t: 60 + 0.4 * math.sin(2 * math.pi * 5.5 * t)
+    assert _feed_curva(vib, 30, attack_grace=0, window=0) < 70
+    assert _feed_curva(vib, 30) > 95
+    escorrega = lambda t: 60 - max(0.0, 1.0 - (t - 1.0) / 0.06)    # 60 ms subindo 1 semitom
+    assert _feed_curva(escorrega, 30, attack_grace=0, window=0) < 97
+    assert _feed_curva(escorrega, 30) == 100
+
+
+def test_pontuacao_continua_punindo_quem_desafina():
+    """A média não salva quem está fora: 60 cents acima o tempo todo, a nota errada ou
+    silêncio continuam errados."""
+    assert _feed_curva(lambda t: 60.6) == 0
+    assert _feed_curva(lambda t: 62.0) == 0
+    assert _feed_curva(lambda t: None) == 0
+    # metade da nota certa e metade 1 semitom acima: ~metade dos pontos
+    meio = _feed_curva(lambda t: 60.0 if t < 1.5 else 61.0)
+    assert 35 < meio < 60, meio

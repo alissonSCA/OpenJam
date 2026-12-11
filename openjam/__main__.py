@@ -377,7 +377,9 @@ def _demo(instrument: str):
 
 
 def _device(dev):
-    return int(dev) if dev is not None and dev.isdigit() else dev
+    """Número curto (até 3 dígitos) = índice do dispositivo; o resto é parte do nome
+    (ex.: o número de série `4250323033333313` que aparece no nome do PipeWire)."""
+    return int(dev) if dev is not None and dev.isdigit() and len(dev) <= 3 else dev
 
 
 def _default_voice(a, song) -> int:
@@ -443,9 +445,7 @@ def _level(a) -> str:
 
 def _engine(a, sr):
     from .engine import AudioEngine
-    out = a.saida
-    if out is not None and out.isdigit():
-        out = int(out)
+    out = _device(a.saida)
     return AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
 
 
