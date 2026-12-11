@@ -151,6 +151,34 @@ class Song:
             if v.curve_m is not None:
                 v.curve_m = np.asarray(v.curve_m) + semitones
 
+    @property
+    def has_recorded_audio(self) -> bool:
+        """Áudio gravado (acompanhamento, faixas) não muda de andamento sem distorcer."""
+        return bool(self.audio_path or self.stems
+                    or (self.audio_tracks and self.backing_fn is None))
+
+    def scale_tempo(self, factor: float) -> None:
+        """Muda o andamento: factor 0.8 = 80% da velocidade (tudo fica 1,25× mais longo).
+        Só para músicas sem áudio gravado (partituras: a banda é sintetizada das notas)."""
+        if factor <= 0 or abs(factor - 1.0) < 1e-6:
+            return
+        if self.has_recorded_audio:
+            raise ValueError("a música tem áudio gravado: o andamento não pode mudar")
+        k = 1.0 / factor
+        for v in self.voices:
+            for n in v.notes:
+                n.start *= k; n.end *= k
+            if v.curve_t is not None:
+                v.curve_t = np.asarray(v.curve_t) * k
+        self.beats = [(t * k, b) for t, b in self.beats]
+        self.chords = [(t * k, c) for t, c in self.chords]
+        for ln in self.lyrics:
+            ln.start *= k; ln.end *= k
+            for w in getattr(ln, "words", []):
+                w.start *= k
+        if self.bpm:
+            self.bpm *= factor
+
     def summary(self) -> str:
         lines = [f"{self.title}" + (f" — {self.artist}" if self.artist else ""),
                  f"Duração: {self.duration:.1f}s"]

@@ -14,6 +14,16 @@ Teclas:
   TAB          ordenar por título / artista  (Estudar: filtrar por nível)
   F1           alterna Tocar / Estudar
   F5           procurar músicas novas nas pastas
+  F6           trocar de aluno (volta para "Quem vai estudar?")
+  F7 / Ctrl+O  (Estudar) importar uma atividade do professor (.zip) — ou arraste o zip
+               para a janela
+
+Atividades (aba Estudar): aparecem no topo da lista. ENTER abre o roteiro da atividade:
+  ENTER        toca o exercício/música; abre o PDF/vídeo fora do programa (e marca visto)
+  ESPAÇO       marca/desmarca PDF ou vídeo como visto
+  E            gera a entrega (página HTML com os resultados) para mandar ao professor
+  ESC / ⌫      volta para a lista
+  DEL          (na lista) remove a atividade, depois de confirmar
   Ctrl+L       letra sincronizada da música escolhida: adicionar, trocar, remover,
                deslocar no tempo (ver lyrics_panel.py)
   ESC          limpa a busca; com a busca vazia, sai
@@ -41,7 +51,15 @@ MODES = [("tocar", "Tocar"), ("estudar", "Estudar")]
 
 class Menu:
     def __init__(self, entries: list[SongEntry], dirs: list[str],
-                 rescan: Optional[Callable[[], list[SongEntry]]] = None):
+                 rescan: Optional[Callable[[], list[SongEntry]]] = None, store=None):
+        self.store = store                # perfis, recordes e atividades (None = sem aluno)
+        self.activities: list = []
+        self.open_act = None              # atividade aberta (roteiro)
+        self.picker: Optional[list[dict]] = None   # zips encontrados para importar
+        self.picker_sel = 0
+        self.confirm_remove = False
+        self._best_cache: dict = {}
+        self._key_cache: dict = {}
         self.all = entries
         self.dirs = dirs
         self.rescan = rescan
@@ -64,7 +82,13 @@ class Menu:
         self.level = lvl if lvl in LEVELS else DEFAULT_LEVEL
         mode = settings.get("modo", "tocar")
         self.mode = mode if mode in dict(MODES) else "tocar"
-        self.ex_level: Optional[str] = None     # filtro de nível dos exercícios (None = todos)
+        inst = settings.get("instrumento", "voz")
+        ids = [i[0] for i in INSTRUMENTS]
+        self.instrument = ids.index(inst) if inst in ids else 0
+        from .exercises import LEVEL_ORDER as _EXL
+        exl = settings.get("nivel_exercicios")
+        self.ex_level: Optional[str] = exl if exl in _EXL else None   # filtro (None = todos)
+        self.reload_activities()
         self._mode_rects: list[tuple[pygame.Rect, str]] = []
         self.list_rect.width = (W - 80) * (0.56 if self.studying else 1)
         self._refilter()
@@ -103,6 +127,7 @@ class Menu:
             return
         self.mode = mode
         settings.put("modo", mode)
+        self.open_act = None
         self.query = ""
         self._refilter()
         self.list_rect.width = (W - 80) * (0.56 if self.studying else 1)
@@ -111,19 +136,26 @@ class Menu:
         from .exercises import LEVEL_NAMES, LEVEL_ORDER
         order = [None] + LEVEL_ORDER
         self.ex_level = order[(order.index(self.ex_level) + 1) % len(order)]
+        from . import settings
+        settings.put("nivel_exercicios", self.ex_level)
         self._refilter(self.selected)
         self.notify("Exercícios: " + (LEVEL_NAMES[self.ex_level] if self.ex_level else "todos os níveis"))
 
     def _refilter(self, keep: Optional[SongEntry] = None):
-        if self.studying:
+        if self.studying and self.open_act is not None:
+            self.items = [it for it in self.open_act.items if it.matches(self.query)]
+        elif self.studying:
             from .exercises import exercises_for
-            self.items = [e for e in exercises_for(self.instrument_id, self.ex_level)
-                          if e.matches(self.query)]
+            acts = [a for a in self.activities if a.matches(self.query)]
+            self.items = acts + [e for e in exercises_for(self.instrument_id, self.ex_level)
+                                 if e.matches(self.query)]
+            if not self.instrument_ready:
+                self.items = acts
         else:
             self.items = sort_entries(search(self.all, self.query, self.instrument_id),
                                       self.sort_by)
-        if not self.instrument_ready:
-            self.items = []
+            if not self.instrument_ready:
+                self.items = []
         self.sel = self.items.index(keep) if keep in self.items else 0
         self.scroll = 0
         self._ensure_visible()
@@ -147,6 +179,9 @@ class Menu:
 
     def set_instrument(self, i: int):
         self.instrument = i % len(INSTRUMENTS)
+        if self.instrument_ready:
+            from . import settings
+            settings.put("instrumento", self.instrument_id)
         self._refilter()
         name, ok = INSTRUMENTS[self.instrument][1], INSTRUMENTS[self.instrument][2]
         if not ok:
@@ -173,11 +208,148 @@ class Menu:
     def selected(self) -> Optional[SongEntry]:
         return self.items[self.sel] if self.items else None
 
+    # ---------------------------------------------------------- atividades
+    def reload_activities(self, select_id: Optional[str] = None):
+        if self.store is None or self.store.current is None:
+            self.activities = []
+        else:
+            from .activities import load_all
+            self.activities = load_all(self.store)
+        if self.open_act is not None:          # reabre a mesma (dados novos)
+            self.open_act = next((a for a in self.activities if a.id == self.open_act.id), None)
+        self._best_cache.clear()
+        keep = next((a for a in self.activities if a.id == select_id), None) \
+            if select_id else None
+        if hasattr(self, "items"):
+            self._refilter(keep)
+
+    def open_activity(self, act):
+        self.open_act = act
+        self.query = ""
+        self.confirm_remove = False
+        self._refilter()
+        # começa no primeiro item ainda não feito
+        for i, it in enumerate(self.items):
+            if not it.status(self.store)["done"]:
+                self.sel = i; self._ensure_visible(); break
+
+    def close_activity(self):
+        act, self.open_act = self.open_act, None
+        self.query = ""
+        self._refilter(act)
+
+    def activate_item(self, it) -> Optional[str]:
+        """ENTER num item do roteiro."""
+        if it.playable:
+            return "play"
+        if it.external:
+            from .activities import open_external
+            try:
+                open_external(it.target)
+            except Exception as e:
+                self.notify(f"Não consegui abrir: {e}", 4)
+                return None
+            self.store.set_seen(self.open_act.id, it.key, True)
+            self._best_cache.clear()
+            self.notify("Abrindo fora do OpenJam… marcado como visto (ESPAÇO desmarca)", 3.5)
+        else:
+            self.notify("Instrução do professor — leia no painel ao lado")
+        return None
+
+    def toggle_seen(self, it):
+        if not it.external:
+            return
+        seen = it.key in self.store.seen(self.open_act.id)
+        self.store.set_seen(self.open_act.id, it.key, not seen)
+        self._best_cache.clear()
+        self.notify("Marcado como visto" if not seen else "Desmarcado")
+
+    def export_report(self):
+        from .activities import export_report
+        try:
+            path = export_report(self.open_act, self.store)
+        except OSError as e:
+            self.error = f"Não consegui gravar a entrega: {e}"
+            return
+        print("Entrega:", path)
+        self.notify(f"Entrega salva em {_short(path)} — mande este arquivo ao professor", 7)
+
+    def open_picker(self):
+        if self.store is None or self.store.current is None:
+            return
+        from .activities import find_zips
+        self.picker = find_zips(self.dirs)
+        self.picker_sel = 0
+
+    def import_path(self, path: str):
+        from .activities import ActivityError, import_zip
+        try:
+            act = import_zip(path, self.store)
+        except ActivityError as e:
+            print(f"Não consegui importar {path}:\n{e}")
+            first = str(e).splitlines()[0]
+            more = " (mais problemas no terminal)" if "\n" in str(e) else ""
+            self.error = f"Atividade com problema: {first}{more}"
+            return
+        except Exception as e:
+            self.error = f"Não consegui importar: {e}"
+            return
+        self.picker = None
+        if not self.studying:
+            self.set_mode("estudar")
+        self.open_act = None
+        self.reload_activities(act.id)
+        self.notify(f"Atividade importada: {act.title}", 4)
+
+    def remove_selected_activity(self):
+        from .activities import Activity
+        a = self.selected
+        if not isinstance(a, Activity):
+            return
+        self.store.remove_activity(a.id)
+        self.confirm_remove = False
+        self.reload_activities()
+        self.notify(f"Atividade removida: {a.title}")
+
+    def _picker_event(self, ev) -> Optional[str]:
+        if ev.type == pygame.KEYDOWN:
+            n = len(self.picker)
+            if ev.key == pygame.K_ESCAPE:
+                self.picker = None
+            elif ev.key == pygame.K_UP and n:
+                self.picker_sel = (self.picker_sel - 1) % n
+            elif ev.key == pygame.K_DOWN and n:
+                self.picker_sel = (self.picker_sel + 1) % n
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and n:
+                self.import_path(self.picker[self.picker_sel]["path"])
+            elif ev.key == pygame.K_o and ev.mod & pygame.KMOD_CTRL:
+                path = _ask_file()
+                if path:
+                    self.import_path(path)
+        elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            for r, i in getattr(self, "_picker_rects", []):
+                if r.collidepoint(ev.pos):
+                    if i == self.picker_sel:
+                        self.import_path(self.picker[i]["path"])
+                    self.picker_sel = i
+        return None
+
     # ------------------------------------------------------------- eventos
     def handle_event(self, ev) -> Optional[str]:
-        """Devolve 'play', 'quit' ou None."""
+        """Devolve 'play', 'quit', 'trocar_aluno' ou None."""
         if ev.type == pygame.QUIT:
             return "quit"
+        if ev.type == getattr(pygame, "DROPFILE", -1) and self.store is not None:
+            path = getattr(ev, "file", "")
+            if path.lower().endswith(".zip"):
+                from .activities import is_activity_zip
+                if is_activity_zip(path):
+                    self.import_path(path)
+                else:
+                    self.error = "Esse zip não é uma atividade (falta atividade.toml)"
+            return None
+        if self.picker is not None:
+            return self._picker_event(ev)
         if self.panel is not None:
             if not self.panel.handle_event(ev):
                 self.close_lyrics()
@@ -185,7 +357,7 @@ class Menu:
         if ev.type in (pygame.TEXTINPUT, pygame.KEYDOWN):
             self.error = ""
         if ev.type == pygame.TEXTINPUT:
-            if ev.text.isprintable():
+            if ev.text.isprintable() and self.open_act is None:   # no roteiro não há busca
                 self.type_text(ev.text)
         elif ev.type == pygame.KEYDOWN:
             return self.handle_key(ev.key, ev.mod)
@@ -197,6 +369,8 @@ class Menu:
                 if r.collidepoint(ev.pos):
                     self.set_mode(mode)
                     return None
+            if getattr(self, "_profile_rect", None) and self._profile_rect.collidepoint(ev.pos):
+                return "trocar_aluno"
             for i, r in enumerate(self._inst_rects):
                 if r.collidepoint(ev.pos):
                     self.set_instrument(i)
@@ -214,11 +388,49 @@ class Menu:
                     self.sel = idx
                     self._last_click = (now, idx)
                     if double:
-                        return "play"
+                        return self.handle_key(pygame.K_RETURN)
         return None
 
     def handle_key(self, key, mod: int = 0) -> Optional[str]:
         ctrl = mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
+        from .activities import Activity
+        if self.confirm_remove:
+            if key in (pygame.K_DELETE, pygame.K_s):
+                self.remove_selected_activity()
+            else:
+                self.confirm_remove = False
+            return None
+        if key == pygame.K_F6 and self.store is not None:
+            return "trocar_aluno"
+        if self.studying and (key == pygame.K_F7 or (key == pygame.K_o and ctrl)):
+            if self.store is not None:
+                self.open_picker()
+            return None
+        if self.open_act is not None:                      # roteiro da atividade
+            it = self.selected
+            if key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                self.close_activity()
+                return None
+            if key in (pygame.K_RETURN, pygame.K_KP_ENTER) and it is not None:
+                return self.activate_item(it)
+            if key == pygame.K_SPACE and it is not None:
+                self.toggle_seen(it)
+                return None
+            if key == pygame.K_e:
+                self.export_report()
+                return None
+            if key in (pygame.K_UP, pygame.K_DOWN, pygame.K_PAGEUP, pygame.K_PAGEDOWN,
+                       pygame.K_HOME, pygame.K_END, pygame.K_F1, pygame.K_F4):
+                pass                                       # seguem o caminho normal
+            else:
+                return None
+        if self.studying and isinstance(self.selected, Activity):
+            if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.open_activity(self.selected)
+                return None
+            if key == pygame.K_DELETE:
+                self.confirm_remove = True
+                return None
         if key == pygame.K_ESCAPE:
             if self.query:
                 cur = self.selected
@@ -352,20 +564,34 @@ class Menu:
         cx, cy = box.left + 26, box.centery - 2
         pygame.draw.circle(s, MUTED, (cx, cy), 8, 2)
         pygame.draw.line(s, MUTED, (cx + 6, cy + 6), (cx + 12, cy + 12), 3)
-        if self.query:
+        if self.open_act is not None:
+            q = self.font_mid.render(f"Atividade: {self.open_act.title}", True, TEXT)
+        elif self.query:
             q = self.font_mid.render(self.query, True, TEXT)
         else:
-            q = self.font_mid.render("Buscar exercício…" if self.studying
+            q = self.font_mid.render("Buscar exercício ou atividade…" if self.studying
                                      else "Buscar por título ou artista…", True, MUTED)
-        s.blit(q, (box.left + 48, box.centery - q.get_height() / 2))
-        if int(time.perf_counter() * 2) % 2 == 0:
+        s.blit(q, (box.left + 48, box.centery - q.get_height() / 2),
+               pygame.Rect(0, 0, box.width - 420, q.get_height()))
+        if int(time.perf_counter() * 2) % 2 == 0 and self.open_act is None:
             xq = box.left + 48 + (q.get_width() if self.query else 0) + 2
             pygame.draw.line(s, TEXT, (xq, box.top + 12), (xq, box.bottom - 12), 2)
         n = len(self.items)
-        if self.studying:
+        if self.open_act is not None:
+            done, tot = self.open_act.progress(self.store)
+            prazo = (f" · prazo {self.open_act.due.strftime('%d/%m/%Y')}"
+                     if self.open_act.due else "")
+            info = self.font_small.render(f"{done} de {tot} feitos{prazo}", True,
+                                          (255, 130, 110) if self.open_act.overdue and done < tot
+                                          else MUTED)
+        elif self.studying:
+            from .activities import Activity
             from .exercises import LEVEL_NAMES
+            na = sum(1 for e in self.items if isinstance(e, Activity))
+            ne = n - na
             info = self.font_small.render(
-                f"{n} exercício{'s' if n != 1 else ''} · nível: "
+                (f"{na} atividade{'s' if na != 1 else ''} · " if na else "")
+                + f"{ne} exercício{'s' if ne != 1 else ''} · nível: "
                 f"{LEVEL_NAMES[self.ex_level] if self.ex_level else 'todos'} (TAB)", True, MUTED)
         else:
             info = self.font_small.render(
@@ -375,15 +601,23 @@ class Menu:
 
         # lista
         self._draw_list(s)
-        if self.studying and self.instrument_ready:
+        if self.studying and (self.instrument_ready or self.items):
             self._draw_details(s)
 
         # rodapé
         guitar = self.instrument_id == "guitarra"
-        if self.studying:
+        from .activities import Activity
+        if self.confirm_remove and isinstance(self.selected, Activity):
+            hint = (f"Remover “{self.selected.title}” e o progresso nela? "
+                    "DEL ou S confirma · qualquer outra tecla cancela")
+        elif self.open_act is not None:
+            hint = ("↑↓ escolher  ·  ENTER tocar / abrir  ·  ESPAÇO marcar visto  ·  "
+                    "E gerar entrega  ·  ESC voltar")
+        elif self.studying:
             hint = ("↑↓ escolher  ·  ENTER começar  ·  ←→ instrumento  ·  TAB nível  ·  "
                     + ("F2 afinador  ·  " if guitar else "")
-                    + "F1 tocar músicas  ·  ESC " + ("limpar busca" if self.query else "sair"))
+                    + "F7 importar atividade  ·  F1 músicas  ·  F6 aluno  ·  ESC "
+                    + ("limpar busca" if self.query else "sair"))
         else:
             hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER "
                     + ("tocar" if guitar else "cantar")
@@ -415,6 +649,53 @@ class Menu:
             s.blit(t2, (W / 2 - t2.get_width() / 2, H / 2 + 8))
         if self.panel is not None and not loading:
             self.panel.draw(s, (self.font, self.font_small, self.font_row, self.font_mid))
+        if self.picker is not None and not loading:
+            self._draw_picker(s)
+
+    def _draw_picker(self, s):
+        """Janela "Importar atividade": os zips de atividade achados no computador."""
+        veil = pygame.Surface((W, H), pygame.SRCALPHA)
+        veil.fill((10, 12, 18, 210))
+        s.blit(veil, (0, 0))
+        box = pygame.Rect(0, 0, 820, 480)
+        box.center = (W / 2, H / 2)
+        pygame.draw.rect(s, (28, 31, 44), box, border_radius=16)
+        pygame.draw.rect(s, JAM, box, 2, border_radius=16)
+        t = self.font_mid.render("Importar atividade do professor", True, TEXT)
+        s.blit(t, (box.left + 30, box.top + 20))
+        sub = self.font_small.render("Para " + (self.store.current.name if self.store and
+                                                self.store.current else "?")
+                                     + " · também dá para arrastar o .zip para a janela",
+                                     True, MUTED)
+        s.blit(sub, (box.left + 30, box.top + 56))
+        self._picker_rects = []
+        y = box.top + 90
+        if not self.picker:
+            for k, line in enumerate([
+                    "Não achei nenhuma atividade em Downloads, Área de Trabalho, Documentos",
+                    "nem nas pastas da biblioteca.",
+                    "",
+                    "Arraste o arquivo .zip que o professor mandou para esta janela,",
+                    "ou use Ctrl+O para procurar."]):
+                u = self.font.render(line, True, TEXT if k < 2 else MUTED)
+                s.blit(u, (box.left + 30, y + 26 * k))
+        for i, info in enumerate(self.picker[:7]):
+            r = pygame.Rect(box.left + 24, y, box.width - 48, 46)
+            sel = i == self.picker_sel
+            pygame.draw.rect(s, (40, 46, 68) if sel else (22, 25, 35), r, border_radius=10)
+            if sel:
+                pygame.draw.rect(s, ACCENT, r, 2, border_radius=10)
+            a = self.font_row.render(info["titulo"], True, TEXT)
+            s.blit(a, (r.left + 14, r.top + 4))
+            who = (f"Prof. {info['professor']} · " if info.get("professor") else "") \
+                + _short(info["path"])
+            b = self.font_small.render(who, True, MUTED)
+            s.blit(b, (r.left + 14, r.top + 26), pygame.Rect(0, 0, r.width - 28, 20))
+            self._picker_rects.append((r, i))
+            y += 52
+        h = self.font_small.render("↑↓ escolher · ENTER importar · Ctrl+O procurar arquivo · "
+                                   "ESC fechar", True, MUTED)
+        s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 32))
 
     def _draw_options(self, s):
         """Nível e latência: dois botões discretos à direita da fila de instrumentos."""
@@ -441,7 +722,7 @@ class Menu:
     def _draw_list(self, s):
         r = self.list_rect
         self._row_rects = []
-        if not self.instrument_ready:
+        if not self.instrument_ready and not (self.studying and self.items):
             name = INSTRUMENTS[self.instrument][1]
             self._center_msg(s, f"{name}: ainda não disponível",
                              "Por enquanto o OpenJam treina canto e guitarra (notas soltas). "
@@ -471,11 +752,31 @@ class Menu:
             pygame.draw.rect(s, (40, 46, 68) if sel else (24, 27, 38), rr, border_radius=10)
             if sel:
                 pygame.draw.rect(s, ACCENT, rr, 2, border_radius=10)
-            t = self.font_row.render(e.title, True, TEXT)
-            s.blit(t, (rr.left + 18, rr.top + 6))
+            tx = rr.left + 18
+            st = self._row_status(e)
+            if st is not None and "done" in st:            # item do roteiro: ✔ ou ○
+                c = (rr.left + 24, rr.centery)
+                if st["done"]:
+                    pygame.draw.circle(s, (80, 210, 120), c, 11)
+                    pygame.draw.lines(s, BG, False, [(c[0] - 5, c[1]), (c[0] - 1, c[1] + 4),
+                                                     (c[0] + 6, c[1] - 5)], 3)
+                else:
+                    pygame.draw.circle(s, (90, 96, 120), c, 11, 2)
+                tx = rr.left + 46
+            title = e.title
+            maxw = rr.width * 0.55
+            while self.font_row.size(title)[0] > maxw and len(title) > 4:
+                title = title[:-2]
+            if title != e.title:
+                title = title.rstrip() + "…"
+            t = self.font_row.render(title, True, TEXT)
+            s.blit(t, (tx, rr.top + 6))
             sub = e.artist or "artista desconhecido"
-            a = self.font_small.render(sub, True, MUTED if e.artist else dim(MUTED, 0.6))
-            s.blit(a, (rr.left + 18, rr.top + 28))
+            subcol = MUTED if e.artist else dim(MUTED, 0.6)
+            if getattr(e, "overdue", False):
+                subcol = (255, 130, 110)
+            a = self.font_small.render(sub, True, subcol)
+            s.blit(a, (tx, rr.top + 28), pygame.Rect(0, 0, rr.width * 0.6, 20))
             # etiqueta do formato (ou do nível do exercício) + nº de vozes
             kc = getattr(e, "tag_color", None) or KIND_COLORS.get(e.kind, MUTED)
             tag = self.font_small.render(e.kind_label, True, kc)
@@ -485,12 +786,19 @@ class Menu:
             s.blit(tag, (tr.left + 10, tr.centery - tag.get_height() / 2))
             info = "  ·  ".join(x for x in (getattr(e, "extra", ""),
                                             f"{e.voices} vozes" if e.voices > 1 else "") if x)
+            if st is not None and st.get("progress"):
+                done, tot = st["progress"]
+                info = f"{done}/{tot} feitos" + (f"  ·  {info}" if info else "")
             right = tr.left
             if info:
                 v = self.font_small.render(info, True, MUTED)
                 right = tr.left - v.get_width() - 14
                 s.blit(v, (right, rr.centery - v.get_height() / 2))
-            if sel and e.path:
+            if st is not None and st.get("best") is not None:      # ★ recorde
+                b = self.font.render(f"★ {round(st['best'].nota)}", True, JAM)
+                right = right - b.get_width() - 16
+                s.blit(b, (right, rr.centery - b.get_height() / 2))
+            if sel and e.path and isinstance(e, SongEntry):
                 p = self.font_small.render(_short(e.path), True, dim(MUTED, 0.7))
                 px = rr.left + 30 + max(t.get_width(), a.get_width())
                 room = right - 20 - px
@@ -506,6 +814,40 @@ class Menu:
             by = r.top + (r.height - bh) * self.scroll / max(1, n - self.visible_rows)
             pygame.draw.rect(s, GRID, (r.right + 10, r.top, 5, r.height), border_radius=2)
             pygame.draw.rect(s, GRID_C, (r.right + 10, by, 5, bh), border_radius=2)
+
+    def _row_status(self, e) -> Optional[dict]:
+        """O que mostrar na linha: ✔ (item do roteiro), progresso (atividade), ★ recorde."""
+        if self.store is None or self.store.current is None:
+            return None
+        from .activities import Activity, Item
+        from .exercises import Exercise
+        if isinstance(e, Item):
+            ck = ("item", e.activity.id, e.key)
+        elif isinstance(e, Activity):
+            ck = ("act", e.id)
+        else:
+            ck = ("best", id(e), self.instrument_id, self.level)
+        if ck in self._best_cache:
+            return self._best_cache[ck]
+        if isinstance(e, Item):
+            st = e.status(self.store)
+        elif isinstance(e, Activity):
+            st = {"progress": e.progress(self.store)}
+        else:
+            if isinstance(e, Exercise):
+                base = "ex:" + e.id
+            elif e.path:
+                key = (e.path, os.path.getmtime(e.path) if os.path.exists(e.path) else 0)
+                if key not in self._key_cache:
+                    self._key_cache[key] = self.store.content_key(e.path)
+                base = self._key_cache[key]
+            else:
+                base = f"demo:{self.instrument_id}"
+            inst = e.instrument if isinstance(e, Exercise) else self.instrument_id
+            st = {"best": self.store.best(base, inst, None, self.level, "",
+                                          self.store.current.id)}
+        self._best_cache[ck] = st
+        return st
 
     def _draw_modes(self, s):
         """Abas Tocar / Estudar, à direita do título."""
@@ -525,6 +867,23 @@ class Menu:
             x = r.left - 10
         k = self.font_small.render("F1", True, MUTED)
         s.blit(k, (x - k.get_width() - 4, 26 + 21 - k.get_height() / 2))
+        self._profile_rect = None
+        p = self.store.current if self.store is not None else None
+        if p is not None:
+            name = p.name if len(p.name) <= 16 else p.name[:15] + "…"
+            lab = self.font.render(name, True, TEXT)
+            kk = self.font_tiny.render("F6", True, MUTED)
+            wdt = 34 + lab.get_width() + kk.get_width() + 22
+            r = pygame.Rect(0, 0, wdt, 38)
+            r.topright = (x - k.get_width() - 22, 28)
+            pygame.draw.rect(s, (30, 33, 46), r, border_radius=19)
+            pygame.draw.rect(s, dim(p.rgb, 0.7), r, 2, border_radius=19)
+            pygame.draw.circle(s, p.rgb, (r.left + 19, r.centery), 13)
+            ini = self.font_tiny.render(p.initials, True, BG)
+            s.blit(ini, (r.left + 19 - ini.get_width() / 2, r.centery - ini.get_height() / 2))
+            s.blit(lab, (r.left + 38, r.centery - lab.get_height() / 2))
+            s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
+            self._profile_rect = r
 
     def _wrap(self, text: str, font, width: int) -> list[str]:
         out, cur = [], ""
@@ -539,13 +898,142 @@ class Menu:
         return out
 
     def _draw_details(self, s):
-        """Painel do exercício escolhido: objetivo, desenho da escala (ou da melodia), dicas."""
+        """Painel à direita na aba Estudar: exercício, atividade ou item do roteiro."""
+        from .activities import Activity, Item
         e = self.selected
         lr = self.list_rect
         box = pygame.Rect(lr.right + 30, lr.top, W - 40 - lr.right - 30, lr.height - 6)
         pygame.draw.rect(s, (24, 27, 38), box, border_radius=12)
         if e is None:
             return
+        if isinstance(e, Activity):
+            self._draw_activity_details(s, e, box)
+        elif isinstance(e, Item):
+            st = self._row_status(e) or {}
+            if e.exercise is not None:
+                self._draw_exercise_details(s, e.exercise, box, self._item_status_lines(e, st))
+            else:
+                self._draw_item_details(s, e, box, st)
+        else:
+            self._draw_exercise_details(s, e, box)
+
+    def _item_status_lines(self, it, st) -> list[tuple[str, tuple]]:
+        from .exercises import LEVEL_NAMES
+        from .store import fmt_minutes
+        out = []
+        if it.playable:
+            b = st.get("best")
+            meta = f"Meta: nota {it.meta}"
+            if it.level:
+                meta += f" · exigência {LEVEL_NAMES[it.level]}"
+            out.append((meta, TEXT))
+            if b is None:
+                out.append(("Você ainda não completou este item", MUTED))
+            elif st.get("done"):
+                out.append((f"✔ Concluído — seu melhor: {round(b.nota)}", (90, 210, 120)))
+            else:
+                out.append((f"Seu melhor: {round(b.nota)} — faltam {it.meta - round(b.nota)}",
+                            (255, 190, 90)))
+            if st.get("practice", 0) >= 60:
+                out.append((f"{fmt_minutes(st['practice'])} de prática", MUTED))
+        return out
+
+    def _draw_activity_details(self, s, a, box):
+        x, y, wdt = box.left + 20, box.top + 16, box.width - 40
+        tag = self.font_small.render("Atividade do professor", True, BG)
+        tr = pygame.Rect(x, y, tag.get_width() + 20, 24)
+        pygame.draw.rect(s, a.tag_color, tr, border_radius=12)
+        s.blit(tag, (tr.left + 10, tr.centery - tag.get_height() / 2))
+        y = tr.bottom + 12
+        for line in self._wrap(a.title, self.font_row, wdt):
+            t = self.font_row.render(line, True, TEXT)
+            s.blit(t, (x, y)); y += t.get_height() + 2
+        meta = []
+        if a.teacher:
+            meta.append(f"Prof. {a.teacher}")
+        if a.due:
+            meta.append(("prazo encerrado " if a.overdue else "prazo ")
+                        + a.due.strftime("%d/%m/%Y"))
+        if meta:
+            m = self.font_small.render(" · ".join(meta), True,
+                                       (255, 130, 110) if a.overdue else MUTED)
+            s.blit(m, (x, y + 2)); y += 24
+        done, tot = a.progress(self.store)
+        bar = pygame.Rect(x, y + 8, wdt, 10)
+        pygame.draw.rect(s, (40, 44, 62), bar, border_radius=5)
+        if tot:
+            pygame.draw.rect(s, (90, 210, 120), (bar.left, bar.top, bar.width * done / tot, 10),
+                             border_radius=5)
+        p = self.font_small.render(f"{done} de {tot} itens feitos", True, TEXT)
+        s.blit(p, (x, bar.bottom + 6)); y = bar.bottom + 32
+        if a.description:
+            for line in self._wrap(a.description, self.font, wdt)[:6]:
+                t = self.font.render(line, True, (200, 204, 220))
+                s.blit(t, (x, y)); y += t.get_height() + 2
+            y += 10
+        head = self.font_small.render("Roteiro", True, MUTED)
+        s.blit(head, (x, y)); y += head.get_height() + 4
+        for it in a.items:
+            if y > box.bottom - 50:
+                break
+            ok = (self._row_status(it) or {}).get("done")
+            col = (90, 210, 120) if ok else it.tag_color
+            pygame.draw.circle(s, col, (x + 5, y + 8), 4 if not ok else 5)
+            line = f"{it.kind_label}: {it.title}"
+            while self.font_small.size(line)[0] > wdt - 20 and len(line) > 8:
+                line = line[:-2]
+            t = self.font_small.render(line, True, TEXT if not ok else MUTED)
+            s.blit(t, (x + 16, y)); y += 19
+        foot = self.font_tiny.render("ENTER abre o roteiro · DEL remove a atividade", True, MUTED)
+        s.blit(foot, (x, box.bottom - 26))
+
+    def _draw_item_details(self, s, it, box, st):
+        x, y, wdt = box.left + 20, box.top + 16, box.width - 40
+        tag = self.font_small.render(it.kind_label, True, BG)
+        tr = pygame.Rect(x, y, tag.get_width() + 20, 24)
+        pygame.draw.rect(s, it.tag_color, tr, border_radius=12)
+        s.blit(tag, (tr.left + 10, tr.centery - tag.get_height() / 2))
+        y = tr.bottom + 12
+        if it.kind == "texto":
+            for line in self._wrap(str(it.spec.get("texto", "")), self.font_mid, wdt)[:12]:
+                t = self.font_mid.render(line, True, TEXT)
+                s.blit(t, (x, y)); y += t.get_height() + 4
+            return
+        for line in self._wrap(it.title, self.font_row, wdt):
+            t = self.font_row.render(line, True, TEXT)
+            s.blit(t, (x, y)); y += t.get_height() + 2
+        y += 8
+        body: list[tuple[str, tuple]] = []
+        if it.external:
+            what = "o vídeo no navegador" if it.kind == "video" else "o PDF no leitor do sistema"
+            body.append((f"ENTER abre {what}.", TEXT))
+            body.append(("Depois de ver, ele fica marcado como visto (ESPAÇO desmarca).", MUTED))
+            if it.kind == "video":
+                body.append((it.target, (120, 180, 255)))
+            if st.get("seen"):
+                import datetime
+                when = datetime.datetime.fromtimestamp(st["seen"]).strftime("%d/%m %H:%M")
+                body.append((f"✔ Visto em {when}", (90, 210, 120)))
+        else:
+            body.append((it.artist, MUTED))
+            if it.spec.get("arquivo"):
+                body.append((f"Arquivo: {it.spec['arquivo']}", MUTED))
+            if it.voice is not None:
+                body.append((f"Você toca a trilha/voz {it.voice + 1}", TEXT))
+            if it.spec.get("bpm"):
+                body.append((f"Andamento: {float(it.spec['bpm']):g} bpm", TEXT))
+            elif abs(it.tempo_factor - 1) > 1e-6:
+                body.append((f"Andamento: {round(it.tempo_factor * 100)}% do original", TEXT))
+            body.append(("", MUTED))
+            body += self._item_status_lines(it, st)
+        for text, col in body:
+            for line in self._wrap(text, self.font, wdt) or [""]:
+                t = self.font.render(line, True, col)
+                s.blit(t, (x, y)); y += t.get_height() + 3
+            y += 4
+
+    def _draw_exercise_details(self, s, e, box, status: Optional[list] = None):
+        """Painel do exercício escolhido: objetivo, desenho da escala (ou da melodia), dicas."""
         x, y, wdt = box.left + 20, box.top + 16, box.width - 40
         # nível + andamento + acompanhamento
         tag = self.font_small.render(e.level_name, True, BG)
@@ -575,15 +1063,22 @@ class Menu:
             y += 12
         head = self.font_small.render("Dicas", True, MUTED)
         s.blit(head, (x, y)); y += head.get_height() + 4
+        limit = box.bottom - 36 - (24 * len(status) + 8 if status else 0)
         for tip in e.tips:
             lines = self._wrap(tip, self.font_small, wdt - 16)
-            if y + len(lines) * 17 > box.bottom - 36:
+            if y + len(lines) * 17 > limit:
                 break
             pygame.draw.circle(s, e.tag_color, (x + 4, y + 8), 3)
             for line in lines:
                 t = self.font_small.render(line, True, TEXT)
                 s.blit(t, (x + 16, y)); y += 17
             y += 5
+        if status:
+            yy = box.bottom - 34 - 24 * len(status)
+            pygame.draw.line(s, (52, 58, 78), (x, yy - 6), (x + wdt, yy - 6))
+            for text, col in status:
+                t = self.font.render(text, True, col)
+                s.blit(t, (x, yy)); yy += 24
         foot = self.font_tiny.render("no exercício: B acompanhamento · M metrônomo · G guia · "
                                      "[ ] transpor", True, MUTED)
         s.blit(foot, (x, box.bottom - 26))
@@ -655,7 +1150,9 @@ class Menu:
         """Mostra o menu até o usuário escolher uma música (ou sair → None).
         Devolve a string "afinador" se pedirem o afinador (F2, na guitarra)."""
         self.init_fonts()
-        pygame.display.set_caption("OpenJam")
+        self._best_cache.clear()              # pode ter recorde novo desde a última vez
+        pygame.display.set_caption("OpenJam" + (f" — {self.store.current.name}"
+                                                if self.store and self.store.current else ""))
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
         fps = pygame.time.Clock()
@@ -668,7 +1165,7 @@ class Menu:
                     if act == "play" and self.selected:
                         self.error = ""
                         return self.selected
-                    if act in ("afinador", "calibrar"):
+                    if act in ("afinador", "calibrar", "trocar_aluno"):
                         self.error = ""
                         return act          # type: ignore[return-value]
                 self.draw(screen)
@@ -677,6 +1174,23 @@ class Menu:
         finally:
             pygame.key.stop_text_input()
             pygame.key.set_repeat()
+
+
+def _ask_file() -> Optional[str]:
+    """Janela "Abrir arquivo" do sistema (tkinter), se existir."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except Exception:
+        return None
+    try:
+        root = tkinter.Tk(); root.withdraw()
+        path = filedialog.askopenfilename(title="Atividade do professor",
+                                          filetypes=[("Atividade do OpenJam", "*.zip")])
+        root.destroy()
+        return path or None
+    except Exception:
+        return None
 
 
 def _short(path: str) -> str:

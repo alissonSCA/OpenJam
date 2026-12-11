@@ -1,0 +1,467 @@
+"""Perfis de aluno, recordes, tempo de prática e atividades do professor (sem janela)."""
+import datetime
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy"); os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pygame
+import pytest
+
+from openjam import activities as A
+from openjam import settings
+from openjam import store as S
+
+EX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "exemplos")
+
+
+@pytest.fixture
+def st(monkeypatch):
+    """Banco novo e vazio para cada teste (e preferências da máquina separadas)."""
+    d = tempfile.mkdtemp()
+    monkeypatch.setenv("OPENJAM_DATA", d)
+    monkeypatch.setenv("OPENJAM_CONFIG", os.path.join(d, "config.json"))
+    monkeypatch.setenv("HOME", d)
+    S.reset_for_tests()
+    s = S.get()
+    yield s
+    S.reset_for_tests()
+
+
+def _atividade(folder, extra="", items=None):
+    os.makedirs(folder, exist_ok=True)
+    body = items if items is not None else '''
+[[item]]
+tipo = "texto"
+texto = "Aqueça antes."
+
+[[item]]
+tipo = "video"
+titulo = "Palhetada"
+url = "https://www.youtube.com/watch?v=abc"
+
+[[item]]
+tipo = "exercicio"
+id = "g-penta-la"
+bpm = 70
+meta = 80
+
+[[item]]
+tipo = "exercicio"
+titulo = "Pentatônica de Ré na casa 10"
+forma = { 6 = [10, 13], 5 = [10, 12], 4 = [10, 12], 3 = [10, 12], 2 = [10, 13], 1 = [10, 13] }
+tonica = "Ré"
+acordes = ["Dm", "C", "Bb", "C"]
+figura = "colcheia"
+grupos = 3
+bpm = 80
+
+[[item]]
+tipo = "exercicio"
+instrumento = "voz"
+titulo = "Arpejo menor"
+graus = [1, 3, 5, 8, 5, 3, 1]
+duracoes = [1, 1, 1, 1, 1, 1, 2]
+escala = "menor"
+inicio = "Lá3"
+ate = 2
+
+[[item]]
+tipo = "musica"
+titulo = "Ode lenta"
+arquivo = "musicas/ode.mid"
+trilha = 1
+andamento = 0.5
+meta = 60
+
+[[item]]
+tipo = "pdf"
+arquivo = "material/apostila.pdf"
+'''
+    with open(os.path.join(folder, A.MANIFEST), "w", encoding="utf-8") as f:
+        f.write(f'titulo = "Semana 3"\nprofessor = "Alisson"\ninstrumento = "guitarra"\n'
+                f'prazo = 2026-12-20\n{extra}\n{body}')
+    os.makedirs(os.path.join(folder, "musicas"), exist_ok=True)
+    os.makedirs(os.path.join(folder, "material"), exist_ok=True)
+    shutil.copy(os.path.join(EX, "ode_alegria.mid"), os.path.join(folder, "musicas", "ode.mid"))
+    with open(os.path.join(folder, "material", "apostila.pdf"), "wb") as f:
+        f.write(b"%PDF-1.4\n%%EOF\n")
+    return folder
+
+
+def _zip(folder):
+    out, _act = A.pack(folder)
+    return out
+
+
+# ----------------------------------------------------------------- perfis
+def test_perfis_e_preferencias_por_aluno(st):
+    settings.put("nivel", "avancado")                  # antes de existir aluno: config.json
+    settings.put("latencia_ms_voz", 80)
+    st.ensure_default(settings.load())
+    padrao = st.profiles()[0]
+    assert padrao.name == "Padrão" and padrao.prefs.get("nivel") == "avancado"   # migração
+    st.use(padrao.id)
+    ana = st.create_profile("  Ana   Clara ")
+    assert ana.name == "Ana Clara" and ana.initials == "AC"
+    with pytest.raises(ValueError):
+        st.create_profile("ana clara")                 # nome repetido (sem maiúsculas)
+    with pytest.raises(ValueError):
+        st.create_profile("   ")
+    st.use(ana.id)
+    assert settings.get("nivel", "intermediario") == "intermediario"   # Ana tem o seu
+    settings.put("nivel", "iniciante")
+    settings.put("latencia_ms_voz", 95)               # latência é da máquina
+    st.use(padrao.id)
+    assert settings.get("nivel") == "avancado"
+    assert settings.get("latencia_ms_voz") == 95
+    st.rename_profile(ana.id, "Ana")
+    assert st.find_profile("ANA").id == ana.id
+    st.use(ana.id)
+    assert st.last_used().id == ana.id
+    st.delete_profile(ana.id)
+    assert [p.name for p in st.profiles()] == ["Padrão"] and st.current is None
+
+
+# ---------------------------------------------------------------- recordes
+def test_recordes_do_aluno_e_da_maquina(st):
+    ana, bia = st.create_profile("Ana"), st.create_profile("Bia")
+    key = ("sha1:abc", "guitarra", 0, "intermediario")
+    o = st.add_result(*key, 61.4, 70, profile=ana.id)
+    assert o.personal and o.machine and o.prev_personal is None       # 1º resultado = recorde
+    o = st.add_result(*key, 61.2, 70, profile=ana.id)
+    assert not o.personal                                             # empate (61) não é
+    o = st.add_result(*key, 72, 80, profile=ana.id)
+    assert o.personal and round(o.prev_personal.nota) == 61 and o.passed_someone is None
+    o = st.add_result(*key, 70, 80, profile=bia.id)
+    assert o.personal and not o.machine and o.prev_machine.nome == "Ana"
+    o = st.add_result(*key, 75, 85, profile=bia.id)
+    assert o.machine and o.passed_someone == "Ana"
+    # outra exigência / outra voz / outra variante: outro recorde
+    assert st.best("sha1:abc", "guitarra", 0, "avancado") is None
+    assert st.best("sha1:abc", "guitarra", 1, "intermediario") is None
+    assert st.best("sha1:abc", "guitarra", None, "intermediario").nota == 75
+    assert st.best("sha1:abc", "guitarra", 0, "intermediario", "bpm=70") is None
+    st.add_practice("sha1:abc", "guitarra", 90, profile=ana.id)
+    st.add_practice("sha1:abc", "guitarra", 60, profile=ana.id)
+    assert st.practice("sha1:abc", "guitarra", ana.id) == 150
+    assert S.fmt_minutes(150) == "2 min" and S.fmt_minutes(3700) == "1 h 02 min"
+
+
+def test_identidade_da_musica_sobrevive_a_renomear(st):
+    d = tempfile.mkdtemp()
+    a = os.path.join(d, "a.mid"); shutil.copy(os.path.join(EX, "ode_alegria.mid"), a)
+    k1 = st.content_key(a)
+    b = os.path.join(d, "outro nome.mid"); os.rename(a, b)
+    assert st.content_key(b) == k1 and k1.startswith("sha1:")
+    assert st.content_key(os.path.join(EX, "ode_faixas")).startswith("sha1:")
+
+
+def _tiny_song():
+    from openjam.model import Note, Song, Voice
+    notes = [Note(0.3 + i * 0.5, 0.75 + i * 0.5, 60 + 2 * i) for i in range(4)]
+    return Song("Teste", voices=[Voice("Voz", notes)])
+
+
+def test_fim_da_musica_registra_recorde_e_comemora(st):
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.demo import simulate_singer
+    from openjam.engine import AudioEngine
+    from openjam.session import Play, attach, flush_practice
+    ana = st.use(st.create_profile("Ana").id)
+    song = _tiny_song()
+    sig = simulate_singer(song.voices[0])
+    pygame.init()
+
+    def play_once(skip=False):
+        app = App(song, FileInput(sig, 44100), latency=0.0, engine=AudioEngine(44100, "null"),
+                  level="intermediario")
+        play = Play(song, "voz", "intermediario", "teste:tiny", title="Teste")
+        attach(app, play, st)
+        app.init_display(headless=True)
+        app.clock.play()
+        app.practice_seconds = 75.0
+        t = 0.0
+        if skip:
+            app.seek(1.5)
+        while not app.finished:
+            app.update(t); t += 1 / 60
+        app.clock.running = False
+        app.draw(t)
+        flush_practice(app, play, st)
+        return app
+
+    app = play_once()
+    cel = app.celebration
+    assert cel is not None and cel.is_record and app.result()[0] > 90
+    assert cel.lines()[0][0].startswith("Novo recorde")
+    assert st.practice("teste:tiny", "voz") == 75
+    app = play_once()                                   # mesma nota: não é recorde
+    assert not app.celebration.is_record
+    assert "recorde" in app.celebration.lines()[0][0].lower()
+    assert "2 min" in app.celebration.lines()[-1][0] or "3 min" in app.celebration.lines()[-1][0]
+    app = play_once(skip=True)                          # pulou trecho: não registra
+    assert app.celebration is None
+    assert len(st.history("teste:tiny", "voz")) == 2
+    out = os.environ.get("OPENJAM_RESULT_PNG")
+    if out:
+        pygame.image.save(app.screen, out)
+
+
+def test_fanfarra_e_efeitos_no_motor():
+    import numpy as np
+    from openjam.celebrate import fanfare
+    from openjam.engine import AudioEngine
+    f = fanfare(44100, big=True)
+    assert 1.5 < len(f) / 44100 < 2.5 and np.max(np.abs(f)) <= 0.5
+    eng = AudioEngine(44100, "null")
+    eng.play_sfx(f[:1000])
+    out = np.zeros((512, 2), np.float32)
+    eng._callback(out, 512, None, None)                 # parado: só o efeito toca
+    assert np.abs(out).max() > 0 and eng.sfx
+    eng._callback(out, 512, None, None)
+    assert not eng.sfx
+
+
+# ------------------------------------------------------------- atividades
+def test_manifesto_valido_e_exercicios_novos(st):
+    act = A.load(_atividade(os.path.join(tempfile.mkdtemp(), "at")))
+    assert act.title == "Semana 3" and act.due == datetime.date(2026, 12, 20)
+    kinds = [i.kind for i in act.items]
+    assert kinds == ["texto", "video", "exercicio", "exercicio", "exercicio", "musica", "pdf"]
+    builtin, gtr, voz, mus = act.items[2], act.items[3], act.items[4], act.items[5]
+    assert builtin.record_key() == ("ex:g-penta-la", "bpm=70") and builtin.exercise.bpm == 70
+    assert builtin.meta == 80 and gtr.meta == 70
+    # guitarra nova: forma, tônica dourada, colcheias em grupos de 3, corda/casa da forma
+    song = gtr.build()
+    ns = song.voices[0].notes
+    assert all(n.string is not None for n in ns) and song.bpm == 80
+    assert {n.fret for n in ns} <= {10, 12, 13}
+    assert all(n.golden == (int(n.midi) % 12 == 2) for n in ns)            # Ré = tônica
+    assert abs((ns[1].start - ns[0].start) - 0.5 * 60 / 80) < 1e-6        # colcheia
+    assert 60 < song.duration < 120 and song.audio_tracks
+    assert gtr.record_key()[0].startswith("atx:")
+    # vocalise: Lá menor, sobe e desce meio tom até 2
+    vs = voz.build()
+    first = [int(n.midi) for n in vs.voices[0].notes[:7]]
+    assert first == [57, 60, 64, 69, 64, 60, 57]
+    assert voz.instrument == "voz" and voz.exercise.pattern.startswith("Lá Dó Mi")
+    # música do zip com andamento 50%: o dobro do tempo
+    from openjam.importers import load_song
+    orig = load_song(mus.file)
+    slow = mus.build()
+    assert abs(slow.duration - 2 * orig.duration) < 0.01 and mus.voice == 0
+    assert mus.record_key()[1] == "andamento=0.5"
+
+
+@pytest.mark.parametrize("extra, items, msg", [
+    ("", '[[item]]\ntipo = "exercicio"\nforma = { 7 = [1, 2] }\n', "corda 7"),
+    ("", '[[item]]\ntipo = "exercicio"\nforma = { 6 = [5, 8], 5 = [5, 7] }\ntonica = "Si"\n',
+     "tônica"),
+    ("", '[[item]]\ntipo = "exercicio"\nid = "nao-existe"\n', "não tem o exercício"),
+    ("", '[[item]]\ntipo = "video"\nurl = "javascript:alert(1)"\n', "https"),
+    ("", '[[item]]\ntipo = "pdf"\narquivo = "../../etc/passwd.pdf"\n', "dentro do pacote"),
+    ("", '[[item]]\ntipo = "musica"\narquivo = "nao_tem.mid"\n', "não encontrei"),
+    ("", '[[item]]\ntipo = "exercicio"\ninstrumento = "voz"\ngraus = [1, 2]\n'
+         'duracoes = [1]\n', "mesmo tamanho"),
+    ("", '[[item]]\ntipo = "exercicio"\nforma = { 6 = [5, 8], 5 = [5, 7] }\n'
+         'acordes = ["H7"]\n', "acorde"),
+    ('meta = 300', '[[item]]\ntipo = "texto"\ntexto = "x"\n', "meta"),
+    ("", "", "nenhum [[item]]"),
+])
+def test_manifesto_com_problemas(extra, items, msg):
+    folder = _atividade(os.path.join(tempfile.mkdtemp(), "at"), extra, items)
+    with pytest.raises(A.ActivityError) as e:
+        A.load(folder)
+    assert msg in str(e.value), str(e.value)
+
+
+def test_zip_perigoso_e_rejeitado(st):
+    st.use(st.create_profile("Ana").id)
+    d = tempfile.mkdtemp()
+    z = os.path.join(d, "mal.zip")
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("atividade.toml", 'titulo = "x"\n[[item]]\ntipo = "texto"\ntexto = "x"\n')
+        f.writestr("../../fora.pdf", b"%PDF")
+    with pytest.raises(A.ActivityError, match="perigoso"):
+        A.import_zip(z, st)
+    assert not os.path.exists(os.path.join(os.path.dirname(d), "fora.pdf"))
+    z2 = os.path.join(d, "naoe.zip")
+    with zipfile.ZipFile(z2, "w") as f:
+        f.writestr("vocals.ogg", b"x")
+    assert not A.is_activity_zip(z2)
+    with pytest.raises(A.ActivityError, match="não é uma atividade"):
+        A.import_zip(z2, st)
+    # código e arquivos desconhecidos são ignorados
+    z3 = os.path.join(d, "com_py.zip")
+    with zipfile.ZipFile(z3, "w") as f:
+        f.writestr("Semana/atividade.toml", 'titulo = "x"\n[[item]]\ntipo = "texto"\ntexto = "x"\n')
+        f.writestr("Semana/virus.py", "import os")
+    act = A.import_zip(z3, st)
+    assert not os.path.exists(os.path.join(act.folder, "virus.py"))
+
+
+def test_importar_progresso_e_entrega(st):
+    ana = st.use(st.create_profile("Ana").id)
+    src = _atividade(os.path.join(tempfile.mkdtemp(), "Semana 3"))
+    # resultado ANTES de importar não conta para a atividade
+    st.add_result("ex:g-penta-la", "guitarra", 0, "intermediario", 95, 99, variant="bpm=70",
+                  when=1.0)
+    z = _zip(src)
+    assert z.endswith("semana-3.zip") and A.is_activity_zip(z)
+    act = A.import_zip(z, st)
+    assert os.path.exists(os.path.join(act.folder, "material", "apostila.pdf"))
+    assert act.progress(st) == (0, 6)
+    pen = act.items[2]
+    assert pen.status(st)["best"] is None
+    st.add_result("ex:g-penta-la", "guitarra", 0, "avancado", 78, 85, variant="bpm=70")
+    stt = pen.status(st)
+    assert not stt["done"] and round(stt["best"].nota) == 78               # meta 80
+    st.add_result("ex:g-penta-la", "guitarra", 0, "intermediario", 83, 88, variant="bpm=70")
+    assert pen.status(st)["done"]
+    st.set_seen(act.id, act.items[1].key)
+    assert act.progress(st) == (2, 6)
+    # reimportar (o professor mandou de novo) mantém o progresso
+    act2 = A.import_zip(z, st)
+    assert act2.id == act.id and act2.progress(st) == (2, 6)
+    assert len(A.load_all(st)) == 1
+    # outro aluno não vê a atividade
+    st.use(st.create_profile("Bia").id)
+    assert A.load_all(st) == []
+    st.use(ana.id)
+    # entrega
+    out = tempfile.mkdtemp()
+    path = A.export_report(act2, st, out)
+    text = open(path, encoding="utf-8").read()
+    assert "Ana" in text and "Semana 3" in text and "<b>83</b>" in text
+    reps = A.read_reports(out)
+    assert reps[0]["concluidos"] == 2 and reps[0]["aluno"] == "Ana"
+    csv_path = os.path.join(out, "notas.csv")
+    summary = A.summarize_reports(out, csv_path)
+    assert "Semana 3 — Ana: 2/6" in summary and os.path.exists(csv_path)
+    st.remove_activity(act.id)
+    assert A.load_all(st) == [] and not os.path.exists(act2.folder)
+
+
+def test_biblioteca_ignora_zip_de_atividade(st):
+    from openjam.library import scan
+    d = tempfile.mkdtemp()
+    _zip(_atividade(os.path.join(d, "src", "Semana 3")))
+    shutil.move(os.path.join(d, "src", "semana-3.zip"), os.path.join(d, "semana-3.zip"))
+    shutil.rmtree(os.path.join(d, "src"))
+    es = scan([d], cache_file=os.path.join(d, "c.json"), with_demo=False)
+    assert es == []
+    found = A.find_zips([d])
+    assert [f["titulo"] for f in found] == ["Semana 3"] and found[0]["professor"] == "Alisson"
+
+
+def test_nova_atividade_interativa(st):
+    d = tempfile.mkdtemp()
+    answers = iter([
+        "Escalas", "Alisson", "guitarra", "", "",          # cabeçalho (prazo vazio, meta 70)
+        "1", "Afine a guitarra",                            # texto
+        "4", "g-penta-mi", "60", "",                        # exercício do OpenJam
+        "5", "Riff em Mi", "iniciante",                     # exercício novo de guitarra
+        "0 3", "0 2", "0 2", "0 2", "0 3", "0 3",           # forma (pentatônica aberta)
+        "Mi", "Em D", "rock", "", "colcheia", "", "",
+        "7", os.path.join(EX, "ode_alegria.mid"), "Ode", "1", "80", "",   # partitura
+        "0",
+    ])
+    out = os.path.join(d, "escalas.zip")
+    said = []
+    path = A.interactive_new(out, ask=lambda _p: next(answers), say=said.append)
+    assert path == out
+    tmp = tempfile.mkdtemp()
+    A.safe_extract(out, tmp)
+    act = A.load(tmp)
+    assert [i.kind for i in act.items] == ["texto", "exercicio", "exercicio", "musica"]
+    assert act.items[1].exercise.bpm == 60
+    assert act.items[2].exercise.shape[6] == [0, 3]
+    assert act.items[3].tempo_factor == 0.8
+
+
+# ------------------------------------------------------------------- telas
+def test_tela_de_perfis(st):
+    from openjam.profile_screen import ProfileScreen
+    pygame.init()
+    screen = pygame.Surface((1280, 720))
+    st.ensure_default({})
+    ps = ProfileScreen(st)
+    ps.init_fonts()
+    ps.draw(screen)
+    assert ps.handle_key(pygame.K_n) is None and ps.editing == "novo"
+    ps.handle_event(pygame.event.Event(pygame.TEXTINPUT, text="n"))      # o N que abriu
+    for ch in "Bia":
+        ps.handle_event(pygame.event.Event(pygame.TEXTINPUT, text=ch))
+    ps.draw(screen)
+    got = ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    assert isinstance(got, S.Profile) and got.name == "Bia" and st.current.name == "Bia"
+    ps.reload(got.id)
+    ps.handle_key(pygame.K_DELETE)
+    assert ps.confirm_delete
+    ps.draw(screen)
+    ps.handle_key(pygame.K_s)
+    assert [p.name for p in st.profiles()] == ["Padrão"]
+    assert ps.handle_key(pygame.K_ESCAPE) == "quit"
+    out = os.environ.get("OPENJAM_PERFIS_PNG")
+    if out:
+        st.create_profile("Ana Clara"); st.create_profile("João"); ps.reload()
+        ps.draw(screen); pygame.image.save(screen, out)
+
+
+def test_menu_com_atividade(st):
+    from openjam.activities import Activity, Item
+    from openjam.menu import Menu
+    pygame.init()
+    screen = pygame.Surface((1280, 720))
+    st.use(st.create_profile("Ana").id)
+    A.import_zip(_zip(_atividade(os.path.join(tempfile.mkdtemp(), "Semana 3"))), st)
+    st.add_result("ex:g-penta-la", "guitarra", 0, "intermediario", 88, 90)   # ★ na lista
+    m = Menu([], [], store=st)
+    m.init_fonts()
+    m.set_instrument(1)
+    m.set_mode("estudar")
+    assert settings.get("modo") == "estudar" and st.current.prefs["instrumento"] == "guitarra"
+    assert isinstance(m.items[0], Activity) and m.items[0].title == "Semana 3"
+    m.draw(screen)
+    if os.environ.get("OPENJAM_ATIV_PNG"):
+        pygame.image.save(screen, os.environ["OPENJAM_ATIV_PNG"].replace(".png", "_lista.png"))
+    assert m.handle_key(pygame.K_RETURN) is None and m.open_act is not None
+    assert isinstance(m.selected, Item) and m.selected.kind == "video"   # 1º não feito
+    m.handle_key(pygame.K_SPACE)                                         # marca visto
+    assert m.selected.status(st)["done"]
+    m.draw(screen)
+    m.handle_key(pygame.K_DOWN)
+    assert m.selected.kind == "exercicio" and m.handle_key(pygame.K_RETURN) == "play"
+    m.draw(screen)
+    if os.environ.get("OPENJAM_ATIV_PNG"):
+        pygame.image.save(screen, os.environ["OPENJAM_ATIV_PNG"])
+    for _ in range(3):
+        m.handle_key(pygame.K_DOWN)
+    assert m.selected.kind == "musica"
+    m.draw(screen)
+    m.handle_key(pygame.K_e)                                             # entrega
+    assert "Entrega salva" in m.message[0]
+    m.handle_key(pygame.K_ESCAPE)
+    assert m.open_act is None and isinstance(m.selected, Activity)
+    m.handle_key(pygame.K_DELETE)
+    assert m.confirm_remove
+    m.draw(screen)
+    m.handle_key(pygame.K_ESCAPE)                                       # cancela
+    assert not m.confirm_remove and m.activities
+    m.handle_key(pygame.K_F7)
+    assert m.picker is not None
+    m.draw(screen)
+    m.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert m.picker is None
+    assert m.handle_key(pygame.K_F6) == "trocar_aluno"
+    # sessão: o item da atividade vira uma partida com a exigência/voz do professor
+    from openjam.session import prepare
+    it = m.activities[0].items[5]
+    play = prepare(it, "guitarra", "iniciante", st)
+    assert play.voice == 0 and play.base.startswith("sha1:") and play.variant == "andamento=0.5"

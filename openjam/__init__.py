@@ -5,3 +5,4 @@ import os as _os
 # o atalho openjam.desktop — e o ícone. Precisa estar definido antes do pygame.init().
 _os.environ.setdefault("SDL_VIDEO_WAYLAND_WMCLASS", "openjam")
 _os.environ.setdefault("SDL_VIDEO_X11_WMCLASS", "openjam")
+__version__ = "0.2.0"

@@ -1,7 +1,9 @@
 """Preferências do usuário (nível, latência calibrada...), num JSON simples em
 ~/.config/openjam/config.json (ou $XDG_CONFIG_HOME/openjam; OPENJAM_CONFIG troca o arquivo).
 
-Por enquanto um único perfil por computador; quando houver usuários, cada um terá o seu.
+O que é do ALUNO (nível, exigência, aba, instrumento) vai para o perfil escolhido, em
+`store` (SQLite); aqui fica o que é da MÁQUINA (latência calibrada, dispositivos). Sem
+perfil escolhido (linha de comando, testes antigos), tudo cai neste JSON como antes.
 """
 from __future__ import annotations
 
@@ -26,11 +28,27 @@ def load() -> dict:
         return {}
 
 
+def _profile_store():
+    from . import store
+    if store._store is not None and store._store.current is not None:
+        return store._store
+    return None
+
+
 def get(key: str, default: Any = None) -> Any:
+    from .store import PROFILE_KEYS
+    st = _profile_store() if key in PROFILE_KEYS else None
+    if st is not None:
+        return st.get_pref(key, default)
     return load().get(key, default)
 
 
 def put(key: str, value: Any) -> None:
+    from .store import PROFILE_KEYS
+    st = _profile_store() if key in PROFILE_KEYS else None
+    if st is not None:
+        st.put_pref(key, value)
+        return
     d = load()
     d[key] = value
     try:

@@ -103,6 +103,16 @@ _vx("v-meu", "iniciante", "Título", "resumo", "objetivo", ["dica"], 80, "Dó Mi
     lambda: _vocal([1, 3, 5, 3, 1], [1, 1, 1, 1, 4], keys=ladder(4)), order=4)
 ```
 
+## Atividades do professor
+
+Na mesma aba ficam as **atividades** que o professor envia em `.zip`, no topo da lista. Um
+exercício de atividade pode ser um destes daqui, com ajustes (`id = "g-penta-la"`, `bpm = 70`),
+ou um exercício **novo**, descrito com os mesmos parâmetros de `_gx`/`_vx` (forma, tônica,
+acordes, estilo, figura, grupos; graus, durações, escala, tonalidades). Formato completo em
+[`atividades.md`](atividades.md).
+
+As listas mostram **★** com o recorde do aluno em cada exercício, na exigência atual.
+
 ## Ideias para depois
 
 - **Chamada e resposta**: o OpenJam toca uma frase, você repete (canto e guitarra).

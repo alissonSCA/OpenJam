@@ -70,6 +70,7 @@ class AudioEngine:
         self.output_latency = 0.0
         self.stream = None
         self.backend = backend
+        self.sfx: list[list] = []         # efeitos avulsos (fanfarra do recorde): [áudio, pos]
         if backend == "sounddevice":
             try:
                 import sounddevice as sd
@@ -101,10 +102,36 @@ class AudioEngine:
         return max((len(t.data) for t in self.tracks), default=0) / self.sr
 
     # ------------------------------------------------------------- callback
+    def play_sfx(self, x: np.ndarray, gain: float = 1.0) -> None:
+        """Toca um som avulso (mono ou estéreo, float −1..1) por cima de tudo, mesmo com a
+        música parada — não mexe no relógio."""
+        x = np.asarray(x, np.float32)
+        if x.ndim == 1:
+            x = np.repeat(x[:, None], 2, axis=1)
+        with self._lock:
+            self.sfx.append([x * gain, 0])
+
+    def _mix_sfx(self, mix: np.ndarray, frames: int) -> None:
+        keep = []
+        for item in self.sfx:
+            x, p = item
+            seg = x[p:p + frames]
+            mix[: len(seg)] += seg
+            item[1] = p + frames
+            if item[1] < len(x):
+                keep.append(item)
+        self.sfx = keep
+
     def _callback(self, out, frames, t, status):
         with self._lock:
             if not self.running:
-                out.fill(0)
+                if self.sfx:
+                    mix = np.zeros((frames, 2), np.float32)
+                    self._mix_sfx(mix, frames)
+                    np.clip(mix, -1.0, 1.0, out=mix)
+                    out[:] = mix
+                else:
+                    out.fill(0)
                 return
             p = self._pos
             mix = np.zeros((frames, 2), np.float32)
@@ -115,6 +142,8 @@ class AudioEngine:
                 seg = tr.data[p:p + frames]
                 mix[: len(seg)] += seg * (g / 32768.0)
             mix *= self.master
+            if self.sfx:
+                self._mix_sfx(mix, frames)
             np.clip(mix, -1.0, 1.0, out=mix)
             out[:] = mix
             self._pos = p + frames
