@@ -572,6 +572,7 @@ class Menu:
         self.font_small = pygame.font.Font(f, 13)
         self.font_tiny = pygame.font.Font(f, 11)
         self.font_row = pygame.font.Font(fb, 18)
+        self.font_student = pygame.font.Font(fb, 24)
         self.font_mid = pygame.font.Font(f, 22)
         self.font_big = pygame.font.Font(fb, 40)
         icon = load_icon()
@@ -588,10 +589,15 @@ class Menu:
         open_ = self.font_big.render("Open", True, TEXT)
         jam = self.font_big.render("Jam", True, JAM)
         s.blit(open_, (x0, 26)); s.blit(jam, (x0 + open_.get_width(), 26))
-        sub = self.font.render("Escolha o instrumento e "
-                               + ("a atividade" if self.studying else "a música"), True, MUTED)
-        s.blit(sub, (x0 + open_.get_width() + jam.get_width() + 18, 46))
         self._draw_modes(s)
+        tx = x0 + open_.get_width() + jam.get_width() + 24
+        if self.store is not None and self.store.current is not None:
+            self._draw_student(s, tx)                 # o aluno, em destaque, ao lado do título
+        else:
+            sub = self.font.render("Escolha o instrumento e "
+                                   + ("a atividade" if self.studying else "a música"), True,
+                                   MUTED)
+            s.blit(sub, (tx - 6, 46))
 
         # instrumentos
         self._inst_rects = []
@@ -912,6 +918,7 @@ class Menu:
 
     def _draw_modes(self, s):
         """Abas Tocar / Estudar, à direita do título."""
+        self._profile_rect = None
         self._mode_rects = []
         x = W - 40
         for mode, name in reversed(MODES):
@@ -928,22 +935,45 @@ class Menu:
             x = r.left - 10
         k = self.font_small.render("F1", True, MUTED)
         s.blit(k, (x - k.get_width() - 4, 26 + 21 - k.get_height() / 2))
-        self._profile_rect = None
-        p = self.store.current if self.store is not None else None
-        if p is not None:
-            name = p.name if len(p.name) <= 16 else p.name[:15] + "…"
-            lab = self.font.render(name, True, TEXT)
-            kk = self.font_tiny.render("F6", True, MUTED)
-            wdt = 34 + lab.get_width() + kk.get_width() + 22
-            r = pygame.Rect(0, 0, wdt, 38)
-            r.topright = (x - k.get_width() - 22, 28)
-            pygame.draw.rect(s, (30, 33, 46), r, border_radius=19)
-            pygame.draw.rect(s, dim(p.rgb, 0.7), r, 2, border_radius=19)
-            from .profile_screen import draw_profile_avatar
-            draw_profile_avatar(s, self.store, p, (r.left + 19, r.centery), 26, self.font_tiny)
-            s.blit(lab, (r.left + 38, r.centery - lab.get_height() / 2))
-            s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
-            self._profile_rect = r
+
+    def _draw_student(self, s, x: int):
+        """Cartão do aluno no cabeçalho: avatar grande com o anel da meta semanal, nome,
+        sequência de dias e minutos da semana. Clique (ou F6) troca de aluno."""
+        from .avatar import draw_flame
+        from .profile_screen import GOAL_COLOR, draw_profile_avatar
+        p = self.store.current
+        size = 72
+        name = p.name if self.font_student.size(p.name)[0] <= 300 else p.name[:16] + "…"
+        lab = self.font_student.render(name, True, TEXT)
+        st = self.store.streak(p.id)
+        week = int(self.store.week_seconds(p.id) // 60)
+        goal = p.weekly_goal
+        if goal:
+            wk_txt = ("meta da semana batida!" if week >= goal
+                      else f"{week} de {goal} min nesta semana")
+            wk_col = GOAL_COLOR if week >= goal else MUTED
+        else:
+            wk_txt, wk_col = f"{week} min nesta semana", MUTED
+        wk = self.font_small.render(wk_txt, True, wk_col)
+        stx = self.font_small.render(f"{st.days} dia{'s' if st.days != 1 else ''}", True,
+                                     (255, 170, 70) if st.today else MUTED)
+        hint = self.font_tiny.render("F6 trocar de aluno", True, dim(MUTED, 0.8))
+        line2_w = 16 + stx.get_width() + 14 + wk.get_width()
+        width = size + 34 + max(lab.get_width(), line2_w, hint.get_width()) + 22
+        r = pygame.Rect(x - 6, 4, width, 84)
+        pygame.draw.rect(s, (28, 31, 44), r, border_radius=42)
+        pygame.draw.rect(s, dim(p.rgb, 0.7), r, 2, border_radius=42)
+        draw_profile_avatar(s, self.store, p, (r.left + 6 + size // 2 + 4, r.centery), size,
+                            self.font_mid)
+        tx = r.left + size + 30
+        s.blit(lab, (tx, r.top + 8))
+        y2 = r.top + 40
+        draw_flame(s, (tx + 6, y2 + 8), 15,
+                   *(() if st.today else ((120, 120, 140), (170, 170, 185))))
+        s.blit(stx, (tx + 16, y2))
+        s.blit(wk, (tx + 16 + stx.get_width() + 14, y2))
+        s.blit(hint, (tx, r.top + 62))
+        self._profile_rect = r
 
     def _wrap(self, text: str, font, width: int) -> list[str]:
         out, cur = [], ""
