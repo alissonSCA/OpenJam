@@ -240,7 +240,8 @@ que têm `in` maior que zero. No Linux, o mesmo aparelho costuma aparecer de dua
 | `...monitor` | `23 alsa_output....monitor` | **Não** é microfone: é o que está **saindo** nas caixas/fones. Evite. |
 | Webcam, HDMI | `EMEET SmartCam`, `HDMI` | Microfone da webcam (serve num aperto); HDMI não tem entrada. |
 
-Os números mudam quando você liga/desliga aparelhos; dá para usar **parte do nome**, que é estável:
+Os números mudam quando você liga/desliga aparelhos; dá para usar **parte do nome**, que é estável
+(até o número de série que alguns aparelhos têm no nome, ex. `--dispositivo 4250323033333313`):
 
 ```bash
 python -m openjam musica --dispositivo alsa_input.usb-HD-II            # entrada: a interface
@@ -502,6 +503,8 @@ openjam/
   assets/avatar/  itens de avatar que vêm com o programa
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
+ferramentas/      ferramentas de desenvolvimento (fora do pacote): testar microfone, medir a
+                  leitura de notas com caixa + microfone — ver ferramentas/README.md
 ```
 
 Fluxo em tempo real (60 vezes por segundo, para cada cantor):
@@ -524,11 +527,16 @@ python -m pytest tests          # ou: python tests/test_openjam.py && python tes
 python tests/render_preview.py  # gera capturas da interface com um "cantor" simulado
 ```
 
+Para conferir um microfone ou medir a leitura de notas com som de verdade (caixa → sala →
+microfone), use as ferramentas em [`ferramentas/`](ferramentas/README.md); os resultados medidos
+ficam em [`docs/deteccao.md`](docs/deteccao.md).
+
 Cobrem: precisão do YIN; UltraStar (dueto, notas douradas, freestyle); MusicXML (duas vozes na
 mesma pauta, ligadura, acorde, andamento); ida e volta MIDI/UltraStar; pontuação (afinado,
 desafinado, oitava abaixo, voz errada); extração de melodia; faixas separadas (nomes, manifesto,
 zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes);
-guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,
+leitura de notas numa sala simulada (atraso, caixa sem graves, eco, ruído; voz, fundamental fraca,
+vibrato e corda pinçada); guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,
 latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético; alunos (preferências
 por aluno, migração), recordes (1º resultado, empate, recorde da máquina, trecho pulado),
 atividades (manifesto, exercícios novos, erros, zip malicioso, importação, progresso, entrega,
