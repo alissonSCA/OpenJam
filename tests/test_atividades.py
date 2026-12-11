@@ -598,3 +598,26 @@ def test_pacote_de_exercicios_pela_linha_de_comando(st, capsys):
     assert [a.title for a in acts] == ["Exercícios de canto — Iniciante"]
     assert acts[0].for_instrument("voz") and not acts[0].for_instrument("guitarra")
     assert main(["--instalar-itens", os.path.join(EX, "ode_alegria.mid")]) == 1
+
+
+def test_importar_nao_trava_a_janela(st):
+    """Importar e carregar rodam numa thread; a janela continua respondendo."""
+    import time as _t
+    from openjam.menu import Menu
+    pygame.init()
+    screen = pygame.display.set_mode((1280, 720))
+    st.use(st.create_profile("Ana").id)
+    m = Menu([], [], store=st)
+    m.init_fonts()
+    m._screen, m.closed = screen, False
+    t0 = _t.perf_counter()
+    act = m.busy("teste", lambda: A.import_zip("openjam:guitarra-avancado", st))
+    assert act.title.startswith("Exercícios de guitarra") and _t.perf_counter() - t0 < 2
+    with pytest.raises(A.ActivityError):
+        m.busy("teste", lambda: A.import_zip("openjam:nao-existe", st))
+    # conferir uma atividade não gera o áudio do acompanhamento (era o que travava)
+    t0 = _t.perf_counter()
+    for _ in range(5):
+        A.load_all(st)
+    assert _t.perf_counter() - t0 < 1.0
+    pygame.display.quit()

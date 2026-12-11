@@ -488,13 +488,14 @@ def _menu(a) -> int:
                     return 0
                 screen = pygame.display.get_surface()
                 continue
-            menu.draw(screen, loading=f"Carregando “{entry.title}”…")
-            pygame.display.flip()
-            pygame.event.pump()
             try:
                 level = a.nivel or menu.level
-                play = prepare(entry, menu.instrument_id, level, st, a.audio, a.letra,
-                               demo=_demo)
+                # carregar (faixas, análise de gravações) numa thread: a janela segue viva
+                play = menu.busy(f"Carregando “{entry.title}”…",
+                                 lambda: prepare(entry, menu.instrument_id, level, st, a.audio,
+                                                 a.letra, demo=_demo), screen)
+                if menu.closed:
+                    return 0
                 song = play.song
                 if a.transpor:
                     song.transpose(a.transpor)

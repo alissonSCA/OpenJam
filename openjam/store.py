@@ -191,7 +191,9 @@ class Store:
     def __init__(self, path: Optional[str] = None):
         self.path = path or os.path.join(data_dir(), "openjam.sqlite")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        self.db = sqlite3.connect(self.path)
+        # check_same_thread=False: importar/carregar roda numa thread enquanto a janela desenha
+        # (o sqlite3 do Python é "serialized": a conexão pode ser compartilhada)
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)

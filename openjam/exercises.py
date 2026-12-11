@@ -102,10 +102,13 @@ class Exercise:
         return all(w in hay for w in fold(query).split())
 
     # ------------------------------------------------------------------
-    def build(self, sr: int = 44100, seconds: float = TARGET_SECONDS) -> Song:
-        """`seconds`: duração aproximada (na guitarra o ciclo se repete até chegar nela)."""
+    def build(self, sr: int = 44100, seconds: float = TARGET_SECONDS,
+              audio: bool = True) -> Song:
+        """`seconds`: duração aproximada (na guitarra o ciclo se repete até chegar nela).
+        `audio=False`: só as notas, sem sintetizar o acompanhamento (para conferir um
+        exercício sem gastar tempo — é o acompanhamento que pesa)."""
         items, chords = self._build(seconds * self.bpm / 60.0)
-        return make_song(self, items, chords, sr)
+        return make_song(self, items, chords, sr, audio)
 
 
 # ---------------------------------------------- montagem de notas e da Song
@@ -126,7 +129,8 @@ def _close_on(items: list, min_beats: float = 2.0, bars_multiple: int = 1) -> li
     return items
 
 
-def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100) -> Song:
+def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100,
+              audio: bool = True) -> Song:
     """Notas + cifras (um acorde por compasso) → Song com acompanhamento e metrônomo."""
     spb = 60.0 / ex.bpm
     start = PRE + 4 * spb                      # 1 compasso de contagem
@@ -169,7 +173,7 @@ def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100) -> 
                 ("Metrônomo", click_track(ex.bpm, start, bars, sr), "metronomo")]
 
     song.backing_fn = backing
-    song.audio_tracks = backing(0)
+    song.audio_tracks = backing(0) if audio else []
     song.guide_gain = GUIDE_GAIN.get(ex.instrument, 1.0)
     return song
 

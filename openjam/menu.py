@@ -288,10 +288,40 @@ class Menu:
         self.picker = find_zips(self.dirs) + mine + other
         self.picker_sel = 0
 
+    def busy(self, label: str, fn, screen: Optional[pygame.Surface] = None):
+        """Roda `fn()` numa thread e, enquanto isso, mantém a janela viva (desenha "label…" e
+        atende o sistema) — sem isso o sistema acha que o programa travou e oferece fechá-lo.
+        Devolve o resultado de fn ou levanta a exceção dela. Fechar a janela no meio espera
+        a tarefa terminar e devolve 'quit' via `self.closed`."""
+        screen = screen or getattr(self, "_screen", None)
+        if screen is None:                       # sem janela (testes, linha de comando)
+            return fn()
+        import threading
+        box: dict = {}
+
+        def work():
+            try:
+                box["ok"] = fn()
+            except BaseException as e:          # repassa para a thread principal
+                box["err"] = e
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+        clock = pygame.time.Clock()
+        while th.is_alive():
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    self.closed = True
+            self.draw(screen, loading=label)
+            pygame.display.flip()
+            clock.tick(30)
+        if "err" in box:
+            raise box["err"]
+        return box.get("ok")
+
     def import_path(self, path: str):
         from .activities import ActivityError, import_zip
         try:
-            act = import_zip(path, self.store)
+            act = self.busy("Importando a atividade…", lambda: import_zip(path, self.store))
         except ActivityError as e:
             print(f"Não consegui importar {path}:\n{e}")
             first = str(e).splitlines()[0]
@@ -1169,6 +1199,8 @@ class Menu:
         """Mostra o menu até o usuário escolher uma música (ou sair → None).
         Devolve a string "afinador" se pedirem o afinador (F2, na guitarra)."""
         self.init_fonts()
+        self._screen = screen
+        self.closed = False
         self._best_cache.clear()              # pode ter recorde novo desde a última vez
         pygame.display.set_caption("OpenJam" + (f" — {self.store.current.name}"
                                                 if self.store and self.store.current else ""))
@@ -1187,6 +1219,8 @@ class Menu:
                     if act in ("afinador", "calibrar", "trocar_aluno"):
                         self.error = ""
                         return act          # type: ignore[return-value]
+                if self.closed:             # fecharam a janela durante uma tarefa
+                    return None
                 self.draw(screen)
                 pygame.display.flip()
                 fps.tick(30)

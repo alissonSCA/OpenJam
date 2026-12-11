@@ -708,7 +708,8 @@ def _check_item(item: Item, where: str, check_files: bool) -> None:
                 raise ActivityError(f"{where}: instrumento deve ser guitarra ou voz")
     elif item.kind == "exercicio":
         item.exercise = make_exercise(sp, where, item.activity.instrument or "guitarra")
-        item.exercise.build(seconds=float(sp.get("duracao", 90)))     # gera de verdade
+        # gera as notas de verdade (pega forma/graus impossíveis), sem o áudio do acompanhamento
+        item.exercise.build(seconds=float(sp.get("duracao", 90)), audio=False)
         d = float(sp.get("duracao", 90))
         if not 15 <= d <= 600:
             raise ActivityError(f"{where}: duracao de 15 a 600 segundos")
