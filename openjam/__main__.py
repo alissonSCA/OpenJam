@@ -100,6 +100,9 @@ def main(argv=None):
     ap.add_argument("--info", action="store_true", help="mostra as vozes do arquivo e sai")
     ap.add_argument("--simular", metavar="WAV", help="usa um WAV como se fosse o microfone")
     ap.add_argument("--simular2", metavar="WAV", help="(dueto) WAV para o cantor 2")
+    ap.add_argument("--gravar-sessao", nargs="?", const="sessoes", metavar="PASTA",
+                    help="grava a voz e o que o app leu, quadro a quadro, para comparar depois "
+                         "com ferramentas/comparar_sessao.py (padrão: ./sessoes)")
     ap.add_argument("--sem-som", action="store_true", help="não toca guia nem acompanhamento")
     ap.add_argument("--guia", choices=["0", "1", "2"], default=None,
                     help="voz-guia: 0 desligada, 1 só sua voz, 2 todas "
@@ -464,6 +467,10 @@ def _make_app(a, song, instrument=None, level=None, voice=None):
               tolerance=a.tolerancia, engine=engine, level=level or _level(a),
               second_input=inp2, voice2=a.voz2 - 1, instrument=instrument)
     app.transpose = a.transpor
+    if getattr(a, "gravar_sessao", None):
+        from .sessao import SessionRecorder
+        SessionRecorder(a.gravar_sessao, sr).attach(app)
+        print(f"Gravando a sessão (voz + leitura do app) em {a.gravar_sessao}/")
     return app
 
 

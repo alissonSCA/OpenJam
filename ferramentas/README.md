@@ -76,3 +76,32 @@ Mostra, por trecho e no total: pontuação, voz pega, falso (altura inventada se
 sala), certo (±50 cents da anotação), oitava, ruído (o tremido que o detector põe por cima da
 voz) e saltos/s (saltos de >100 cents que a voz não deu). O gráfico mostra os 3 piores trechos
 com a anotação e as três curvas.
+
+## `comparar_sessao.py` — cantando a música de verdade, no jogo
+
+Grave uma sessão com o app e compare depois:
+
+```bash
+python -m openjam musica.txt --dispositivo "microfone" --gravar-sessao   # canta; ao sair grava
+python ferramentas/comparar_sessao.py sessoes/2026-12-11_193000_Minha_musica
+```
+
+`--gravar-sessao [PASTA]` (padrão `./sessoes`) guarda, do cantor 1: o áudio bruto do microfone
+(`voz.flac`), quando cada bloco chegou no relógio da música (`blocos.csv`), cada quadro que o
+app analisou — com quantas amostras já tinham chegado, altura e confiança do YIN, altura
+mostrada, desvio e nota-alvo (`quadros.csv`) — e a música, as notas, a latência, a tolerância,
+os eventos (recomeçar/pular) e o resultado (`sessao.json`). Funciona também pelo menu.
+
+A comparação responde:
+
+1. **O app analisou o áudio direito?** quadros por segundo, buracos (tela travada) e se
+   reanalisar as mesmas amostras dá a mesma altura (tem de dar 100%).
+2. **A pontuação bate?** a do app × a mesma conta com os quadros gravados × com a gravação
+   inteira reanalisada sem perder quadros.
+3. **A latência está certa?** a latência que melhor encaixa esta voz nas notas. Costuma ficar
+   ~25 ms acima da real (o app marca a altura no fim da janela de 46 ms); bem mais longe que
+   isso, recalibre (F3) — ou você entra sistematicamente atrasado/adiantado.
+4. **Onde você errou?** desvio mediano por nota, quanto da nota você cantou e quando entrou.
+
+Gera `comparacao_notas.csv` e `comparacao_N.png` (notas-alvo, sua voz reanalisada e o que o app
+mostrou, 15 s por linha) na pasta da sessão. Com recomeços, analisa a última tomada.
