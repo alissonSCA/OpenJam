@@ -86,18 +86,47 @@ def test_exercicios_viram_musicas_com_acompanhamento_e_compassos_inteiros():
         assert song.beats[0][0] < start                     # contagem antes das notas
 
 
+def test_exercicios_repetem_a_escala_por_cerca_de_minuto_e_meio():
+    for ex in exercises_for("guitarra"):
+        song = ex.build()
+        assert 80 < song.duration < 115, (ex.id, song.duration)
+        ns = song.voices[0].notes
+        # ciclos emendados: a nota inicial volta várias vezes, sem repetir na emenda
+        first = ns[0].midi
+        assert sum(n.midi == first for n in ns) >= 3, ex.id
+        if ex.id not in ("g-penta-la-dupla", "g-penta-la-3", "g-penta-la-4"):
+            assert all(a.midi != b.midi for a, b in zip(ns, ns[1:])), ex.id
+    for ex in exercises_for("voz"):
+        assert ex.build().duration > 55, ex.id
+    assert find("g-penta-la").build(seconds=30).duration < 40     # duração configurável
+
+
+def test_guia_fica_baixa_nos_exercicios():
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+    song = find("g-penta-la").build()
+    app = App(song, FileInput(np.zeros(SR, np.float32), SR), engine=AudioEngine(SR, "null"),
+              instrument="guitarra")
+    guia = [t for t in app.engine.tracks if t.kind == "guia"]
+    assert guia and guia[0].gain < 0.3
+    acc = app.engine.get("Acompanhamento")
+    assert guia[0].gain < acc.gain
+
+
 def test_blues_fecha_os_12_compassos():
     song = find("g-blues-la").build()
     cs = [c for _t, c in song.chords]
-    assert len(cs) == 12 and cs[4] == "D7" and cs[8] == "E7" and cs[-1] == "A7"
+    assert len(cs) % 12 == 0 and cs[4] == "D7" and cs[8] == "E7" and cs[-1] == "A7"
+    assert cs[12:24] == cs[:11] + ["E7"]                     # a forma se repete inteira
 
 
 def test_vocalises_sobem_meio_tom_com_o_acorde():
     song = find("v-cinco-notas").build()
     cs = [c for _t, c in song.chords]
-    assert cs[0] == "C" and "C#" in cs and "D" in cs and cs[-1] == "Eb"
+    assert cs[0] == "C" and "C#" in cs and "F" in cs and cs[-1] == "C"
     firsts = [n.midi for n in song.voices[0].notes[::9]]
-    assert firsts == [60, 61, 62, 63]
+    assert firsts == [60, 61, 62, 63, 64, 65, 64, 63, 62, 61, 60]   # sobe e desce
 
 
 def test_acordes_e_backing():

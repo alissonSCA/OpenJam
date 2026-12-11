@@ -33,6 +33,9 @@ LEVEL_NAMES = {"iniciante": "Iniciante", "intermediario": "Intermediário",
 LEVEL_COLORS = {"iniciante": (90, 210, 120), "intermediario": (250, 200, 70),
                 "avancado": (255, 105, 105)}
 PRE = 0.5            # segundos de silêncio antes da contagem
+TARGET_SECONDS = 90  # a escala se repete até o exercício durar ~1,5 min
+# volume da guia sintetizada nos exercícios: baixo, para não encobrir o instrumento de verdade
+GUIDE_GAIN = {"guitarra": 0.22, "voz": 0.45}
 
 
 def fret_midi(string: int, fret: int) -> int:
@@ -99,8 +102,9 @@ class Exercise:
         return all(w in hay for w in fold(query).split())
 
     # ------------------------------------------------------------------
-    def build(self, sr: int = 44100) -> Song:
-        items, chords = self._build()
+    def build(self, sr: int = 44100, seconds: float = TARGET_SECONDS) -> Song:
+        """`seconds`: duração aproximada (na guitarra o ciclo se repete até chegar nela)."""
+        items, chords = self._build(seconds * self.bpm / 60.0)
         return make_song(self, items, chords, sr)
 
 
@@ -166,6 +170,7 @@ def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100) -> 
 
     song.backing_fn = backing
     song.audio_tracks = backing(0)
+    song.guide_gain = GUIDE_GAIN.get(ex.instrument, 1.0)
     return song
 
 
@@ -176,35 +181,48 @@ def shape_notes(shape: dict[int, list[int]]) -> list[tuple[int, int, int]]:
     return sorted(out, key=lambda x: (x[0], -x[1]))
 
 
+# Um CICLO é o desenho uma vez, sem a nota de chegada: sobe e desce e para logo antes da
+# nota inicial, para o ciclo seguinte emendar sem repetir nota. No fim entra a nota final.
 def up_down(seq: list) -> list:
-    return seq + seq[-2::-1]
+    """Ciclo sobe-desce: 1 2 … N … 2 (o próximo ciclo recomeça no 1)."""
+    return seq + seq[-2:0:-1]
 
 
 def groups(seq: list, n: int) -> list:
-    """Sequência em grupos: 1-2-3, 2-3-4, … subindo; depois o mesmo descendo."""
+    """Ciclo em grupos: 1-2-3, 2-3-4, … subindo; depois descendo até o grupo que
+    termina na 2ª nota (o próximo ciclo recomeça no 1)."""
     up = [x for i in range(len(seq) - n + 1) for x in seq[i:i + n]]
-    rev = seq[::-1]
+    rev = seq[::-1][:-1]
     down = [x for i in range(len(rev) - n + 1) for x in rev[i:i + n]]
-    return up + down + [seq[0]]
+    return up + down
 
 
-def _gitems(seq: list, beats: float, repeat: int = 1, each: int = 1,
+def _cycle(cycle: list, beats: float, each: int = 1) -> list:
+    """(midi, corda, casa) → itens com a mesma duração (`each` vezes cada nota)."""
+    return [(m, beats, s, f) for m, s, f in cycle for _ in range(each)]
+
+
+def _repeat(cycle_items: list, final: tuple, target_beats: float,
             bars_multiple: int = 1) -> list:
-    """(midi, corda, casa) → itens com a mesma duração; termina numa nota longa."""
-    items = []
-    for _ in range(repeat):
-        for m, s, f in seq:
-            for _ in range(each):
-                items.append((m, beats, s, f))
-    return _close_on(items, bars_multiple=bars_multiple)
+    """Repete o ciclo até `target_beats` e fecha na nota final, longa."""
+    per = sum(it[1] for it in cycle_items)
+    n = max(1, round(target_beats / per))
+    return _close_on(cycle_items * n + [final], bars_multiple=bars_multiple)
 
 
 def _gx(id, level, title, subtitle, goal, tips, bpm, style, shape, root_pc, chords,
-        make: Callable[[list], list], order: int) -> Exercise:
+        beats: float, order: int, each: int = 1, group: int = 0,
+        bars_multiple: int = 1) -> Exercise:
+    """Exercício de escala: a forma `shape` em ciclos sobe-desce (ou em grupos de `group`
+    notas), `beats` tempos por nota, repetida até a duração-alvo."""
     seq = shape_notes(shape)
+    cyc = groups(seq, group) if group else up_down(seq)
+    m0, s0, f0 = seq[0]
 
-    def build():
-        return make(seq), chords
+    def build(target_beats: float):
+        items = _repeat(_cycle(cyc, beats, each), (m0, beats, s0, f0), target_beats,
+                        bars_multiple)
+        return items, chords
     return Exercise(id, "guitarra", level, title, subtitle, goal, tips, bpm, style, build,
                     shape=shape, root_pc=root_pc, order=order)
 
@@ -227,13 +245,10 @@ ARPEJOS = [("Am", (57, 60, 64, 69, 64, 60, 57, 52)), ("G", (55, 59, 62, 67, 62, 
            ("F", (53, 57, 60, 65, 60, 57, 53, 48)), ("E", (52, 56, 59, 64, 59, 56, 52, 47))]
 
 
-def _arpejos(_seq) -> list:
+def _arpejos(target_beats: float) -> list:
     from .guitar import assign_frets
-    items = []
-    for _ in range(2):
-        for _name, ms in ARPEJOS:
-            items += [(m, 0.5, None, None) for m in ms]
-    items.append((57, 4.0, None, None))
+    cycle = [(m, 0.5, None, None) for _name, ms in ARPEJOS for m in ms]
+    items = _repeat(cycle, (57, 0.5, None, None), target_beats)
     # corda/casa pela digitação automática (a mão acompanha os acordes perto da 5ª casa)
     notes = [Note(i, i + 1, float(m)) for i, (m, *_r) in enumerate(items)]
     assign_frets(notes)
@@ -254,7 +269,7 @@ def guitar_exercises() -> list[Exercise]:
              "Palhetada alternada: para baixo, para cima, para baixo…",
              "As notas douradas são Mi, a tônica: repare onde elas caem."],
             70, "rock", PENTA_MI_ABERTA, E, ROCK_MI,
-            lambda s: _gitems(up_down(s), 1.0, repeat=1), 1),
+            1.0, 1),
         _gx("g-penta-la", "iniciante", "Pentatônica menor de Lá (casa 5)",
             "Forma 1 da pentatônica · rock em Lá menor",
             "A forma mais usada em solos de rock e blues. Dedo 1 na casa 5, dedo 3/4 na 7/8.",
@@ -262,7 +277,7 @@ def guitar_exercises() -> list[Exercise]:
              "Mantenha a mão parada na posição: só os dedos se movem.",
              "Quando soar fácil, suba o nível de exigência (F4 no menu)."],
             80, "rock", PENTA_LA_5, A, ROCK_LA,
-            lambda s: _gitems(up_down(s), 1.0), 2),
+            1.0, 2),
         _gx("g-maior-sol", "iniciante", "Escala maior de Sol (aberta)",
             "Escala maior · duas oitavas · pop em Sol",
             "Do Sol grave (6ª corda, casa 3) ao Sol agudo (1ª corda, casa 3) e de volta.",
@@ -270,7 +285,7 @@ def guitar_exercises() -> list[Exercise]:
              "Cante o nome das notas enquanto toca: ajuda a decorar o braço.",
              "O Fá# (4ª corda, casa 4) é a nota que mais escapa — dedo 4."],
             85, "pop", MAIOR_SOL_ABERTA, G, ["G", "D", "Em", "C"],
-            lambda s: _gitems(up_down(s), 1.0), 3),
+            1.0, 3),
         _gx("g-penta-la-dupla", "iniciante", "Palhetada alternada na pentatônica",
             "Pentatônica de Lá · cada nota 2× em colcheias · rock em Lá menor",
             "Duas palhetadas por nota (baixo-cima) num andamento tranquilo: a base da velocidade.",
@@ -278,7 +293,7 @@ def guitar_exercises() -> list[Exercise]:
              "Movimento pequeno: a palheta mal sai da corda.",
              "Se perder o tempo, deixe passar e entre de novo no próximo compasso."],
             70, "rock", PENTA_LA_5, A, ROCK_LA,
-            lambda s: _gitems(up_down(s), 0.5, each=2), 4),
+            0.5, 4, each=2),
         # ------------------------------------------------------ intermediário
         _gx("g-penta-la-3", "intermediario", "Pentatônica de Lá em grupos de 3",
             "Sequência 1-2-3, 2-3-4… em colcheias · rock em Lá menor",
@@ -287,7 +302,7 @@ def guitar_exercises() -> list[Exercise]:
              "Comece com a exigência em Iniciante até a sequência sair sem pensar.",
              "Depois, invente: troque a ordem dentro do grupo (3-2-1)."],
             90, "rock", PENTA_LA_5, A, ROCK_LA,
-            lambda s: _close_on([(m, 0.5, st, f) for m, st, f in groups(s, 3)]), 10),
+            0.5, 10, group=3),
         _gx("g-blues-la", "intermediario", "Escala blues de Lá",
             "Pentatônica + blue note (Mi♭) · blues em Lá, 12 compassos",
             "A pentatônica com a 'blue note' (5ª diminuta): o som do blues. 12 compassos.",
@@ -295,7 +310,7 @@ def guitar_exercises() -> list[Exercise]:
              "Repare na troca de acorde no compasso 5 (Ré7) e no 9 (Mi7).",
              "Depois de dominar, tente bends de ½ tom na 3ª corda, casa 7."],
             90, "blues", BLUES_LA_5, A, BLUES_LA,
-            lambda s: _gitems(up_down(s), 0.5, repeat=3, bars_multiple=12), 11),
+            0.5, 11, bars_multiple=12),
         _gx("g-menor-la", "intermediario", "Escala menor natural de Lá",
             "Modo eólio · casa 5 · balada em Lá menor",
             "Sete notas, com a mão parada na 5ª casa: a escala das baladas e do rock melódico.",
@@ -303,7 +318,7 @@ def guitar_exercises() -> list[Exercise]:
              "Compare com a pentatônica: as notas novas são Si e Fá.",
              "Toque legato: deixe cada nota soar até a próxima."],
             85, "balada", MENOR_LA_5, A, ["Am", "F", "C", "G"],
-            lambda s: _gitems(up_down(s), 0.5, repeat=2), 12),
+            0.5, 12),
         _gx("g-dorico-mi", "intermediario", "Modo dórico de Mi (funk)",
             "Dórico · posição aberta · funk em Mi menor (Em7–A7)",
             "O som 'menor com sexta maior' do funk e do jazz-fusion, sobre Em7 e A7.",
@@ -311,7 +326,7 @@ def guitar_exercises() -> list[Exercise]:
              "Palhetada leve e curta: o funk pede notas secas.",
              "Ouça o chimbal em semicolcheias e encaixe as colcheias nele."],
             95, "funk", DORICO_MI_ABERTA, E, ["Em7", "A7"],
-            lambda s: _gitems(up_down(s), 0.5, repeat=2), 13),
+            0.5, 13),
         # ----------------------------------------------------------- avançado
         _gx("g-penta-la-4", "avancado", "Pentatônica de Lá em grupos de 4",
             "Sequência em semicolcheias · rock em Lá menor",
@@ -320,7 +335,7 @@ def guitar_exercises() -> list[Exercise]:
              "Se embolar, abaixe a exigência; o andamento é o que é.",
              "Mão esquerda e direita juntas: a palheta não pode adiantar o dedo."],
             80, "rock", PENTA_LA_5, A, ROCK_LA,
-            lambda s: _close_on([(m, 0.25, st, f) for m, st, f in groups(s, 4)]), 20),
+            0.25, 20, group=4),
         _gx("g-maior-sol-3npc", "avancado", "Escala maior de Sol — 3 notas por corda",
             "Tercinas · do 3º ao 10º traste · pop/rock em Sol",
             "Três notas em cada corda, três por tempo: o desenho dos solos rápidos.",
@@ -328,7 +343,7 @@ def guitar_exercises() -> list[Exercise]:
              "Tercina: '1-e-a, 2-e-a'. A 1ª de cada corda cai no tempo.",
              "Experimente palhetada econômica ao trocar de corda subindo."],
             90, "pop", MAIOR_SOL_3NPC, G, ["G", "Em", "C", "D"],
-            lambda s: _gitems(up_down(s), 1 / 3, repeat=2), 21),
+            1 / 3, 21),
         Exercise("g-arpejos", "guitarra", "avancado", "Arpejos que seguem os acordes",
                  "Am · G · F · E em colcheias · rock em Lá menor",
                  "Tocar as notas de cada acorde na hora em que ele soa: a base de um solo "
@@ -336,7 +351,7 @@ def guitar_exercises() -> list[Exercise]:
                  ["Am = Lá Dó Mi, G = Sol Si Ré, F = Fá Lá Dó, E = Mi Sol# Si.",
                   "Repare no Sol# do Mi maior: ele 'puxa' de volta para Lá menor.",
                   "A tablatura mostra a digitação sugerida, perto da 5ª casa."],
-                 90, "rock", lambda: (_arpejos(None), ["Am", "G", "F", "E"]),
+                 90, "rock", lambda tb: (_arpejos(tb), ["Am", "G", "F", "E"]),
                  root_pc=A, pattern="Am: Lá Dó Mi Lá · G: Sol Si Ré Sol · F: Fá Lá Dó Fá · "
                                     "E: Mi Sol# Si Mi", order=22),
         _gx("g-harmonica-la", "avancado", "Escala menor harmônica de Lá",
@@ -346,7 +361,7 @@ def guitar_exercises() -> list[Exercise]:
              "Sol# na 4ª corda é a casa 6 — use o dedo 2.",
              "Com semicolcheias, a mão direita conta 4 por tempo sem acelerar."],
             75, "rock", HARMONICA_LA_5, A, ["Am", "Dm", "E7", "Am"],
-            lambda s: _gitems(up_down(s), 0.25, repeat=2), 23),
+            0.25, 23),
     ]
 
 
@@ -384,103 +399,110 @@ def _vocal(pattern: list, durs: list, keys: list[int], base: int = 60,
     return items, chords
 
 
+def ladder(top: int, step: int = 1) -> list[int]:
+    """Tonalidades do vocalise: sobe de `step` em `step` semitons até `top` e volta.
+    ladder(4) = [0, 1, 2, 3, 4, 3, 2, 1, 0]."""
+    up = list(range(0, top + 1, step))
+    return up + up[-2::-1]
+
+
 def _vx(id, level, title, subtitle, goal, tips, bpm, pattern_txt, build, order) -> Exercise:
-    return Exercise(id, "voz", level, title, subtitle, goal, tips, bpm, "piano", build,
-                    pattern=pattern_txt, order=order)
+    # o vocalise já tem o tamanho dado pelas tonalidades: a duração-alvo não se aplica
+    return Exercise(id, "voz", level, title, subtitle, goal, tips, bpm, "piano",
+                    lambda _target: build(), pattern=pattern_txt, order=order)
 
 
 def voice_exercises() -> list[Exercise]:
-    up4 = [0, 1, 2, 3]
     return [
         # ---------------------------------------------------------- iniciante
         _vx("v-notas-longas", "iniciante", "Notas longas",
-            "Dó Ré Mi Fá Sol · 3 tempos cada, com respiração",
+            "Dó Ré Mi Fá Sol · 3 tempos cada, com respiração · em Dó, Ré e Mi",
             "Sustentar a nota firme do começo ao fim, sem subir nem descer.",
             ["Respire no tempo de pausa, pelo nariz, enchendo a barriga.",
              "Ataque a nota no centro: a trilha deve ficar verde desde o início.",
              "Oitava livre está ligada: cante na região confortável para você."],
             72, "Dó (3 tempos) — pausa — Ré — pausa — Mi — pausa — Fá — pausa — Sol",
-            lambda: _vocal([1, None, 2, None, 3, None, 4, None, 5], [3, 1] * 4 + [4], [0]), 1),
+            lambda: _vocal([1, None, 2, None, 3, None, 4, None, 5], [3, 1] * 4 + [4], ladder(4, 2)), 1),
         _vx("v-cinco-notas", "iniciante", "Escala de 5 notas",
-            "1-2-3-4-5-4-3-2-1 · sobe meio tom a cada vez",
+            "1-2-3-4-5-4-3-2-1 · sobe e desce meio tom",
             "O aquecimento clássico: subir e descer cinco notas, mudando de tom a cada vez.",
             ["Cante em 'lá' ou 'nó' se o nome das notas atrapalhar.",
              "Ouça o acorde novo antes de entrar: ele dá a primeira nota.",
              "Se ficar agudo demais, transponha para baixo com [ ."],
             90, "Dó Ré Mi Fá Sol Fá Mi Ré Dó → Dó# … → Ré … → Ré# …",
-            lambda: _vocal([1, 2, 3, 4, 5, 4, 3, 2, 1], [1] * 8 + [2], up4, rest=2), 2),
+            lambda: _vocal([1, 2, 3, 4, 5, 4, 3, 2, 1], [1] * 8 + [2], ladder(5), rest=2), 2),
         _vx("v-tercas", "iniciante", "Terças",
-            "Dó-Mi, Ré-Fá, Mi-Sol… subindo e descendo",
+            "Dó-Mi, Ré-Fá, Mi-Sol… subindo e descendo · em Dó, Ré e Mi",
             "Ouvir e afinar o intervalo de terça, o mais comum nas melodias.",
             ["Pense na 2ª nota antes de cantá-la.",
              "Terça maior (Dó-Mi) e menor (Ré-Fá) soam diferentes: repare.",
              "Use a voz-guia (G) nas primeiras vezes."],
             80, "Dó-Mi Ré-Fá Mi-Sol Fá-Lá Sol-Si Lá-Dó … e de volta",
             lambda: _vocal([1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 8, 6, 4, 5, 3, 4, 2, 3, 1],
-                           [1] * 19 + [5], [0]), 3),
+                           [1] * 19 + [5], ladder(4, 2)), 3),
         # ------------------------------------------------------ intermediário
         _vx("v-arpejo", "intermediario", "Arpejo maior",
-            "1-3-5-8-5-3-1 · sobe meio tom a cada vez",
+            "1-3-5-8-5-3-1 · sobe e desce meio tom",
             "Saltar entre as notas do acorde com afinação precisa e passar pela região de passagem.",
             ["Na oitava (8), não empurre: deixe a voz leve.",
              "Mantenha a boca aberta e o queixo solto na subida.",
-             "As cinco tonalidades vão de Dó a Mi: pare se doer."],
+             "Sobe de Dó a Fá# e volta: se doer ou apertar, pare."],
             100, "Dó Mi Sol Dó' Sol Mi Dó → Dó# … → Ré … → Ré# … → Mi …",
-            lambda: _vocal([1, 3, 5, 8, 5, 3, 1], [1] * 6 + [2], [0, 1, 2, 3, 4]), 10),
+            lambda: _vocal([1, 3, 5, 8, 5, 3, 1], [1] * 6 + [2], ladder(6)), 10),
         _vx("v-escala-maior", "intermediario", "Escala maior completa",
-            "Uma oitava, subindo e descendo · Dó e Ré maior",
+            "Uma oitava, subindo e descendo · sobe e desce meio tom (Dó a Mi)",
             "A escala inteira com afinação constante — atenção ao Si (sensível) e ao Fá.",
             ["O Si 'quer' ir para o Dó: não deixe ele ficar baixo.",
              "Na descida a voz tende a cair: mantenha o apoio até o fim.",
-             "Compare o resultado nas duas tonalidades."],
+             "Compare o resultado nas tonalidades: qual ficou mais afinada?"],
             90, "Dó Ré Mi Fá Sol Lá Si Dó' Si Lá Sol Fá Mi Ré Dó",
-            lambda: _vocal(list(range(1, 9)) + list(range(7, 0, -1)), [1] * 14 + [2], [0, 2]),
+            lambda: _vocal(list(range(1, 9)) + list(range(7, 0, -1)), [1] * 14 + [2], ladder(4)),
             11),
         _vx("v-quintas-oitavas", "intermediario", "Quintas e oitavas",
-            "1-5-1-8-1 · sobe meio tom a cada vez",
+            "1-5-1-8-1 · sobe e desce meio tom",
             "Saltos grandes, afinados de primeira: a voz tem de 'mirar' a nota.",
             ["Imagine a nota de chegada antes de saltar.",
              "Na oitava, aponte para cima mas sem gritar.",
              "Se a nota chega deslizando, o começo fica laranja: ataque direto."],
             84, "Dó Sol Dó Dó' Dó → Dó# … → Ré … → Ré# …",
-            lambda: _vocal([1, 5, 1, 8, 1], [1, 1, 1, 1, 2], up4, rest=2), 12),
+            lambda: _vocal([1, 5, 1, 8, 1], [1, 1, 1, 1, 2], ladder(5), rest=2), 12),
         _vx("v-menor", "intermediario", "Escala menor natural",
-            "Lá menor · uma oitava, subindo e descendo",
+            "Uma oitava, subindo e descendo · sobe e desce meio tom (Lá a Dó#)",
             "O som triste da escala menor: terça, sexta e sétima menores.",
             ["Do Lá ao Lá só notas brancas do piano: Lá Si Dó Ré Mi Fá Sol Lá.",
              "O semitom Si-Dó vem cedo: não deixe o Dó alto.",
              "Pense na melodia de uma canção menor que você conhece."],
             84, "Lá Si Dó Ré Mi Fá Sol Lá' Sol Fá Mi Ré Dó Si Lá",
-            lambda: _vocal(list(range(1, 9)) + list(range(7, 0, -1)), [1] * 14 + [2], [0],
+            lambda: _vocal(list(range(1, 9)) + list(range(7, 0, -1)), [1] * 14 + [2], ladder(4),
                            base=57, chord="Am", scale=(0, 2, 3, 5, 7, 8, 10)), 13),
         # ----------------------------------------------------------- avançado
         _vx("v-nove-notas", "avancado", "Escala de 9 notas (agilidade)",
-            "1 a 9 e de volta em colcheias · sobe meio tom",
+            "1 a 9 e de volta em colcheias · sobe e desce meio tom",
             "Agilidade: notas rápidas, cada uma afinada, sem 'borrar' a escala.",
             ["Comece com a exigência em Intermediário: a régua de afinação do Avançado é dura.",
              "Articule leve, como se cada nota tivesse um 'h' bem sutil.",
              "O fôlego é de uma tonalidade inteira: respire na pausa."],
             100, "Dó Ré Mi Fá Sol Lá Si Dó' Ré' Dó' Si Lá Sol Fá Mi Ré Dó (colcheias)",
             lambda: _vocal(list(range(1, 10)) + list(range(8, 0, -1)), [0.5] * 16 + [2],
-                           up4, rest=2), 20),
+                           ladder(5), rest=2), 20),
         _vx("v-oitava-desce", "avancado", "Salto de oitava e descida",
-            "1-8-7-6-5-4-3-2-1 · sobe meio tom",
+            "1-8-7-6-5-4-3-2-1 · sobe e desce meio tom",
             "Saltar a oitava e descer a escala inteira sem perder a afinação no grave.",
             ["O salto é o mais difícil: a 1ª nota de cima tem de nascer afinada.",
              "Na descida, o Si e o Fá tendem a cair: mantenha o apoio.",
              "Se a voz quebrar na passagem, cante mais leve (menos volume)."],
             96, "Dó Dó' Si Lá Sol Fá Mi Ré Dó → Dó# …",
-            lambda: _vocal([1, 8, 7, 6, 5, 4, 3, 2, 1], [1] + [0.5] * 7 + [2.5], up4, rest=2),
+            lambda: _vocal([1, 8, 7, 6, 5, 4, 3, 2, 1], [1] + [0.5] * 7 + [2.5], ladder(5), rest=2),
             21),
         _vx("v-cromatica", "avancado", "Escala cromática",
-            "Dó a Sol de meio em meio tom · subindo e descendo",
+            "5ª justa de meio em meio tom · sobe e desce meio tom (Dó a Mi)",
             "Os menores intervalos possíveis: o ouvido precisa separar cada meio tom.",
             ["Use a voz-guia (G) nas primeiras vezes.",
              "Pense 'um pouquinho acima' a cada nota, sem pular.",
              "Excelente para treinar a régua de ±30 cents do Avançado."],
             72, "Dó Dó# Ré Ré# Mi Fá Fá# Sol Fá# Fá Mi Ré# Ré Dó# Dó",
             lambda: _vocal([(s,) for s in list(range(0, 8)) + list(range(6, -1, -1))],
-                           [1] * 14 + [2], [0, 2]), 22),
+                           [1] * 14 + [2], ladder(4)), 22),
     ]
 
 

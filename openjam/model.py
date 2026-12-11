@@ -123,6 +123,7 @@ class Song:
     # refaz `audio_tracks` numa outra tonalidade (semitons) — permite transpor exercícios
     backing_fn: Optional[Callable[[int], list]] = None
     chords: list = field(default_factory=list)       # (tempo em s, cifra), se houver
+    guide_gain: float = 1.0   # volume da guia sintetizada (exercícios: baixo)
 
     def beats_between(self, t0: float, t1: float) -> list[tuple[float, bool]]:
         i = bisect_left(self.beats, (t0, False))

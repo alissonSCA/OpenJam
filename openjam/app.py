@@ -365,7 +365,7 @@ class App:
         if voices:
             g = render_guide(self.song, voices, self.engine.sr,
                              timbre="pluck" if self.guitar else "soft")
-            self.engine.add(Track("Voz-guia", g, 1.0, kind="guia"))
+            self.engine.add(Track("Voz-guia", g, self.song.guide_gain, kind="guia"))
 
     def has_stems(self) -> bool:
         return bool(self.song.stems)
