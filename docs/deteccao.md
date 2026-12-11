@@ -36,4 +36,9 @@ pelo app com a nota certa (inclui a janela de 2048 amostras e a mediana de 3 qua
 
 | Data | Caixa / microfone / distância | Timbre | Quadros afinados | Erro p90 | Oitava | Latência | Commit |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| 2026-12-11 | saída `default` do sistema / lapela sem fio (Jieli) | voz, A2–A5 | 100% (37/37 notas) | 0,7 cent (A2–C3: 3,6–6,6) | 0 | **463 ms** | f291c96 |
+
+Na lapela + caixa, a leitura ficou igual à da simulação; só as notas mais graves (A2–C3) têm
+~+3 cents de desvio e levam ~50 ms para serem reconhecidas (contra ~25 ms nos agudos), por haver
+poucos períodos na janela e a caixa reproduzir mal os graves. A latência de ida e volta de 463 ms
+é alta demais para cantar sem calibrar; falta separar quanto é da saída e quanto é do sem-fio.

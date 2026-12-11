@@ -29,7 +29,7 @@ import time
 import numpy as np
 
 NOTAS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-DUR, GAP, INICIO = 0.7, 0.25, 1.0          # nota, pausa, espera depois do sinal de sincronia
+DUR, GAP, INICIO = 0.7, 0.25, 2.0          # nota, pausa, espera depois do sinal de sincronia
 FRAME, HOP = 2048, 256
 RESULTADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resultados")
 
@@ -142,7 +142,7 @@ def simular(x: np.ndarray, sr: int, rng) -> np.ndarray:
 
 # ------------------------------------------------------------------ análise
 def latencia(rec: np.ndarray, sync: np.ndarray, sr: int) -> float:
-    janela = rec[: int(1.0 * sr)]
+    janela = rec[: int((INICIO - 0.1) * sr)]      # até ~1,9 s (caixas Bluetooth passam de 0,5 s)
     n = 1 << (len(janela) + len(sync)).bit_length()
     cc = np.fft.irfft(np.fft.rfft(janela, n) * np.conj(np.fft.rfft(sync, n)), n)[: len(janela)]
     return int(np.argmax(np.abs(cc))) / sr
@@ -196,7 +196,10 @@ def analisar(rec, sr, midis, inicios, lat, det, tol):
 
 def relatorio(linhas, lat, tol, saida_csv):
     print(f"\nLatência de ida e volta (alto-falante → microfone): {lat * 1000:.0f} ms")
-    print("  → é a ordem de grandeza para --latencia / calibração (F3) quando usar caixas.\n")
+    print("  → é a ordem de grandeza para --latencia / calibração (F3) quando usar caixas.")
+    if lat > INICIO - 0.15:
+        print("  ⚠️  No limite da busca: a latência real pode ser maior e a tabela, inválida.")
+    print()
     print(f"{'nota':>5} {'Hz':>7} {'tocado':>7} {'detect.':>8} {'afinado':>8} "
           f"{'erro med':>9} {'p90':>6} {'oitava':>7} {'reconhece':>10}")
     for l in linhas:
