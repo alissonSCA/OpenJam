@@ -160,8 +160,8 @@ Detalhes e como criar novos exercícios: [`docs/estudar.md`](docs/estudar.md).
 ![atividade](exemplos/preview_atividade.png)
 
 - **Alunos.** Ao abrir, a tela *Quem vai estudar?* mostra um cartão por aluno com o **avatar**,
-  o anel da **meta semanal** e a **sequência de dias** (`N` cria, `F2` edita nome, avatar e meta,
-  `DEL` apaga). Exigência, aba, instrumento, recordes, tempo de prática e atividades
+  o anel da **meta semanal** e a **sequência de dias** (`N` cria, `F2` edita nome, código, traço,
+  avatar e meta, `DEL` apaga; `T` turma, `C` conquistas). Exigência, aba, instrumento, recordes, tempo de prática e atividades
   são de cada um; latência e dispositivos são da máquina. Sem senha: é um perfil de
   conveniência.
 - **Recordes.** Toda música ou exercício tocado até o fim registra o resultado, separado por
@@ -472,7 +472,8 @@ openjam/
   activities.py   atividades do professor: manifesto, exercícios novos, importação, entrega;
                   pacotes de exercícios do OpenJam
   avatar.py       avatar por partes (itens em TOML/PNG, pacotes da época), anel, chaminha
-  avatar_editor.py  editor do aluno: nome, código, avatar, meta semanal
+  tracos.py       traços do DiceBear (Open Peeps, Adventurer, Micah) via dicebear-core + resvg-py
+  avatar_editor.py  editor do aluno: nome, código, traço, avatar, meta semanal
   medals.py       medalhas calculadas a partir da prática e dos resultados
   class_screen.py telas Turma (ranking de minutos) e Conquistas
   assets/avatar/  itens de avatar que vêm com o programa
