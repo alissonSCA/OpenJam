@@ -26,7 +26,7 @@ from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moise
 GP_EXT = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl") + GP_EXT
 MAX_DEPTH = 4
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 
 # instrumentos do menu: (id, nome, disponível)
 INSTRUMENTS = [
@@ -135,7 +135,8 @@ def _candidates(root: str):
             elif low.endswith((".musicxml", ".mxl", ".xml")):
                 kind = "musicxml" if _is_musicxml(p) else None
             elif low.endswith(".zip"):
-                kind = "faixas"
+                from .activities import is_activity_zip     # atividade do professor ≠ música
+                kind = None if is_activity_zip(p) else "faixas"
             elif low.endswith(GP_EXT):
                 kind = "guitarpro"
             if kind:

@@ -169,6 +169,12 @@ class App:
         self.show_curve = False    # curva real do cantor (tecla C)
         self.from_menu = False     # aberto pelo menu inicial: ESC volta para ele
         self.click_on = False      # faixa de metrônomo começa muda (tecla M)
+        # recordes: `on_finish(app) -> Outcome` é chamado quando a música termina (sem ter
+        # pulado trechos); o resultado vira a comemoração na tela final
+        self.on_finish = None
+        self.celebration = None
+        self._skipped = False
+        self.practice_seconds = 0.0   # tempo tocando de verdade (relógio rodando)
         self._load_tracks()
         has_own_stem = any(st.voice_idx is not None for st in song.stems)
         self.guide_mode = guide_mode if guide_mode is not None else (0 if has_own_stem else 1)
@@ -391,6 +397,8 @@ class App:
 
     def seek(self, t: float):
         t = max(0.0, min(t, self.song.duration))
+        if t > self.clock.now() + 1.0:     # pulou um trecho: o resultado não vale recorde
+            self._skipped = True
         self.clock.seek(t)
         for sg in self.singers:
             sg.history.clear()
@@ -403,6 +411,8 @@ class App:
         for sg in self.singers:
             sg.reset()
         self.finished = False
+        self.celebration = None
+        self._skipped = False
         self.clock.seek(0.0)
         self._ensure_input()
         self.clock.play()
@@ -549,8 +559,30 @@ class App:
                 if i == sg.voice_idx:
                     sg.current_cents = c
             sg.history.append((ts, sg.current_pitch, sg.current_cents))
-        if t > self.song.duration + 1.0:
+        if t > self.song.duration + 1.0 and not self.finished:
             self.finished = True
+            self._report_finish()
+
+    def result(self) -> tuple[float, float]:
+        """(nota, precisão %) do cantor 1 na voz dele."""
+        p = self.singers[0].scorers[self.voice_idx].percent()
+        return grade(p), p
+
+    def _report_finish(self):
+        """Fim da música: registra o resultado (recorde) e prepara a comemoração."""
+        if self.on_finish is None or self._skipped:
+            return
+        try:
+            outcome = self.on_finish(self)
+        except Exception as e:          # banco ocupado/corrompido: não derruba a música
+            print("Aviso: não consegui guardar o resultado:", e)
+            return
+        if outcome is None:
+            return
+        from .celebrate import Celebration, fanfare
+        self.celebration = Celebration(outcome, time.perf_counter())
+        if outcome.personal:
+            self.engine.play_sfx(fanfare(self.sr, self.celebration.big))
 
     # ---------------------------------------------------------------- desenho
     def y_of(self, midi: float) -> float:
@@ -1144,8 +1176,15 @@ class App:
     def _draw_results(self):
         s = self.screen
         rows = len(self.singers) if self.duet else len(self.song.voices)
-        box = pygame.Rect(0, 0, 560, 120 + 40 * rows)
+        cel = self.celebration
+        extra = cel.lines() if cel is not None else []
+        box = pygame.Rect(0, 0, 600, 120 + 40 * rows + 30 * len(extra)
+                          + (24 if self.guitar and not self.duet else 0))
         box.center = self.roll.center
+        now = time.perf_counter()
+        if cel is not None:                       # confete atrás do quadro (texto legível)
+            cel.draw_confetti(s, now)
+            cel.draw_banner(s, self.font_mid, box.centerx, box.top - 34, now)
         pygame.draw.rect(s, (28, 31, 44), box, border_radius=16)
         pygame.draw.rect(s, GRID_C, box, 2, border_radius=16)
         t = self.font_mid.render("Resultado", True, TEXT)
@@ -1159,6 +1198,7 @@ class App:
                                         f"nota {grade(p):.0f}   (precisão nas notas {p:.0f}%){crown}",
                                         True, VOICE_COLORS[sg.voice_idx % 8])
                 s.blit(line, (box.left + 40, box.top + 64 + 40 * k))
+            self._draw_outcome_lines(extra, box, box.top + 64 + 40 * len(self.singers) + 6)
             h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.guitar else 'cantar'} de novo"
                                        " · X trocar as vozes", True, MUTED)
             s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
@@ -1173,14 +1213,23 @@ class App:
             s.blit(line, (box.left + 40, y))
             sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
             s.blit(sub, (box.right - 40 - sub.get_width(), y + line.get_height() - sub.get_height() - 2))
+        y = box.top + 62 + 40 * len(self.song.voices)
         if self.guitar:
             sc = self.scorers[self.voice_idx]
             line = self.font_small.render(self._timing_summary(sc), True, MUTED)
-            s.blit(line, (box.left + 40, box.bottom - 56))
+            s.blit(line, (box.left + 40, y))
+            y += 24
+        self._draw_outcome_lines(extra, box, y + 6)
         h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.guitar else 'cantar'} de novo"
                                    " · 1–9 trocar de voz"
                                    + (" · ESC menu" if self.from_menu else ""), True, MUTED)
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
+
+    def _draw_outcome_lines(self, lines, box, y):
+        for text, col, strong in lines:
+            t = (self.font_mid if strong else self.font).render(text, True, col)
+            self.screen.blit(t, (box.centerx - t.get_width() / 2, y))
+            y += 30
 
     @staticmethod
     def _timing_summary(sc) -> str:
@@ -1208,6 +1257,7 @@ class App:
         fps = pygame.time.Clock()
         running = True
         closed = False
+        last_wall = time.perf_counter()
         try:
             while running:
                 for ev in pygame.event.get():
@@ -1216,10 +1266,13 @@ class App:
                     elif ev.type == pygame.KEYDOWN:
                         running = self.handle_key(ev.key, ev.mod)
                 now = self.clock.now()
+                wall = time.perf_counter()
                 if self.clock.running:
+                    self.practice_seconds += min(0.25, wall - last_wall)
                     self.update(now)
                     if self.finished:
                         self.clock.pause()
+                last_wall = wall
                 self.draw(now)
                 pygame.display.flip()
                 fps.tick(60)

@@ -18,6 +18,12 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 - **Tocar × Estudar**: a aba **Tocar** abre as músicas; a aba **Estudar** traz **exercícios com
   nível** (Iniciante / Intermediário / Avançado): escalas de solo com **backing track** na
   guitarra e vocalises no canto (ver [Estudar](#estudar-exercícios)).
+- **Para usar em aula**: cada aluno tem **sua conta local** (nível, recordes, atividades) e o
+  professor envia **atividades em `.zip`** — roteiro com exercícios (do OpenJam ou criados por
+  ele), partituras do MuseScore/Guitar Pro/MIDI, PDFs e vídeos do YouTube — e recebe de volta uma
+  **entrega** com os resultados (ver [Alunos e atividades](#alunos-recordes-e-atividades-do-professor)).
+- **Recordes**: cada música e exercício guarda o melhor do aluno e o da máquina; bater o recorde
+  ganha confete e fanfarra.
 
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
   afinador em cents, **nota de 0 a 100** com notas douradas (ver [Nota](#nota-e-precisão)).
@@ -69,6 +75,9 @@ python -m openjam minha_musica.zip                 # zip com as faixas separadas
 python -m openjam musica --dueto --dispositivo 24  # dueto (ver "Dueto")
 python -m openjam --info arquivo.mxl               # só lista as vozes e faixas encontradas
 python -m openjam --dispositivos                   # lista os dispositivos de áudio
+python -m openjam --perfil Ana                     # entra direto como a aluna Ana
+python -m openjam --importar semana3.zip --perfil Ana   # importa uma atividade do professor
+python -m openjam --nova-atividade                 # (professor) cria uma atividade e gera o .zip
 ```
 
 Opções úteis: `--voz N` (voz que você canta), `--transpor N` (semitons), `--latencia MS`,
@@ -101,6 +110,8 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
 | `TAB` | ordenar por título / artista (em Estudar: filtrar os exercícios por nível) |
 | `F5` | procurar músicas novas nas pastas |
+| `F6` | trocar de aluno (ou clique no nome, no alto) |
+| `F7` / `Ctrl+O` | (Estudar) importar uma atividade do professor — ou arraste o `.zip` para a janela |
 | `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
 | `ESC` | limpar a busca; com a busca vazia, sair |
 
@@ -135,6 +146,32 @@ python -m openjam --exercicio g-blues-la    # abre direto um exercício
 ![blues](exemplos/preview_estudar_blues.png)
 
 Detalhes e como criar novos exercícios: [`docs/estudar.md`](docs/estudar.md).
+
+### Alunos, recordes e atividades do professor
+
+![atividade](exemplos/preview_atividade.png)
+
+- **Alunos.** Ao abrir, a tela *Quem vai estudar?* mostra um cartão por aluno (`N` cria, `F2`
+  renomeia, `DEL` apaga). Exigência, aba, instrumento, recordes, tempo de prática e atividades
+  são de cada um; latência e dispositivos são da máquina. Sem senha: é um perfil de
+  conveniência.
+- **Recordes.** Toda música ou exercício tocado até o fim registra o resultado, separado por
+  instrumento, voz e exigência. O 1º resultado já é recorde. Bater o seu recorde, ou o da
+  máquina (de outro aluno), mostra **NOVO RECORDE!** com confete e fanfarra. Em vez do número de
+  tentativas, o resultado mostra o **tempo de prática** naquela música. As listas mostram
+  **★ 85**.
+- **Atividades.** O professor monta um `atividade.toml` com o roteiro — texto, vídeo (abre no
+  navegador), PDF (abre no leitor), exercício do OpenJam com ajustes, **exercício novo** (forma,
+  tônica, acordes, estilo, figura… ou graus e tonalidades no canto) ou **qualquer partitura**
+  (MuseScore, Guitar Pro, MIDI) com trilha e andamento — e manda o `.zip`. O aluno importa,
+  segue o roteiro na aba Estudar (✔ quando atinge a meta ou vê o material) e gera a **entrega**
+  (`E`): uma página HTML com os resultados. `--entregas PASTA` junta as da turma numa tabela/CSV.
+
+![recorde](exemplos/preview_recorde.png)
+
+Formato completo, exemplos e segurança do pacote: [`docs/atividades.md`](docs/atividades.md).
+Para gerar o `atividade.toml` com uma IA (o professor descreve só a música), anexe
+[`docs/guia-atividades-para-ia.md`](docs/guia-atividades-para-ia.md) na conversa.
 
 ### Teclas durante a música
 
@@ -418,7 +455,12 @@ openjam/
                   corda/casa sugerida, guitarrista sintético, demo
   tuner.py        afinador de guitarra
   calibrate.py    calibração de latência (cliques × ataques)
-  settings.py     preferências salvas (nível, latência calibrada)
+  settings.py     preferências da máquina (latência) e, com aluno escolhido, as dele (via store)
+  store.py        SQLite local: alunos, resultados/recordes, tempo de prática, atividades
+  profile_screen.py  tela "Quem vai estudar?"
+  session.py      liga a partida ao aluno (exigência, recorde, prática)
+  celebrate.py    comemoração do recorde (confete, faixa, fanfarra)
+  activities.py   atividades do professor: manifesto, exercícios novos, importação, entrega
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
 ```
@@ -448,7 +490,10 @@ mesma pauta, ligadura, acorde, andamento); ida e volta MIDI/UltraStar; pontuaç�
 desafinado, oitava abaixo, voz errada); extração de melodia; faixas separadas (nomes, manifesto,
 zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes);
 guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,
-latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético.
+latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético; alunos (preferências
+por aluno, migração), recordes (1º resultado, empate, recorde da máquina, trecho pulado),
+atividades (manifesto, exercícios novos, erros, zip malicioso, importação, progresso, entrega,
+criação interativa) e as telas de perfis e de atividade.
 
 ## Roteiro (próximos passos)
 
@@ -457,14 +502,17 @@ latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético.
 - [x] Letra sincronizada `.lrc` em estilo karaokê
 - [x] Dueto com dois microfones (interface de 2 canais)
 - [x] Menu inicial: instrumento + biblioteca de músicas com busca por título/artista
-- [ ] Menu: capa e melhor pontuação de cada música
+- [ ] Menu: capa de cada música
+- [x] Alunos (perfis locais), recordes do aluno e da máquina, tempo de prática
+- [x] Atividades do professor (.zip): roteiro com exercícios, partituras, PDF e vídeo; entrega
 - [ ] Modo "todas as vozes" para uma pessoa (segue a voz que tem nota a cada momento)
 - [ ] Alinhar uma letra em texto puro automaticamente com a faixa de voz (Whisper)
 - [ ] Integrar o Demucs: abrir uma música mixada e separar as faixas automaticamente
 - [x] Exercícios gerados (modo Estudar): escalas, intervalos, arpejos, com nível e backing track
 - [ ] Exercícios: "repita a frase" (chamada e resposta) e improviso livre pontuado pela escala
 - [ ] Modo prática: repetir um trecho em loop e diminuir o andamento
-- [ ] Histórico de progresso (SQLite) e relatório de notas mais desafinadas
+- [ ] Gráfico do histórico de progresso (os resultados já ficam no SQLite) e relatório de notas mais desafinadas
+- [ ] Atividades: editor visual para o professor dentro do programa
 - [ ] Gravar a performance e exportar WAV
 
 **Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`), o motor multitrack e o piano-roll:

@@ -78,6 +78,8 @@ def test_busca_por_titulo_e_artista():
 
 def test_menu_teclado_e_render():
     from openjam.menu import Menu
+    # preferências limpas (outro teste pode ter deixado a guitarra escolhida)
+    os.environ["OPENJAM_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.json")
     d = _biblioteca()
     es = scan([d], cache_file=os.path.join(d, "c.json"))
     pygame.init()

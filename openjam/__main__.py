@@ -18,6 +18,17 @@ Estudar (exercícios com acompanhamento; no menu: aba Estudar ou F1):
   python -m openjam --exercicio g-penta-la               # pentatônica de Lá com backing track
   python -m openjam --exercicio v-cinco-notas            # vocalise de 5 notas
 
+Alunos (perfis locais — cada um com nível, recordes e atividades):
+  python -m openjam --perfil Ana                          # entra direto como Ana (cria se não existir)
+  python -m openjam --perfis                              # lista os alunos desta máquina
+
+Atividades do professor (.zip com atividade.toml — ver docs/atividades.md):
+  python -m openjam --nova-atividade                      # cria uma atividade com perguntas
+  python -m openjam --modelo-atividade PASTA              # escreve um atividade.toml comentado
+  python -m openjam --empacotar-atividade PASTA           # confere a pasta e gera o .zip
+  python -m openjam --importar atividade.zip --perfil Ana # importa para um aluno
+  python -m openjam --entregas PASTA [--csv notas.csv]    # resume as entregas dos alunos
+
 Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
   python -m openjam --instrumento guitarra --demo          # exercício de demonstração
   python -m openjam musica.mid --instrumento guitarra      # toque a melodia/trilha de guitarra
@@ -84,7 +95,73 @@ def main(argv=None):
                     help="voz-guia: 0 desligada, 1 só sua voz, 2 todas "
                          "(padrão: 1, ou 0 se houver faixas separadas)")
     ap.add_argument("--saida", help="dispositivo de saída de áudio (número ou nome)")
+    ap.add_argument("--perfil", metavar="NOME",
+                    help="aluno que vai estudar (cria se não existir; sem isto o menu pergunta)")
+    ap.add_argument("--perfis", action="store_true", help="lista os alunos desta máquina e sai")
+    ap.add_argument("--importar", metavar="ZIP", help="importa uma atividade do professor e sai")
+    ap.add_argument("--nova-atividade", nargs="?", const="", metavar="ZIP",
+                    help="(professor) cria uma atividade respondendo perguntas e gera o .zip")
+    ap.add_argument("--modelo-atividade", metavar="PASTA",
+                    help="(professor) escreve um atividade.toml de exemplo, comentado")
+    ap.add_argument("--empacotar-atividade", metavar="PASTA",
+                    help="(professor) confere a atividade da pasta e gera o .zip")
+    ap.add_argument("--entregas", metavar="PASTA",
+                    help="(professor) resume as entregas (.html) dos alunos numa pasta")
+    ap.add_argument("--csv", metavar="ARQUIVO", help="com --entregas: grava também uma planilha")
     a = ap.parse_args(argv)
+
+    if a.nova_atividade is not None:
+        from .activities import interactive_new
+        try:
+            interactive_new(a.nova_atividade or None)
+        except (KeyboardInterrupt, EOFError):
+            print("\nCancelado.")
+            return 1
+        return 0
+    if a.modelo_atividade:
+        from .activities import ActivityError, write_template
+        try:
+            path = write_template(a.modelo_atividade)
+        except ActivityError as e:
+            print(e); return 1
+        print(f"Modelo escrito em {path}. Edite, ponha os arquivos (PDF, partituras) na pasta e "
+              f"rode: python -m openjam --empacotar-atividade {a.modelo_atividade}")
+        return 0
+    if a.empacotar_atividade:
+        from .activities import ActivityError, pack
+        try:
+            path, act = pack(a.empacotar_atividade)
+        except ActivityError as e:
+            print("A atividade tem problemas:\n" + "\n".join("  - " + l for l in
+                                                           str(e).splitlines()))
+            return 1
+        print(f"Pronto: {path}  ({act.title}, {len(act.items)} itens). Mande este arquivo aos "
+              f"alunos.")
+        return 0
+    if a.entregas:
+        from .activities import summarize_reports
+        print(summarize_reports(a.entregas, a.csv))
+        return 0
+    if a.perfis:
+        from . import store as _st
+        ps = _st.get().profiles()
+        print("\n".join(f"  {p.name}" for p in ps) if ps else "Nenhum aluno ainda.")
+        return 0
+    if a.perfil or a.importar:
+        st = _choose_profile(a.perfil)
+        if st is None:
+            return 1
+        if a.importar:
+            from .activities import ActivityError, import_zip
+            try:
+                act = import_zip(a.importar, st)
+            except ActivityError as e:
+                print("Não consegui importar:\n" + "\n".join("  - " + l for l in
+                                                            str(e).splitlines()))
+                return 1
+            print(f"Atividade “{act.title}” importada para {st.current.name} "
+                  f"({len(act.items)} itens). Ela aparece na aba Estudar.")
+            return 0
 
     if a.instalar_atalho or a.remover_atalho:
         from . import desktop
@@ -152,6 +229,8 @@ def main(argv=None):
     if not a.arquivo and not a.demo and not a.info and not a.exercicio:
         return _menu(a)
 
+    from .session import Play, attach, flush_practice
+    play = None
     if a.exercicio:
         from .exercises import find
         ex = find(a.exercicio)
@@ -160,8 +239,10 @@ def main(argv=None):
             return 1
         a.instrumento = ex.instrument
         song = ex.build()
+        base = "ex:" + ex.id
     else:
         song = load_song(a.arquivo, a.audio, a.letra) if a.arquivo else _demo(a.instrumento)
+        base = None
     if a.transpor:
         song.transpose(a.transpor)
     print(song.summary())
@@ -173,8 +254,43 @@ def main(argv=None):
         app = _make_app(a, song)
     except RuntimeError as e:
         print(e); return 1
-    app.run()
+    st = None
+    if not a.simular:                       # simulação não conta recorde nem prática
+        st = _choose_profile(a.perfil, quiet=True)
+    if st is not None:
+        if base is None:
+            base = st.content_key(a.arquivo) if a.arquivo else f"demo:{a.instrumento}"
+        play = Play(song, a.instrumento, _level(a), base, title=song.title)
+        attach(app, play, st)
+    try:
+        app.run()
+    finally:
+        if play is not None:
+            flush_practice(app, play, st)
     return 0
+
+
+def _choose_profile(name=None, quiet: bool = False):
+    """Abre os dados locais e escolhe o aluno: `name` (cria se não existir) ou o último
+    que usou o programa. Na 1ª vez, as preferências antigas viram o aluno "Padrão"."""
+    from . import settings
+    from . import store as _st
+    try:
+        st = _st.get()
+        st.ensure_default(settings.load())
+        if name:
+            p = st.find_profile(name)
+            if p is None:
+                p = st.create_profile(name)
+                if not quiet:
+                    print(f"Aluno novo: {p.name}")
+        else:
+            p = st.last_used()
+        st.use(p.id)
+        return st
+    except Exception as e:          # disco cheio, sem permissão…: o programa segue sem perfis
+        print("Aviso: sem perfis de aluno nesta sessão:", e)
+        return None
 
 
 def _demo(instrument: str):
@@ -258,7 +374,7 @@ def _engine(a, sr):
     return AudioEngine(sr, "null" if a.sem_som else "sounddevice", device=out)
 
 
-def _make_app(a, song, instrument=None):
+def _make_app(a, song, instrument=None, level=None, voice=None):
     from .app import App
     inp, inp2, sr, latency = _open_inputs(a)
     engine = _engine(a, sr)
@@ -267,9 +383,10 @@ def _make_app(a, song, instrument=None):
     instrument = instrument or a.instrumento
     a.instrumento = instrument
     latency = _latency_ms(a, instrument) / 1000.0 if not a.simular else latency
-    app = App(song, inp, sample_rate=sr, latency=latency, voice=_default_voice(a, song) - 1,
+    v = voice if voice is not None and a.voz is None else _default_voice(a, song) - 1
+    app = App(song, inp, sample_rate=sr, latency=latency, voice=v,
               guide_mode=None if a.guia is None else int(a.guia),
-              tolerance=a.tolerancia, engine=engine, level=_level(a),
+              tolerance=a.tolerancia, engine=engine, level=level or _level(a),
               second_input=inp2, voice2=a.voz2 - 1, instrument=instrument)
     app.transpose = a.transpor
     return app
@@ -288,8 +405,11 @@ def _menu(a) -> int:
     if desktop.needs_shortcut():
         print("Dica: para o ícone aparecer na dock (Wayland), rode uma vez: "
               "python -m openjam --instalar-atalho")
+    from .profile_screen import ProfileScreen
+    from .session import attach, flush_practice, prepare
     dirs = default_dirs(a.biblioteca)
-    menu = Menu(scan(dirs), dirs, rescan=lambda: scan(dirs))
+    entries = scan(dirs)
+    st = _choose_profile(a.perfil)
     pygame.init()
     try:
         pygame.mixer.quit()   # o som sai pelo AudioEngine
@@ -297,11 +417,29 @@ def _menu(a) -> int:
         pass
     set_window_icon()
     screen = pygame.display.set_mode((W, H))
+
+    def pick_profile() -> bool:
+        """Tela "Quem vai estudar?". False = fechou o programa."""
+        cur = st.current.id if st.current else None
+        return ProfileScreen(st, cur).run(screen) is not None
+
+    if st is not None and not a.perfil and not pick_profile():
+        return 0
+
+    def new_menu():
+        return Menu(entries, dirs, rescan=lambda: scan(dirs), store=st)
+    menu = new_menu()
     try:
         while True:
             entry = menu.run(screen)
             if entry is None:
                 return 0
+            if entry == "trocar_aluno":
+                if not pick_profile():
+                    return 0
+                entries = menu.all
+                menu = new_menu()        # nível, aba e atividades são do aluno novo
+                continue
             if entry == "calibrar":
                 from .calibrate import run_calibration
                 try:
@@ -330,21 +468,28 @@ def _menu(a) -> int:
             pygame.display.flip()
             pygame.event.pump()
             try:
-                instr = menu.instrument_id
-                if hasattr(entry, "build"):                     # exercício (aba Estudar)
-                    song = entry.build()
-                else:
-                    song = (load_song(entry.path, a.audio, a.letra) if entry.path
-                            else _demo(instr))
+                level = a.nivel or menu.level
+                play = prepare(entry, menu.instrument_id, level, st, a.audio, a.letra,
+                               demo=_demo)
+                song = play.song
                 if a.transpor:
                     song.transpose(a.transpor)
                 print(song.summary())
-                app = _make_app(a, song, instr)
+                app = _make_app(a, song, play.instrument, level=play.level, voice=play.voice)
             except Exception as e:  # arquivo ruim, microfone ocupado...
                 menu.error = f"Não consegui abrir “{entry.title}”: {e}"
                 print(menu.error)
                 continue
-            if app.run(standalone=False):   # janela fechada: sai de vez
+            if play.warning:
+                app.notify(play.warning, 5)
+            if not a.simular:
+                attach(app, play, st)
+            try:
+                closed = app.run(standalone=False)
+            finally:
+                if not a.simular:
+                    flush_practice(app, play, st)
+            if closed:                      # janela fechada: sai de vez
                 return 0
             screen = pygame.display.get_surface()
     finally:
