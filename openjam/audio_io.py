@@ -166,6 +166,13 @@ class FileInput:
         return out
 
 
+_TABLE_N = 2048
+_ph = 2 * np.pi * np.arange(_TABLE_N) / _TABLE_N
+# um ciclo de corda pinçada: 6 harmônicos com o "pente" da palheta (posição 0,18)
+_PLUCK_TABLE = sum(abs(np.sin(np.pi * k * 0.18)) / k * np.sin(k * _ph) for k in range(1, 7))
+del _ph
+
+
 def synth_voice(voice: Voice, duration: float, sr: int = 44100, amp: float = 0.18,
                 vibrato: float = 0.0, timbre: str = "soft") -> np.ndarray:
     """Renderiza uma voz como tom-guia (seno + harmônicos suaves com envelope)."""
@@ -179,10 +186,16 @@ def synth_voice(voice: Voice, duration: float, sr: int = 44100, amp: float = 0.1
         ph = 2 * np.pi * f * t
         if vibrato:
             ph += vibrato * np.sin(2 * np.pi * 5.5 * t)
-        if timbre == "pluck":                 # corda pinçada (guitarra)
-            from .guitar import synth_pluck
-            seg = synth_pluck(n.midi, n.duration, sr, amp=amp * 1.4, seed=i0 % 9973)
-            end = min(len(out), i0 + len(seg))
+        if timbre == "pluck":                 # corda pinçada (guitarra/baixo), versão leve
+            # 6 harmônicos com o "pente" da palheta e decaimento exponencial: rápido o
+            # bastante para renderizar a música inteira (guitar.synth_pluck é o detalhado)
+            tau = 0.9 * (110.0 / f) ** 0.35
+            w = _PLUCK_TABLE[((f * t) % 1.0 * _TABLE_N).astype(np.int32)]   # tabela de 1 ciclo
+            env = np.exp(-t / tau) * np.minimum(1.0, t / 0.002)
+            rel = min(len(t), int(0.02 * sr))
+            env[len(t) - rel:] *= np.linspace(1, 0, rel)
+            seg = (amp * 2.2 * w * env).astype(np.float32)
+            end = min(len(out), i1)
             out[i0:end] += seg[: end - i0]
             continue
         if timbre == "soft":

@@ -9,6 +9,7 @@ import os
 
 from ..model import Song
 from .audio import load_audio_melody
+from .guitarpro import load_guitarpro
 from .midi import load_midi
 from .musicxml import load_musicxml
 from .stems import load_stems
@@ -26,6 +27,11 @@ IMPORTERS = {
     ".flac": load_audio_melody,
     ".ogg": load_audio_melody,
     ".zip": load_stems,      # zip com faixas separadas
+    ".gp3": load_guitarpro,
+    ".gp4": load_guitarpro,
+    ".gp5": load_guitarpro,
+    ".gpx": load_guitarpro,
+    ".gp": load_guitarpro,
 }
 
 

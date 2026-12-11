@@ -326,8 +326,10 @@ class PluckScorer:
         if not cands:
             self.extra_onsets.append(t)
             return None
-        n = min(cands, key=lambda n: abs(t - n.start))
-        self.state.setdefault(id(n), _PluckState()).onsets.append(t)
+        n = min(cands, key=lambda n: (abs(t - n.start), not n.scored))
+        for m in cands:                      # acorde: a palhetada vale para todas as notas
+            if abs(m.start - n.start) < 1e-3:
+                self.state.setdefault(id(m), _PluckState()).onsets.append(t)
         return n
 
     def _cents(self, t: float, played_midi: Optional[float], n: Note, spectra) -> Optional[float]:
@@ -381,12 +383,18 @@ class PluckScorer:
         fr = [c for (t, c) in st.frames if e0 <= t <= e1]
         if not fr:
             return None
-        ok = sum(1 for c in fr if c is not None and abs(c) <= self.tolerance_cents)
+        if note.bend > 0:       # bend: vale da nota de partida até a nota de chegada
+            hi = note.bend * 100 + self.tolerance_cents
+            ok = sum(1 for c in fr if c is not None and -self.tolerance_cents <= c <= hi)
+        else:
+            ok = sum(1 for c in fr if c is not None and abs(c) <= self.tolerance_cents)
         pitch = min(1.0, ok / len(fr) / 0.7)
         if onset is not None:
             dt = abs(onset - note.start)
             fw = min(self.full_window, self.window)
             timing = 1.0 if dt <= fw else 1.0 - 0.5 * (dt - fw) / max(1e-6, self.window - fw)
+        elif note.legato:       # a partitura pede ligado: sem palhetada é o certo
+            timing = 1.0
         else:
             timing = 0.0 if self._prev_same(note) else self.legato_credit
         return pitch * max(0.0, timing)
@@ -417,7 +425,7 @@ class PluckScorer:
 
     def total(self, upto: Optional[float] = None) -> tuple[float, float]:
         """(pontos, máximo até agora) — 10.000 pontos na música inteira."""
-        w = lambda n: 2.0 if n.golden else 1.0
+        w = lambda n: (2.0 if n.golden else 1.0) if n.scored else 0.0
         all_w = sum(w(n) for n in self.voice.notes) or 1.0
         notes = [n for n in self.voice.notes if upto is None or n.start < upto]
         got = sum(w(n) * (self.note_accuracy(n) or 0.0) for n in notes)

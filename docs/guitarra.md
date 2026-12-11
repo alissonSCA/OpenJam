@@ -7,7 +7,8 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 | 1 | Notas soltas (melodias, riffs, escalas): altura + palhetada, afinador, gravar/analisar | **feito** |
 | 1b | Medir com gravações reais (DI) e calibrar os limiares | **feito** (8 gravações) |
 | 2a | Tela em tablatura: 6 cordas, número da casa em cada nota, digitação automática | **feito** |
-| 2b | Tablatura vinda do arquivo: MusicXML com `<string>/<fret>`, Guitar Pro (PyGuitarPro) | — |
+| 2b | Guitar Pro 3–8 com a tablatura do arquivo, repetições, andamento, ligados, bends | **feito** |
+| 2c | Sincronizar Guitar Pro com gravação / faixas do Moises | próximo |
 | 3 | Acordes: *verificar* o acorde esperado (chroma/CQT), cifras ChordPro | — |
 | 4 | Ritmo de batida; técnicas (bend, slide, hammer-on, vibrato) | — |
 
@@ -153,6 +154,37 @@ solta não move a mão; casas baixas preferidas e, acima da 12ª, cordas agudas.
 cai na 1ª posição (escala de Dó: 5/3, 4/0, 4/2, 4/3, 3/0, 3/2, 2/0, 2/1). Notas que já trazem
 corda/casa (`Note.string`, `Note.fret`) são respeitadas — é por aí que entram MusicXML e Guitar
 Pro na etapa 2b.
+
+## Etapa 2b — Guitar Pro
+
+`importers/guitarpro.py`. O tipo é decidido pelo conteúdo: `PK` = GP7/8 (zip com
+`Content/score.gpif`), `BCFZ`/`BCFS` = GP6 (contêiner próprio: LZ77 em bits + sistema de arquivos
+em setores de 4 KiB; leitor escrito a partir da descrição do alphaTab), senão GP3–5 pela
+PyGuitarPro. Um dos arquivos de teste era um ".gp5" que na verdade é GP6.
+
+Tudo passa por uma representação intermediária (compassos com ritornelo/casas, andamentos em
+semínimas, eventos de nota) e uma rotina única monta a linha do tempo: desdobra as repetições,
+integra o mapa de andamento e converte para segundos. Detalhes:
+
+- **Trilhas**: bateria ignorada; tipo pela afinação e pelo timbre (corda mais grave abaixo do Dó2
+  → baixo; timbre de guitarra ou de baixo numa afinação de guitarra → guitarra — há guitarras
+  gravadas com som de baixo fretless; teclados escritos em "tablatura" padrão → outro).
+- **GPIF**: corda 0 = a mais grave (invertida para o nosso 1 = Mi agudo); afinação em
+  `Property[@name='Tuning']/Pitches` (grave → aguda); andamento `"100 2"` = 100 semínimas por
+  minuto (o 2º número é a unidade); `Position` da automação é fração do compasso.
+- **Técnicas**: hammer/pull (GP5: `effect.hammer` na nota de origem; GPIF: `HopoDestination` na
+  de chegada) e slide ligado → `Note.legato` (vale cheio sem palhetada); bend → `Note.bend` em
+  semitons (aceita da partida até a chegada); nota abafada (x) não vira nota; ligadura soma a
+  duração; enfeites (grace) ignorados.
+- **Acordes**: todas as notas aparecem; só a mais aguda é avaliada (`Note.scored`), a palhetada
+  vale para todas e a cor do resultado também.
+- **Banda sintetizada**: as outras trilhas viram uma faixa de acompanhamento (tecla `B`), com
+  síntese leve por tabela de um ciclo (6 harmônicos com decaimento) — a música inteira em ~2,5 s.
+
+Arquivos testados: Heart — *Alone* (GP4, 7 trilhas, sem repetições) e Scorpions — *Still Loving
+You* (GP6, 5 trilhas, 2 ritornelos com casas de 1ª/2ª vez, 4 mudanças de andamento). Os testes
+automáticos geram os próprios arquivos (GP5 pela PyGuitarPro, GP7 em zip, GP6 com um compressor
+"só literais"), sem músicas de terceiros.
 
 ## Roteiro de gravações (sua guitarra, canal 1)
 

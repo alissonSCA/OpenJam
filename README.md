@@ -154,6 +154,7 @@ entrada 2**. No modo solo o OpenJam escuta o canal 1 (mude com `--canais 2`).
 | **UltraStar** | `.txt` | P1/P2 (duetos) | ✔ sílabas | Padrão aberto de karaokê; milhares de músicas na comunidade. Toca o `#MP3` da mesma pasta. |
 | **MusicXML** | `.musicxml` `.xml` `.mxl` | cada parte e cada `<voice>` | ✔ sílabas | Exportado por MuseScore, Finale, Sibelius, Dorico. Ideal para coral. |
 | **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) é ignorado por ora. |
+| **Guitar Pro** | `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | cada trilha (bateria ignorada) | — | Tablatura com corda/casa do arquivo, ritornelos, andamento, ligados, bends. Ver [Guitarra](#guitarra). |
 | **Áudio** | `.wav` `.mp3` `.flac` `.ogg` | 1 (melodia extraída) | — | Só gravações **monofônicas** (voz a cappella, instrumento solo). |
 | **Faixas separadas** | pasta ou `.zip` de áudio | uma por faixa de voz | `.lrc` ou partitura | Ver a seção abaixo. |
 | **Letra sincronizada** | `.lrc` | — | ✔ linhas/palavras | Acompanha qualquer formato acima. |
@@ -271,6 +272,29 @@ python -m openjam --afinador --dispositivo alsa_input.usb-...   # afinador (tamb
 - A **guia** (`G`) toca as notas com timbre de corda pinçada.
 - No fim, o resultado mostra o **atraso mediano** das palhetadas e as palhetadas fora de hora —
   se tudo aparecer sempre atrasado pelo mesmo tanto, **calibre a latência** (abaixo).
+
+### Músicas em Guitar Pro
+
+Abra um arquivo do Guitar Pro (3 a 8: `.gp3` `.gp4` `.gp5` `.gpx` `.gp`) ou coloque-o numa pasta
+da biblioteca:
+
+```bash
+python -m openjam musica.gp5 --instrumento guitarra            # 1ª trilha de guitarra
+python -m openjam musica.gp5 --instrumento guitarra --voz 3    # outra trilha
+python -m openjam --info musica.gp5                            # lista as trilhas
+```
+
+- A **tablatura vem do arquivo**: corda e casa como o autor escreveu (não são recalculadas).
+- **Ritornelos e casas de 1ª/2ª vez** são desdobrados; mudanças de **andamento** respeitadas.
+- **Ligados** (hammer-on, pull-off, slide ligado) valem cheio sem palhetada; **bends** valem da
+  nota de partida até a de chegada.
+- **Acordes**: por enquanto só a nota mais aguda de cada acorde é avaliada (a palhetada vale
+  para todas); a verificação do acorde inteiro é a etapa 3.
+- As **outras trilhas** tocam como uma **banda sintetizada** (`B` ajusta o volume); a sua trilha
+  fica de fora (a voz-guia `G` continua disponível).
+- O tipo do arquivo é reconhecido pelo conteúdo (um `.gp5` que na verdade é Guitar Pro 6 abre).
+  GP3–GP5 são lidos com a [PyGuitarPro](https://pypi.org/project/PyGuitarPro/); GP6–GP8 (XML
+  `score.gpif` dentro de um contêiner) com um leitor próprio.
 
 ### Latência e nível (voz e guitarra)
 
@@ -409,7 +433,9 @@ latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético.
 - **Guitarra** (detalhes em [`docs/guitarra.md`](docs/guitarra.md))
   - [x] Etapa 1 — notas soltas: YIN + detector de palhetadas, pontuação por ataque, afinador, gravar/analisar
   - [ ] Medir com gravações reais (DI) e calibrar limiares
-  - [ ] Etapa 2 — tablatura: MusicXML com corda/casa, Guitar Pro (PyGuitarPro), digitação automática para MIDI
+  - [x] Etapa 2 — tablatura na tela (digitação automática) e Guitar Pro 3–8 com corda/casa do arquivo
+  - [ ] Sincronizar Guitar Pro com gravação/faixas separadas (deslocamento automático; depois tempo variável)
+  - [ ] MusicXML com corda/casa; enfeites (grace), harmônicos, tremolo
   - [ ] Etapa 3 — acordes: verificar o acorde esperado com chroma/CQT (não transcrever); cifras ChordPro
   - [ ] Etapa 4 — ritmo de batida; depois técnicas (bend, slide, hammer-on)
 - [ ] **Bateria**: detecção de ataques (onset) + classificação bumbo/caixa/prato por banda de frequência, ou bateria eletrônica via MIDI; pontuação por precisão de tempo (ms) em vez de altura

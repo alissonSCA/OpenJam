@@ -311,7 +311,37 @@ class App:
             return self.sung_voices()
         return list(range(len(self.song.voices)))
 
+    def _wants_band(self) -> bool:
+        """Partitura sem áudio (Guitar Pro, MIDI…) com várias trilhas, tocando guitarra:
+        as outras trilhas viram uma "banda sintetizada" (controlada pela tecla B)."""
+        return (self.guitar and not self.song.stems and not self.song.audio_path
+                and len(self.song.voices) > 1)
+
+    def _refresh_band(self):
+        if not self._wants_band():
+            return
+        from .audio_io import synth_voice
+        cache = self.__dict__.setdefault("_band_cache", {})
+        sung = set(self.sung_voices())
+        key = tuple(sorted(sung))
+        if getattr(self, "_band_key", None) == key:
+            return
+        self._band_key = key
+        mix = None
+        for i, v in enumerate(self.song.voices):
+            if i in sung:
+                continue
+            if i not in cache:
+                tb = "pluck" if v.instrument in ("guitarra", "baixo") else "soft"
+                cache[i] = synth_voice(v, self.song.duration, self.engine.sr, amp=0.12, timbre=tb)
+            mix = cache[i].copy() if mix is None else mix + cache[i]
+        self.engine.remove_kind("acompanhamento")
+        if mix is not None:
+            self.engine.add(Track("Banda (sintetizada)", mix, 1.0, kind="acompanhamento"))
+        self._apply_mix()
+
     def _refresh_guide(self):
+        self._refresh_band()
         self.engine.remove_kind("guia")
         voices = self._guide_voices()
         if voices:
@@ -645,10 +675,13 @@ class App:
         rad = int(min(17, self.roll.height / 6.6 * 0.36))
         bar_h = max(8, int(rad * 1.1))
         sung = self.sung_voices()
-        order = [i for i in range(len(self.song.voices)) if i not in sung] + sung
-        for vi in order:
+        for vi in sung:            # na tablatura só as trilhas que você está tocando
             v = self.song.voices[vi]
-            sel = vi in sung
+            sel = True
+            sc = self.singer_of(vi).scorers[vi]
+            # acordes: as notas não avaliadas mostram o resultado da nota avaliada do ataque
+            chord_acc = {round(n.start, 3): sc.note_accuracy(n) for n in v.notes
+                         if n.scored and t0 <= n.end and n.start <= t1}
             for n in v.notes:
                 if n.end < t0 or n.start > t1 or n.string is None:
                     continue
@@ -660,7 +693,7 @@ class App:
                     pygame.draw.rect(s, dim(base, 0.3), rect, border_radius=bar_h // 2)
                     continue
                 pygame.draw.rect(s, dim(base, 0.45), rect, border_radius=bar_h // 2)
-                acc = self.singer_of(vi).scorers[vi].note_accuracy(n)
+                acc = sc.note_accuracy(n) if n.scored else chord_acc.get(round(n.start, 3))
                 done = acc is not None and n.start < now - self.latency
                 res = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3)) if done else None
                 if done:

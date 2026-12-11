@@ -23,9 +23,10 @@ from typing import Optional
 
 from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moises
 
-SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl")
+GP_EXT = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
+SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl") + GP_EXT
 MAX_DEPTH = 4
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 # instrumentos do menu: (id, nome, disponível)
 INSTRUMENTS = [
@@ -135,6 +136,8 @@ def _candidates(root: str):
                 kind = "musicxml" if _is_musicxml(p) else None
             elif low.endswith(".zip"):
                 kind = "faixas"
+            elif low.endswith(GP_EXT):
+                kind = "guitarpro"
             if kind:
                 has_score = has_score or kind != "faixas"
                 yield p, kind
@@ -221,6 +224,7 @@ def describe(path: str, kind: str) -> SongEntry:
     """Lê título/artista de um item, rápido e sem levantar exceção."""
     title, artist = _split_name(path)
     voices = 0
+    instruments: Optional[list[str]] = None
     try:
         if kind == "ultrastar":
             title, artist, voices = _read_ultrastar(path)
@@ -228,13 +232,22 @@ def describe(path: str, kind: str) -> SongEntry:
             title, artist, voices = _read_musicxml(path)
         elif kind == "faixas":
             title, artist = _read_folder(path)
+        elif kind == "guitarpro":
+            from .importers.guitarpro import load_guitarpro
+            song = load_guitarpro(path)
+            title, artist, voices = song.title or title, song.artist or artist, len(song.voices)
+            kinds = {v.instrument for v in song.voices}
+            instruments = [i for i in ("voz", "guitarra", "baixo") if i in kinds] or ["guitarra"]
         elif kind == "audio":
             voices = 1
     except Exception:
         pass
     info = parse_moises(os.path.splitext(os.path.basename(os.path.normpath(path)))[0])[1]
-    return SongEntry(path, title, artist, kind, voices, key=info.get("key", ""),
-                     bpm=info.get("bpm", 0.0), a4_hz=info.get("hz", 0.0))
+    e = SongEntry(path, title, artist, kind, voices, key=info.get("key", ""),
+                  bpm=info.get("bpm", 0.0), a4_hz=info.get("hz", 0.0))
+    if instruments:
+        e.instruments = instruments
+    return e
 
 
 def _mtime(path: str) -> float:

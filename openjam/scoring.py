@@ -97,7 +97,7 @@ class Scorer:
     def total(self, upto: Optional[float] = None) -> tuple[float, float]:
         """(pontos, máximo) — 10.000 pontos para a música inteira, como no UltraStar."""
         notes = [n for n in self.voice.notes if upto is None or n.start < upto]
-        weight = lambda n: n.duration * (2.0 if n.golden else 1.0)
+        weight = lambda n: n.duration * (2.0 if n.golden else 1.0) * (1.0 if n.scored else 0.0)
         all_w = sum(weight(n) for n in self.voice.notes) or 1.0
         got = sum(weight(n) * (self.note_accuracy(n) or 0.0) for n in notes)
         possible = sum(weight(n) for n in notes)

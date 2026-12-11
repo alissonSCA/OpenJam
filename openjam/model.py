@@ -24,6 +24,9 @@ class Note:
     phrase_end: bool = False  # última nota de uma frase (quebra de linha da letra)
     string: Optional[int] = None  # guitarra: corda (1 = Mi agudo … 6 = Mi grave)
     fret: Optional[int] = None    # guitarra: casa (0 = corda solta)
+    legato: bool = False   # chega sem palhetada (hammer-on, pull-off, slide ligado)
+    bend: float = 0.0      # bend: quantos semitons a nota sobe
+    scored: bool = True    # False = só aparece (ex.: notas de baixo de um acorde, por ora)
 
     @property
     def duration(self) -> float:
