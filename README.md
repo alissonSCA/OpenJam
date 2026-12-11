@@ -284,6 +284,8 @@ python -m openjam musica.gp5 --instrumento guitarra --voz 3    # outra trilha
 python -m openjam --info musica.gp5                            # lista as trilhas
 ```
 
+![guitar pro](exemplos/preview_guitarpro.png)
+
 - A **tablatura vem do arquivo**: corda e casa como o autor escreveu (não são recalculadas).
 - **Ritornelos e casas de 1ª/2ª vez** são desdobrados; mudanças de **andamento** respeitadas.
 - **Ligados** (hammer-on, pull-off, slide ligado) valem cheio sem palhetada; **bends** valem da
