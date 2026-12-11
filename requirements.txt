@@ -6,3 +6,6 @@ soundfile>=0.12          # ler OGG/FLAC/MP3 (faixas separadas)
 pyyaml>=5.1             # ler o YAML com tempo por palavra do LRCLIB
 PyGuitarPro>=0.9        # ler Guitar Pro 3/4/5 (GP6/7/8 têm leitor próprio)
 tomli>=2.0; python_version < "3.11"
+dicebear-core>=11.2    # traços de avatar do DiceBear (Open Peeps, Adventurer, Micah)
+dicebear-styles>=11.2
+resvg-py>=0.5          # desenha o SVG dos avatares (wheel pronta, sem bibliotecas do sistema)

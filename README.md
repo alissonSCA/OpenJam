@@ -548,3 +548,6 @@ criação interativa) e as telas de perfis e de atividade.
 MIT — veja `LICENSE`. A música demo ("Ode à Alegria", Beethoven) é de domínio público.
 Os ícones de instrumentos dos avatares são do [Noto Emoji](https://github.com/googlefonts/noto-emoji)
 (Google, Apache 2.0) — ver `openjam/assets/avatar/noto/NOTICE.md`.
+Traços de avatar via [DiceBear](https://www.dicebear.com) (código MIT): **Open Peeps**, de Pablo
+Stanley (CC0 1.0); **Adventurer**, de Lisa Wischofsky (CC BY 4.0); **Avatar Illustration System**
+("Micah"), de Micah Lanier (CC BY 4.0) — remixes do DiceBear, com o crédito também no editor.
