@@ -86,8 +86,9 @@ def main(argv=None):
     ap.add_argument("--dueto", action="store_true",
                     help="dois cantores, cada um num canal da interface de áudio")
     ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
-    ap.add_argument("--canais", default="1,2",
-                    help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão 1,2")
+    ap.add_argument("--canais", default=None,
+                    help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão: o "
+                         "canal escolhido no menu (F8), senão 1 (dueto: 1,2)")
     ap.add_argument("--latencia", type=float, default=None,
                     help="compensação de latência em ms (padrão: a calibrada com --calibrar, senão 60)")
     ap.add_argument("--calibrar", action="store_true",
@@ -273,11 +274,14 @@ def main(argv=None):
     if a.gravar:
         from .record import record
         try:
-            canal = int(a.canais.split(",")[0]) - 1
+            dev, chans = _input_choice(a)
+            canal = int(chans.split(",")[0]) - 1
         except ValueError:
             print("--canais deve ser algo como 1 ou 2"); return 1
+        except RuntimeError as e:
+            print(e); return 1
         try:
-            record(a.gravar, a.segundos, device=_device(a.dispositivo), channel=canal)
+            record(a.gravar, a.segundos, device=dev, channel=canal)
         except Exception as e:   # PortAudio ausente, dispositivo/canal inexistente...
             print(f"Não consegui gravar: {e}\nVeja os dispositivos com --dispositivos.")
             return 1
@@ -401,13 +405,33 @@ def _default_voice(a, song) -> int:
     return 1
 
 
+def _input_choice(a):
+    """(dispositivo, "canais") a usar: --dispositivo/--canais > a entrada escolhida no menu
+    (F8, salva por nome) > o padrão do sistema, canal 1 (dueto: 1,2)."""
+    from .input_screen import saved
+    dev, chans = _device(a.dispositivo), a.canais
+    if dev is None or chans is None:
+        c = saved()
+        if dev is None and c.get("name"):
+            from .audio_io import resolve_input
+            dev = resolve_input(c["name"], c.get("hostapi", ""))
+            if dev is None:
+                raise RuntimeError(f"A entrada escolhida (“{c['name']}”) não está ligada. Ligue a "
+                                   "interface ou escolha outra entrada no menu (F8).")
+        if chans is None:
+            ch = int(c.get("channel", 1)) if (c.get("name") and a.dispositivo is None) else 1
+            chans = f"{ch},{ch + 1}" if a.dueto else str(ch)
+    return dev, chans
+
+
 def _open_inputs(a, solo: bool = False):
     """Abre o(s) microfone(s) — ou os WAVs de --simular. Devolve (inp, inp2, sr, latência).
     Levanta RuntimeError com uma mensagem amigável se não conseguir."""
     sr = 44100
     inp2 = None
+    dev, chans = (None, a.canais or "1,2") if a.simular else _input_choice(a)
     try:
-        canais = [int(c) - 1 for c in a.canais.split(",") if c.strip()]
+        canais = [int(c) - 1 for c in chans.split(",") if c.strip()]
     except ValueError:
         raise RuntimeError("--canais deve ser algo como 1 ou 1,2")
     if not a.dueto or solo:
@@ -427,7 +451,7 @@ def _open_inputs(a, solo: bool = False):
         from .audio_io import MicInput
     except OSError as e:
         raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
-    mic = MicInput(sr, device=_device(a.dispositivo), channels=tuple(canais))
+    mic = MicInput(sr, device=dev, channels=tuple(canais))
     if a.dueto and not solo:
         inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
         print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
@@ -536,6 +560,16 @@ def _menu(a) -> int:
                 if closed:
                     return 0
                 screen = pygame.display.get_surface()
+                continue
+            if entry == "entrada":
+                from .input_screen import run_input_picker, short_label
+                got = run_input_picker(screen, 44100)
+                if got == "quit":
+                    return 0
+                if isinstance(got, dict):
+                    menu.notify(f"Entrada: {short_label(got)}")
+                    if a.dispositivo or a.canais:
+                        menu.notify("Entrada salva (nesta vez vale o --dispositivo/--canais)")
                 continue
             if entry == "afinador":
                 from .tuner import run_tuner

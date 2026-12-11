@@ -64,6 +64,43 @@ class RingBuffer:
             return np.roll(self.buf, -self.pos)[-n:].copy()
 
 
+def list_inputs() -> list[dict]:
+    """Entradas de áudio do sistema: [{index, name, hostapi, channels, default}]. Lista vazia se
+    o PortAudio não estiver disponível."""
+    try:
+        import sounddevice as sd
+        devs = sd.query_devices()
+        apis = sd.query_hostapis()
+        try:
+            default_in = sd.default.device[0]
+        except Exception:
+            default_in = -1
+    except Exception:
+        return []
+    out = []
+    for i, d in enumerate(devs):
+        if d.get("max_input_channels", 0) > 0:
+            api = apis[d["hostapi"]]["name"] if 0 <= d.get("hostapi", -1) < len(apis) else ""
+            out.append({"index": i, "name": d["name"], "hostapi": api,
+                        "channels": int(d["max_input_channels"]), "default": i == default_in})
+    return out
+
+
+def resolve_input(name: str, hostapi: str = "", devices: Optional[list] = None) -> Optional[int]:
+    """Índice atual da entrada salva pelo nome (os índices mudam quando se liga/desliga um
+    aparelho; o nome não). Nome exato e mesmo sistema de áudio primeiro; senão, nome exato;
+    senão, a única entrada que contém o nome. None = não está ligada agora."""
+    devs = list_inputs() if devices is None else devices
+    exact = [d for d in devs if d["name"] == name]
+    for d in exact:
+        if not hostapi or d["hostapi"] == hostapi:
+            return d["index"]
+    if exact:
+        return exact[0]["index"]
+    part = [d for d in devs if name and name.lower() in d["name"].lower()]
+    return part[0]["index"] if len(part) == 1 else None
+
+
 class MicInput:
     """Captura do microfone via sounddevice (PortAudio).
 

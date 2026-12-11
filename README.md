@@ -137,6 +137,7 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | `F2` | (Guitarra / Baixo) abrir o afinador |
 | `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
 | `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
+| `F8` | **entrada de áudio**: escolher a interface (ou o microfone) e o canal, com medidor de nível e a nota que está chegando (botão "Entrada", no alto; fica salvo pelo nome do aparelho e vale para músicas, afinador e calibração — `--dispositivo`/`--canais` valem por cima) |
 | `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
 | `F6` | trocar de aluno (ou clique no nome, no alto) |
