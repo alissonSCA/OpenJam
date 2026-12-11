@@ -1,8 +1,8 @@
 """Telas da turma, abertas a partir de "Quem vai estudar?":
 
-  T   Turma — ranking dos alunos deste computador pelos MINUTOS DE PRÁTICA da semana (casa +
-      escola, quando o aluno manda a entrega), com a sequência, as proteções, as medalhas e
-      a data da última entrega. ← → trocam de semana.
+  T   Turma — ranking dos alunos deste computador pelos MINUTOS DE PRÁTICA (casa + escola,
+      quando o aluno manda a entrega), com a sequência, as proteções, as medalhas e a data da
+      última entrega. Dois rankings: da SEMANA e do MÊS (TAB troca); ← → voltam no tempo.
   C   Conquistas — as medalhas do aluno escolhido (ganhas e o progresso das que faltam).
 """
 from __future__ import annotations
@@ -28,10 +28,26 @@ def week_range(offset: int, today: Optional[datetime.date] = None):
     return monday, min(sunday, today)
 
 
-def ranking(store: Store, offset: int = 0, today: Optional[datetime.date] = None) -> list:
-    """[(perfil, segundos na semana)] do maior para o menor."""
-    _mon, end = week_range(offset, today)
-    rows = [(p, store.week_seconds(p.id, end)) for p in store.profiles()]
+def month_range(offset: int, today: Optional[datetime.date] = None):
+    """(dia 1, último-dia-ou-hoje) do mês `offset` meses atrás."""
+    today = today or datetime.date.today()
+    y, m = today.year, today.month - offset
+    while m <= 0:
+        m += 12; y -= 1
+    first = datetime.date(y, m, 1)
+    nxt = datetime.date(y + (m == 12), m % 12 + 1, 1)
+    return first, min(nxt - datetime.timedelta(days=1), today)
+
+
+MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+          "setembro", "outubro", "novembro", "dezembro"]
+
+
+def ranking(store: Store, offset: int = 0, today: Optional[datetime.date] = None,
+            period: str = "semana") -> list:
+    """[(perfil, segundos no período)] do maior para o menor. period: "semana" ou "mes"."""
+    start, end = (week_range if period == "semana" else month_range)(offset, today)
+    rows = [(p, store.period_seconds(p.id, start, end)) for p in store.profiles()]
     return sorted(rows, key=lambda r: (-r[1], r[0].name.lower()))
 
 
@@ -51,13 +67,17 @@ class ClassScreen:
         self.store = store
         self.f = fonts
         self.offset = 0
+        self.period = "semana"                          # "semana" | "mes"
         self.today: Optional[datetime.date] = None      # testes fixam o dia
 
     def handle_event(self, ev) -> Optional[str]:
         if ev.type == pygame.KEYDOWN:
             if ev.key in (pygame.K_ESCAPE, pygame.K_t, pygame.K_BACKSPACE):
                 return "fechar"
-            if ev.key == pygame.K_LEFT:
+            if ev.key == pygame.K_TAB:
+                self.period = "mes" if self.period == "semana" else "semana"
+                self.offset = 0
+            elif ev.key == pygame.K_LEFT:
                 self.offset = min(52, self.offset + 1)
             elif ev.key == pygame.K_RIGHT:
                 self.offset = max(0, self.offset - 1)
@@ -66,16 +86,34 @@ class ClassScreen:
     def draw(self, s):
         from .profile_screen import draw_profile_avatar
         s.fill(BG)
-        mon, end = week_range(self.offset, self.today)
+        weekly = self.period == "semana"
+        if weekly:
+            start, end = week_range(self.offset, self.today)
+            label = ("esta semana" if self.offset == 0 else "semana passada" if self.offset == 1
+                     else f"{self.offset} semanas atrás")
+            label += (f" ({start.strftime('%d/%m')} a "
+                      f"{(start + datetime.timedelta(days=6)).strftime('%d/%m')})")
+        else:
+            start, end = month_range(self.offset, self.today)
+            label = f"{MONTHS[start.month - 1]} de {start.year}" + (" (este mês)"
+                                                                     if self.offset == 0 else "")
         t = self.f["big"].render("Turma", True, TEXT)
         s.blit(t, (60, 30))
-        label = ("esta semana" if self.offset == 0 else "semana passada" if self.offset == 1
-                 else f"{self.offset} semanas atrás")
-        sub = self.f["body"].render(f"Minutos de prática — {label} ({mon.strftime('%d/%m')} a "
-                                    f"{(mon + datetime.timedelta(days=6)).strftime('%d/%m')})  "
-                                    f"·  ← → semana", True, MUTED)
-        s.blit(sub, (62 + t.get_width() + 20, 48))
-        rows = ranking(self.store, self.offset, self.today)
+        # abas Semana | Mês
+        x = 62 + t.get_width() + 24
+        for key, name in (("semana", "Semana"), ("mes", "Mês")):
+            lab = self.f["body"].render(name, True, BG if key == self.period else TEXT)
+            r = pygame.Rect(x, 36, lab.get_width() + 28, 32)
+            if key == self.period:
+                pygame.draw.rect(s, JAM, r, border_radius=16)
+            else:
+                pygame.draw.rect(s, (58, 63, 84), r, 2, border_radius=16)
+            s.blit(lab, (r.centerx - lab.get_width() / 2, r.centery - lab.get_height() / 2))
+            x = r.right + 8
+        sub = self.f["body"].render(f"minutos de prática — {label}  ·  TAB semana/mês  ·  "
+                                    f"← → anterior", True, MUTED)
+        s.blit(sub, (x + 14, 43))
+        rows = ranking(self.store, self.offset, self.today, self.period)
         top = max((sec for _p, sec in rows), default=0) or 1
         y = 110
         head = ["", "aluno", "minutos", "", "sequência", "medalhas", "última entrega"]
@@ -101,7 +139,7 @@ class ClassScreen:
             s.blit(mins, (xs[2], r.centery - mins.get_height() / 2))
             bar = pygame.Rect(xs[3], r.centery - 7, 270, 14)
             pygame.draw.rect(s, (44, 48, 64), bar, border_radius=7)
-            goal = p.weekly_goal * 60
+            goal = p.weekly_goal * 60 if weekly else 0       # meta só faz sentido na semana
             if sec > 0:
                 fill = pygame.Rect(bar.left, bar.top, max(14, bar.width * sec / top), 14)
                 pygame.draw.rect(s, GREEN if goal and sec >= goal else JAM, fill, border_radius=7)

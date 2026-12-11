@@ -44,17 +44,18 @@ atividade.
 
 ## Tela Turma (`T`)
 
-Fica na tela de alunos e mostra o **ranking por minutos de prática da semana**, de segunda a
-domingo. É o esforço que conta, não a nota. `← →` mostram as semanas anteriores. Para cada
-aluno aparecem:
+Fica na tela de alunos e tem **dois rankings por minutos de prática**: o da **semana** (segunda
+a domingo) e o do **mês**. `TAB` troca entre os dois, e `← →` voltam para semanas ou meses
+anteriores. É o esforço que conta, não a nota. Para cada aluno aparecem:
 
 - o código;
-- os minutos, numa barra com a marca da **meta semanal** (fica verde quando batida);
+- os minutos, numa barra com a marca da **meta semanal** (só no ranking da semana; fica
+  verde quando batida);
 - a **sequência** de dias e as **proteções** guardadas (escudinhos);
 - quantas **medalhas** ele tem;
 - quando chegou a última entrega.
 
-Pelo terminal: `python -m openjam --turma`.
+Pelo terminal: `python -m openjam --turma` (mostra os dois rankings).
 
 ## Sequência, folga e proteções
 

@@ -757,6 +757,15 @@ def test_telas_turma_e_conquistas(st):
     st.add_practice("x", "voz", 600, profile=a.id, day=hoje)
     st.update_prefs(a.id, meta_semanal=30)
     assert [p.name for p, _s in ranking(st)] == ["Bia", "Ana", "Caio"]
+    # mês: conta também o começo do mês (Caio praticou muito no dia 1)
+    d1 = hoje.replace(day=1)
+    if d1 < hoje - datetime.timedelta(days=hoje.weekday()):          # dia 1 fora desta semana
+        st.add_practice("x", "voz", 5000, profile=c.id, day=d1)
+        assert [p.name for p, _s in ranking(st)][-1] == "Caio"
+        assert [p.name for p, _s in ranking(st, period="mes")][0] == "Caio"
+    from openjam.class_screen import month_range
+    assert month_range(1, datetime.date(2026, 1, 15)) == (datetime.date(2025, 12, 1),
+                                                          datetime.date(2025, 12, 31))
     ps = ProfileScreen(st)
     ps.init_fonts()
     ps.handle_key(pygame.K_t)
@@ -766,6 +775,9 @@ def test_telas_turma_e_conquistas(st):
         pygame.image.save(screen, os.environ["OPENJAM_TURMA_PNG"])
     ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, mod=0))
     ps.draw(screen)                                       # semana passada
+    ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_TAB, mod=0))
+    assert ps.sub.period == "mes" and ps.sub.offset == 0
+    ps.draw(screen)
     ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
     assert ps.sub is None
     ps.handle_key(pygame.K_c)
@@ -792,5 +804,6 @@ def test_turma_pela_linha_de_comando(tmp_path, st, capsys):
     assert main(["--receber", str(tmp_path / "ent")]) == 0
     assert "✔ Ana" in capsys.readouterr().out
     assert main(["--turma"]) == 0
-    assert "15 min" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Esta semana" in out and "Este mês" in out and "15 min" in out
     casa.close()

@@ -531,6 +531,13 @@ class Store:
              if re.match(r"^\d{4}-\d\d-\d\d$", str(d)) and 0 < float(sec) < 86400])
         self.db.commit()
 
+    def period_seconds(self, pid: int, start: datetime.date, end: datetime.date) -> float:
+        """Prática de `start` a `end` (inclusive), somando todos os computadores."""
+        r = self.db.execute("SELECT COALESCE(SUM(segundos), 0) FROM pratica_dia WHERE perfil = ? "
+                            "AND dia >= ? AND dia <= ?",
+                            (pid, start.isoformat(), end.isoformat())).fetchone()
+        return float(r[0])
+
     def streak(self, profile: Optional[int] = None,
                today: Optional[datetime.date] = None) -> StreakInfo:
         """Sequência de dias praticando (pelo menos 1 min por dia).

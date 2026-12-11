@@ -154,11 +154,13 @@ def main(argv=None):
         st = _choose_profile(None, quiet=True)
         if st is None:
             return 1
-        for i, (p, sec) in enumerate(ranking(st), 1):
-            s_ = st.streak(p.id)
-            goal = f" / meta {p.weekly_goal}" if p.weekly_goal else ""
-            print(f"{i:2d}º {p.name:24s} {fmt_code(p.code)}  {int(sec // 60):4d} min{goal}  "
-                  f"sequência {s_.days}")
+        for period, title in (("semana", "Esta semana"), ("mes", "Este mês")):
+            print(f"{title}:")
+            for i, (p, sec) in enumerate(ranking(st, period=period), 1):
+                s_ = st.streak(p.id)
+                goal = f" / meta {p.weekly_goal}" if p.weekly_goal and period == "semana" else ""
+                print(f"  {i:2d}º {p.name:24s} {fmt_code(p.code)}  {int(sec // 60):4d} min{goal}"
+                      f"  sequência {s_.days}")
         return 0
     if a.pacotes:
         from .activities import builtin_packs
