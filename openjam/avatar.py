@@ -80,6 +80,8 @@ class Item:
     pack: str = "base"
     pack_name: str = ""
     fun: bool = False
+    box: Optional[tuple] = None                  # onde a imagem vai: (x, y, w, h) na caixa 0–100
+    sticker: bool = False                        # "adesivo": por cima do recorte redondo
 
     def available(self, today: Optional[datetime.date] = None) -> bool:
         if not self.period:
@@ -167,11 +169,22 @@ def load_pack(folder: str) -> list[Item]:
             image = os.path.join(folder, rel)
             if not os.path.exists(image):
                 raise AvatarError(f"{where}: não encontrei {raw['imagem']}")
+        box = None
+        if raw.get("caixa") is not None:
+            c = raw["caixa"]
+            try:
+                box = tuple(float(c[k]) for k in ("x", "y", "w", "h"))
+            except (KeyError, TypeError, ValueError):
+                raise AvatarError(f"{where}: caixa = {{ x = 60, y = 60, w = 40, h = 40 }}")
+            if not (-20 <= box[0] <= 120 and -20 <= box[1] <= 120 and 0 < box[2] <= 140
+                    and 0 < box[3] <= 140):
+                raise AvatarError(f"{where}: caixa fora da área do avatar (0 a 100)")
         items.append(Item(f"{pid}/{iid}", cat, str(raw.get("nome", iid)),
                           _check_shapes(raw.get("formas", []), where),
                           _check_shapes(raw.get("atras", []), where), image,
                           _period(raw.get("periodo"), where) or pperiod, pid, pname,
-                          bool(raw.get("divertido", False))))
+                          bool(raw.get("divertido", False)), box=box,
+                          sticker=bool(raw.get("selo", False))))
     if not items:
         raise AvatarError("o pacote não tem nenhum [[item]]")
     return items
@@ -404,26 +417,23 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
         {"tipo": "elipse", "x": 50, "y": 47, "w": 50, "h": 54, "cor": "$pele"},
     ]
     _draw_shapes(surf, base, k, tokens)
+    stickers = []
     for c in LAYERS:
         it = items.get(c)
         if it is None:
             continue
+        if it.sticker:                  # adesivo: vem depois do recorte redondo
+            stickers.append(it)
+            continue
         _draw_shapes(surf, it.shapes, k, tokens)
-        if it.image:
-            img = _images.get(it.image)
-            if img is None:
-                try:
-                    img = pygame.image.load(it.image)
-                    img = img.convert_alpha() if pygame.display.get_surface() else img
-                except pygame.error:
-                    img = False
-                _images[it.image] = img
-            if img:
-                surf.blit(pygame.transform.smoothscale(img, (S, S)), (0, 0))
+        _blit_image(surf, it, k, S)
     # recorte redondo
     mask = pygame.Surface((S, S), pygame.SRCALPHA)
     pygame.draw.circle(mask, (255, 255, 255, 255), (S / 2, S / 2), S / 2)
     surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    for it in stickers:
+        _draw_shapes(surf, it.shapes, k, tokens)
+        _blit_image(surf, it, k, S)
     out = pygame.transform.smoothscale(surf, (size, size))
     if ring is not None:                    # (fração 0..1, cor, cor do fundo do anel)
         out = _with_ring(out, size, *ring)
@@ -431,6 +441,29 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
     if len(_cache) > 200:
         _cache.pop(next(iter(_cache)))
     return out
+
+
+def _blit_image(surf, it: Item, k: float, S: int):
+    """Imagem PNG do item: na `caixa` (x, y, w, h em 0–100) ou cobrindo o avatar inteiro."""
+    import pygame
+    if not it.image:
+        return
+    img = _images.get(it.image)
+    if img is None:
+        try:
+            img = pygame.image.load(it.image)
+            img = img.convert_alpha() if pygame.display.get_surface() else img
+        except pygame.error:
+            img = False
+        _images[it.image] = img
+    if not img:
+        return
+    if it.box:
+        x, y, w, h = it.box
+        surf.blit(pygame.transform.smoothscale(img, (max(1, int(w * k)), max(1, int(h * k)))),
+                  (int(x * k), int(y * k)))
+    else:
+        surf.blit(pygame.transform.smoothscale(img, (S, S)), (0, 0))
 
 
 def _with_ring(av, size, frac, color, track):
