@@ -49,7 +49,10 @@ class Stem:
 class Voice:
     name: str
     notes: list[Note] = field(default_factory=list)
-    instrument: str = "voz"   # futuro: "guitarra", "baixo", "teclado", "bateria"
+    instrument: str = "voz"   # "voz", "guitarra", "baixo"; futuro: "teclado", "bateria"
+    # guitarra/baixo: afinação das cordas soltas em MIDI, da mais grave à mais aguda (vinda
+    # da partitura; None = a padrão do instrumento)
+    tuning: Optional[tuple] = None
     # curva de altura real (ex.: extraída da faixa isolada): tempos (s) e MIDI (nan = silêncio)
     curve_t: Optional[np.ndarray] = None
     curve_m: Optional[np.ndarray] = None

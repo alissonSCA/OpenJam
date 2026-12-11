@@ -500,7 +500,7 @@ class Menu:
                 self.notify(f"{INSTRUMENTS[self.instrument][1]} ainda não está disponível")
                 return None
             return "play" if self.selected else None
-        if key == pygame.K_F2 and self.instrument_id == "guitarra":
+        if key == pygame.K_F2 and self.instrument_id in ("guitarra", "baixo"):
             return "afinador"
         if key == pygame.K_F3 and self.instrument_ready:
             return "calibrar"
@@ -664,7 +664,7 @@ class Menu:
             self._draw_details(s)
 
         # rodapé
-        guitar = self.instrument_id == "guitarra"
+        guitar = self.instrument_id in ("guitarra", "baixo")      # corda pinçada
         from .activities import Activity
         if self.confirm_remove and isinstance(self.selected, Activity):
             hint = (f"Remover “{self.selected.title}” e o progresso nela? "

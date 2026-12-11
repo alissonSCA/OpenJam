@@ -26,13 +26,13 @@ from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moise
 GP_EXT = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl") + GP_EXT
 MAX_DEPTH = 4
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 
 # instrumentos do menu: (id, nome, disponível)
 INSTRUMENTS = [
     ("voz", "Voz", True),
     ("guitarra", "Guitarra", True),
-    ("baixo", "Baixo", False),
+    ("baixo", "Baixo", True),
     ("teclado", "Teclado", False),
     ("bateria", "Bateria", False),
 ]
@@ -48,8 +48,9 @@ class SongEntry:
     artist: str = ""
     kind: str = "audio"          # ultrastar | musicxml | midi | faixas | audio | demo
     voices: int = 0              # 0 = desconhecido (só se sabe ao carregar)
-    # qualquer melodia pode ser tocada na guitarra (etapa 1: notas soltas)
-    instruments: list[str] = field(default_factory=lambda: ["voz", "guitarra"])
+    # qualquer melodia pode ser tocada na guitarra (etapa 1: notas soltas) e no baixo
+    # (algumas oitavas abaixo: guitar.fit_to_range)
+    instruments: list[str] = field(default_factory=lambda: ["voz", "guitarra", "baixo"])
     key: str = ""                # tom, andamento e afinação (ex.: do nome dado pelo Moises)
     bpm: float = 0.0
     a4_hz: float = 0.0
@@ -311,6 +312,8 @@ def scan(dirs: list[str], cache_file: Optional[str] = None,
                              instruments=["voz"]))
         out.append(SongEntry(None, "Primeiros passos na guitarra (demo)", "OpenJam", "demo", 1,
                              instruments=["guitarra"]))
+        out.append(SongEntry(None, "Primeiros passos no baixo (demo)", "OpenJam", "demo", 1,
+                             instruments=["baixo"]))
     return out
 
 

@@ -164,7 +164,9 @@ def _build_song(sc: _Score) -> Song:
         for a, b in zip(notes, notes[1:]):
             if abs(b.start - a.start) < 1e-4:
                 b.scored = False
-        voices.append(Voice(tr.name, notes, instrument=tr.kind))
+        voices.append(Voice(tr.name, notes, instrument=tr.kind,
+                            tuning=tuple(sorted(tr.tuning)) if tr.kind in ("guitarra", "baixo")
+                            and tr.tuning else None))
     if not voices:
         raise ValueError("nenhuma trilha com notas (só bateria?)")
     song = Song(title=sc.title or "Sem título", artist=sc.artist, voices=voices)

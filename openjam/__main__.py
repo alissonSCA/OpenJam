@@ -74,13 +74,15 @@ def main(argv=None):
     ap.add_argument("--voz", type=int, default=None,
                     help="voz/trilha que você (ou o cantor 1) vai cantar ou tocar (1, 2, ...). "
                          "Padrão: 1 (na guitarra, a 1ª trilha de guitarra do arquivo)")
-    ap.add_argument("--instrumento", choices=["voz", "guitarra"], default="voz",
+    ap.add_argument("--instrumento", choices=["voz", "guitarra", "baixo"], default="voz",
                     help="o que você vai praticar (padrão: voz)")
-    ap.add_argument("--afinador", action="store_true", help="abre o afinador de guitarra")
+    ap.add_argument("--afinador", action="store_true",
+                    help="abre o afinador (de guitarra; com --instrumento baixo, de baixo)")
     ap.add_argument("--gravar", metavar="WAV", help="grava a entrada (canal de --canais) neste WAV e sai")
     ap.add_argument("--segundos", type=float, default=20, help="duração da gravação (padrão 20 s)")
     ap.add_argument("--analisar", metavar="WAV",
-                    help="lista as notas de guitarra que o OpenJam ouve numa gravação e sai")
+                    help="lista as notas de guitarra (ou baixo, com --instrumento baixo) que o "
+                         "OpenJam ouve numa gravação e sai")
     ap.add_argument("--dueto", action="store_true",
                     help="dois cantores, cada um num canal da interface de áudio")
     ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
@@ -261,10 +263,11 @@ def main(argv=None):
         return 0
 
     if a.analisar:
-        from .guitar import analyze_guitar, report
+        from .guitar import analyze_guitar, profile_for, report
         from .importers.audio import read_audio
         sig, sr = read_audio(a.analisar)
-        print(report(analyze_guitar(sig, sr)))
+        prof = profile_for("baixo" if a.instrumento == "baixo" else "guitarra")
+        print(report(analyze_guitar(sig, sr, profile=prof), prof))
         return 0
 
     if a.gravar:
@@ -296,7 +299,7 @@ def main(argv=None):
             inp, _, sr, _ = _open_inputs(a, solo=True)
         except RuntimeError as e:
             print(e); return 1
-        run_tuner(inp, sr)
+        run_tuner(inp, sr, instrument="baixo" if a.instrumento == "baixo" else "guitarra")
         return 0
 
     from .importers import load_song
@@ -372,6 +375,9 @@ def _demo(instrument: str):
     if instrument == "guitarra":
         from .guitar import guitar_demo_song
         return guitar_demo_song()
+    if instrument == "baixo":
+        from .guitar import bass_demo_song
+        return bass_demo_song()
     from .demo import demo_song
     return demo_song()
 
@@ -383,12 +389,14 @@ def _device(dev):
 
 
 def _default_voice(a, song) -> int:
-    """--voz dado → ele; guitarra → a 1ª trilha marcada como guitarra; senão a 1ª."""
+    """--voz dado → ele; guitarra/baixo → a 1ª trilha marcada como esse instrumento;
+    senão a 1ª."""
     if a.voz is not None:
         return a.voz
-    if getattr(a, "instrumento", "voz") == "guitarra":
+    inst = getattr(a, "instrumento", "voz")
+    if inst in ("guitarra", "baixo"):
         for i, v in enumerate(song.voices):
-            if v.instrument == "guitarra":
+            if v.instrument == inst:
                 return i + 1
     return 1
 
@@ -535,7 +543,7 @@ def _menu(a) -> int:
                     inp, _, sr, _ = _open_inputs(a, solo=True)
                 except RuntimeError as e:
                     menu.error = str(e); print(e); continue
-                if run_tuner(inp, sr, standalone=False):
+                if run_tuner(inp, sr, standalone=False, instrument=menu.instrument_id):
                     return 0
                 screen = pygame.display.get_surface()
                 continue

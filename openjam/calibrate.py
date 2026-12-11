@@ -14,7 +14,7 @@ from typing import Optional
 
 import numpy as np
 
-from .guitar import ONSET_BUFFER, OnsetTracker
+from .guitar import ONSET_BUFFER, OnsetTracker, profile_for
 
 BPM = 90
 COUNT_IN = 4          # cliques de contagem (não medidos)
@@ -32,13 +32,15 @@ def _click(sr: int, accent: bool) -> np.ndarray:
 
 class LatencyCalibrator:
     def __init__(self, sr: int = 44100, bpm: float = BPM, count_in: int = COUNT_IN,
-                 measured: int = MEASURED):
+                 measured: int = MEASURED, instrument: str = "guitarra"):
         self.sr = sr
         spb = 60.0 / bpm
         self.clicks = [LEAD + k * spb for k in range(count_in + measured)]
         self.count_in = count_in
         self.measured_clicks = self.clicks[count_in:]
-        self.tracker = OnsetTracker(sr)
+        # o detector de ataques do instrumento (no baixo, energia suavizada e limiar menor)
+        self.tracker = (profile_for(instrument).onset_tracker(sr)
+                        if instrument in ("guitarra", "baixo") else OnsetTracker(sr))
         self.onsets: list[float] = []
 
     @property
@@ -100,7 +102,7 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
     from .app import BG, GRID, HIT, MISS, MUTED, TEXT, H, W, set_window_icon
     from .engine import AudioEngine, Track
 
-    cal = LatencyCalibrator(sr)
+    cal = LatencyCalibrator(sr, instrument=instrument)
     engine = engine or AudioEngine(sr)
     engine.add(Track("clique", cal.click_track(), 1.0, kind="metronomo"))
     if standalone or pygame.display.get_surface() is None:
@@ -112,8 +114,9 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
     pygame.display.set_caption("OpenJam — calibrar latência")
     fname = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
     f_big, f_mid, f = (pygame.font.Font(fname, s) for s in (40, 24, 17))
-    what = "palhete a 6ª corda solta (abafando logo depois)" if instrument == "guitarra" \
-        else "bata palma perto do microfone (ou cante “tá”)"
+    what = {"guitarra": "palhete a 6ª corda solta (abafando logo depois)",
+            "baixo": "toque a corda Mi solta (abafando logo depois)"}.get(
+        instrument, "bata palma perto do microfone (ou cante “tá”)")
     clock = pygame.time.Clock()
     inp.start()
     started, saved, result = False, None, None
@@ -126,7 +129,7 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
                     if ev.key == pygame.K_ESCAPE:
                         return False, saved
                     if ev.key in (pygame.K_SPACE, pygame.K_r) and (not started or result):
-                        cal = LatencyCalibrator(sr)
+                        cal = LatencyCalibrator(sr, instrument=instrument)
                         engine.remove_kind("metronomo")
                         engine.add(Track("clique", cal.click_track(), 1.0, kind="metronomo"))
                         engine.seek(0.0); engine.play()

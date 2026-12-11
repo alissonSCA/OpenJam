@@ -1,6 +1,6 @@
-"""Afinador de guitarra (afinação padrão Mi Lá Ré Sol Si Mi).
+"""Afinador de guitarra (afinação padrão Mi Lá Ré Sol Si Mi) e de baixo (Mi Lá Ré Sol).
 
-    python -m openjam --afinador [--dispositivo ...] [--canais N]
+    python -m openjam --afinador [--instrumento baixo] [--dispositivo ...] [--canais N]
 
 Mostra a corda mais próxima, o desvio em cents com um ponteiro e o nível de
 entrada. A leitura é a mediana dos últimos quadros, para o ponteiro não tremer
@@ -15,7 +15,7 @@ from typing import Optional
 
 import numpy as np
 
-from .guitar import STANDARD_TUNING, STRING_NAMES, guitar_detector, nearest_string
+from .guitar import GUITAR, InstrumentProfile, nearest_string, profile_for
 from .pitch import midi_to_name
 
 IN_TUNE = 5.0      # cents: dentro disso a corda está afinada
@@ -24,9 +24,11 @@ IN_TUNE = 5.0      # cents: dentro disso a corda está afinada
 class Tuner:
     """Lógica do afinador, sem interface (testável)."""
 
-    def __init__(self, sr: int = 44100, frame: int = 4096, a4_hz: float = 440.0):
-        self.sr, self.frame = sr, frame
-        self.det = guitar_detector(sr)
+    def __init__(self, sr: int = 44100, frame: int = 4096, a4_hz: float = 440.0,
+                 profile: InstrumentProfile = GUITAR):
+        self.profile = profile
+        self.sr, self.frame = sr, max(frame, profile.frame)
+        self.det = profile.detector(sr)
         self.recent: deque = deque(maxlen=7)
         self.a4_offset = 12 * math.log2(a4_hz / 440.0)   # Lá diferente de 440 Hz
         self.midi: Optional[float] = None
@@ -45,7 +47,7 @@ class Tuner:
             self.midi = self.string = self.cents = None
             return
         self.midi = float(np.median(self.recent))
-        corda, c = nearest_string(self.midi)
+        corda, c = nearest_string(self.midi, self.profile.tuning)
         if abs(c) <= 450:                         # perto de uma corda solta
             self.string, self.cents = corda, c
         else:                                     # nota qualquer: semitom mais próximo
@@ -65,13 +67,13 @@ class Tuner:
         return "suba um pouco ↑" if self.cents < 0 else "desça um pouco ↓"
 
 
-def run_tuner(inp, sr: int = 44100, standalone: bool = True) -> bool:
+def run_tuner(inp, sr: int = 44100, standalone: bool = True, instrument: str = "guitarra") -> bool:
     """Janela do afinador. ESC sai (devolve True se a janela foi fechada)."""
     import pygame
 
     from .app import H, W, set_window_icon
 
-    tuner = Tuner(sr)
+    tuner = Tuner(sr, profile=profile_for(instrument))
     if standalone or pygame.display.get_surface() is None:
         pygame.init()
         set_window_icon()
@@ -113,23 +115,24 @@ def draw_tuner(s, tuner: Tuner, fonts) -> None:
     from .app import BG, GRID, HIT, MISS, MUTED, TEXT, H, W, dim
     f_huge, f_mid, f = fonts
     s.fill(BG)
-    title = f_mid.render("Afinador de guitarra", True, TEXT)
+    prof = tuner.profile
+    title = f_mid.render(f"Afinador de {prof.name.lower()}", True, TEXT)
     s.blit(title, (W / 2 - title.get_width() / 2, 30))
     sub = f.render("afinação padrão · ESC volta", True, MUTED)
     s.blit(sub, (W / 2 - sub.get_width() / 2, 70))
 
-    # as seis cordas
-    n = len(STANDARD_TUNING)
+    # as cordas (6 na guitarra, 4 ou 5 no baixo)
+    n = prof.strings
     bw, gap = 130, 16
     x0 = W / 2 - (n * bw + (n - 1) * gap) / 2
-    for k, m in enumerate(STANDARD_TUNING):
+    for k, m in enumerate(prof.tuning):
         corda = n - k
         r = pygame.Rect(x0 + k * (bw + gap), 120, bw, 70)
         sel = tuner.string == corda
         col = (HIT if tuner.in_tune else MISS) if sel else GRID
         pygame.draw.rect(s, col if sel else BG, r, border_radius=14)
         pygame.draw.rect(s, col, r, 2, border_radius=14)
-        lab = f_mid.render(f"{STRING_NAMES[k]}", True, BG if sel else TEXT)
+        lab = f_mid.render(f"{prof.string_names[k]}", True, BG if sel else TEXT)
         s.blit(lab, (r.centerx - lab.get_width() / 2, r.top + 8))
         sm = f.render(f"{corda}ª · {midi_to_name(m)}", True, BG if sel else MUTED)
         s.blit(sm, (r.centerx - sm.get_width() / 2, r.top + 42))

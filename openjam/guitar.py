@@ -1,4 +1,4 @@
-"""Guitarra — etapa 1: notas soltas (melodias, riffs, escalas).
+"""Guitarra e baixo — notas soltas (melodias, riffs, escalas, linhas de baixo).
 
 A guitarra difere da voz em três pontos que mudam a análise e a pontuação:
 
@@ -14,7 +14,13 @@ Este módulo reúne:
   PluckScorer         pontuação por nota: altura logo após o ataque × precisão de tempo;
   synth_pluck(), simulate_guitarist()   "guitarrista sintético" para testes e voz-guia;
   suggest_position(), nearest_string()  corda/casa sugerida e afinador;
-  guitar_demo_song()  exercício de demonstração (cordas soltas, escala, melodia).
+  guitar_demo_song()  exercício de demonstração (cordas soltas, escala, melodia);
+  InstrumentProfile   o que muda de um instrumento de corda pinçada para outro (afinação,
+                      extensão, quadro do YIN, janela de altura, digitação): GUITAR, BASS,
+                      BASS5; profile_for() escolhe pelo instrumento e pela afinação;
+  bass_demo_song()    demonstração do baixo.
+
+O baixo usa tudo isto com o seu perfil: só muda a régua, não o algoritmo.
 """
 from __future__ import annotations
 
@@ -33,13 +39,138 @@ STANDARD_TUNING = (40, 45, 50, 55, 59, 64)
 STRING_NAMES = ("Mi", "Lá", "Ré", "Sol", "Si", "Mi")
 GUITAR_RANGE = (40, 88)          # Mi2 .. Mi6 (24 casas)
 ONSET_BUFFER = 8192              # amostras que o OnsetTracker precisa ver a cada chamada
+PLUCKED = ("guitarra", "baixo")  # instrumentos de corda pinçada (tablatura, PluckScorer)
+
+
+# ------------------------------------------------------- perfil do instrumento
+@dataclass(frozen=True)
+class InstrumentProfile:
+    """Tudo o que muda de um instrumento de corda pinçada para outro. O algoritmo
+    (YIN + ataques + PluckScorer + tablatura) é o mesmo; só a régua muda.
+
+    tuning    cordas soltas em MIDI, da mais GRAVE para a mais aguda (a corda 1 da
+              tablatura é a última);
+    fmin/fmax faixa do YIN (um pouco além da extensão, para afinação baixa e casas altas);
+    frame     amostras do quadro de altura: o YIN precisa de ~2 períodos da nota mais
+              grave além da defasagem máxima (2 × sr/fmin);
+    attack/judge  janela de altura depois do ataque (s). O quadro olha para trás, então
+              `attack` tem de passar do tamanho do quadro para não misturar a nota anterior;
+    hand_span casas que a mão alcança sem mudar de posição (digitação automática);
+    synth     parâmetros do instrumento sintético dos testes (synth_pluck)."""
+    id: str
+    name: str
+    tuning: tuple
+    frets: int = 24
+    fmin: float = 70.0
+    fmax: float = 1400.0
+    threshold: float = 0.12
+    min_rms: float = 0.004
+    frame: int = 2048
+    attack: float = 0.05
+    judge: float = 0.20
+    hand_span: int = 4
+    onset: tuple = ()           # pares (parâmetro, valor) para o OnsetTracker
+    synth: tuple = ()           # pares (parâmetro, valor) para synth_pluck
+
+    @property
+    def strings(self) -> int:
+        return len(self.tuning)
+
+    @property
+    def range(self) -> tuple[int, int]:
+        return self.tuning[0], self.tuning[-1] + self.frets
+
+    @property
+    def string_names(self) -> tuple:
+        """Nome da nota de cada corda solta, da mais grave para a mais aguda."""
+        return tuple(NOTE_NAMES_PT[m % 12] for m in self.tuning)
+
+    def open_midi(self, corda: int) -> int:
+        """Corda solta (1 = a mais aguda) → MIDI."""
+        return self.tuning[self.strings - corda]
+
+    def string_name(self, corda: int) -> str:
+        return self.string_names[self.strings - corda]
+
+    def detector(self, sr: int = 44100) -> YinDetector:
+        return YinDetector(sr, fmin=self.fmin, fmax=self.fmax, threshold=self.threshold,
+                           min_rms=self.min_rms)
+
+    def onset_tracker(self, sr: int = 44100) -> "OnsetTracker":
+        return OnsetTracker(sr, **dict(self.onset))
+
+    def with_tuning(self, tuning) -> "InstrumentProfile":
+        """O mesmo perfil com outra afinação (drop D, baixo de 5 cordas…); a faixa do YIN
+        desce se a corda mais grave pedir."""
+        from dataclasses import replace
+        tuning = tuple(int(m) for m in tuning)
+        low_hz = midi_to_hz(min(tuning) - 1.5)            # folga de 1,5 semitom
+        fmin = min(self.fmin, low_hz)
+        frame = self.frame
+        while frame < 2 * 44100 / fmin * 1.25:             # ~2 períodos + folga (a 44,1 kHz)
+            frame *= 2
+        return replace(self, tuning=tuning, fmin=fmin, frame=frame)
+
+
+# guitarra: Mi2 (82 Hz) … Mi6 (1319 Hz). Quadro de 2048: no Mi2 cabem ~2 períodos além
+# da janela, o que basta (ver docs/guitarra.md)
+GUITAR = InstrumentProfile("guitarra", "Guitarra", STANDARD_TUNING)
+
+# baixo de 4 cordas: Mi1 (41 Hz) … Sol4 (392 Hz, 24ª casa). O período do Mi1 é 24 ms: o
+# quadro passa a 4096 amostras (93 ms) e, como ele olha para trás, a altura só é julgada de
+# 100 ms a 350 ms depois do ataque. Na digitação, a mão abre 3 casas (dedos 1-2-4 nas casas
+# graves, que no baixo são largas). A fundamental do baixo no captador costuma ser mais
+# fraca que o 2º harmônico, e o ataque com os dedos é macio (pouco "clique").
+BASS = InstrumentProfile("baixo", "Baixo", (28, 33, 38, 43), frets=24,
+                         fmin=36.0, fmax=480.0, threshold=0.12, min_rms=0.004,
+                         frame=4096, attack=0.10, judge=0.25, hand_span=3,
+                         onset=(("smooth", 4), ("rise_db", 6.0)),
+                         synth=(("pluck_pos", 0.12), ("decay", 1.6), ("click", 0.05),
+                                ("bright", 0.6), ("attack_drop_db", 6.0)))
+# baixo de 5 cordas: Si0 (31 Hz) a mais
+BASS5 = BASS.with_tuning((23, 28, 33, 38, 43))
+
+PROFILES = {"guitarra": GUITAR, "baixo": BASS}
+
+
+def profile_for(instrument: str, tuning=None, notes=None) -> InstrumentProfile:
+    """Perfil do instrumento. `tuning` (da partitura, grave → aguda) troca a afinação;
+    sem ela, notas abaixo do Mi1 no baixo pedem o de 5 cordas."""
+    base = PROFILES.get(instrument, GUITAR)
+    if tuning:
+        return base.with_tuning(sorted(tuning)) if tuple(sorted(tuning)) != base.tuning else base
+    if base is BASS and notes and min(n.midi for n in notes) < BASS.tuning[0] - 0.5:
+        return BASS5
+    return base
+
+
+def fit_to_range(notes: list[Note], profile: InstrumentProfile, center: Optional[float] = None) -> int:
+    """Desce uma melodia de oitava em oitava até a região do instrumento (uma melodia de
+    canto tocada no baixo). Para quando a mediana chega perto de `center` (padrão: uma
+    oitava e meia acima da corda mais grave) ou quando a nota mais grave sairia do braço.
+    Altera as notas; devolve o deslocamento em semitons (0 ou múltiplo de −12)."""
+    if not notes:
+        return 0
+    lo = profile.range[0]
+    center = lo + 19 if center is None else center
+    med = float(np.median([n.midi for n in notes]))
+    low = min(n.midi for n in notes)
+    shift = 0
+    while med + shift > center and low + shift - 12 >= lo - 0.5:
+        shift -= 12
+    if shift:
+        for n in notes:
+            n.midi += shift
+            n.string = n.fret = None
+    return shift
 
 
 # ----------------------------------------------------------------- detecção
-def guitar_detector(sr: int = 44100) -> YinDetector:
+def guitar_detector(sr: int = 44100, profile: Optional[InstrumentProfile] = None) -> YinDetector:
     """YIN para guitarra: de ~70 Hz (abaixo do Mi2, cobre afinação um pouco baixa) a
-    ~1400 Hz. Limiar de volume menor que o da voz: o sinal DI costuma ser baixo."""
-    return YinDetector(sr, fmin=70.0, fmax=1400.0, threshold=0.12, min_rms=0.004)
+    ~1400 Hz. Limiar de volume menor que o da voz: o sinal DI costuma ser baixo.
+    Com `profile`, a faixa do instrumento (ex.: BASS)."""
+    return (profile or GUITAR).detector(sr)
 
 
 class OnsetTracker:
@@ -51,12 +182,19 @@ class OnsetTracker:
     realça o "clique" da palheta; há ataque quando um bloco sobe `rise_db` acima da
     mediana dos blocos anteriores. Detecta também a mesma nota palhetada de novo
     enquanto a anterior ainda soa. Cada ataque só é confirmado ~50 ms depois
-    (`lookahead`, ~50 ms), para descartar o ruído da palheta encostando na corda."""
+    (`lookahead`, ~50 ms), para descartar o ruído da palheta encostando na corda.
+
+    `smooth`: a energia de cada bloco é medida nos últimos `smooth` blocos. Com 1 (guitarra)
+    é o bloco sozinho; no baixo, o período do Mi1 (24 ms) é bem maior que um bloco (6 ms) e
+    a energia oscilaria dentro da própria onda, criando ataques falsos — lá ela é medida em
+    4 blocos (~23 ms), sem perder a resolução de tempo."""
 
     def __init__(self, sr: int = 44100, block: int = 256, rise_db: float = 9.0,
                  history: int = 6, min_gap: float = 0.06, floor_rms: float = 0.003,
-                 refractory: float = 0.12, lookahead: int = 9, pretouch_db: float = 12.0):
+                 refractory: float = 0.12, lookahead: int = 9, pretouch_db: float = 12.0,
+                 smooth: int = 1):
         self.sr, self.block, self.rise_db = sr, block, rise_db
+        self.smooth = max(1, int(smooth))
         self.history, self.min_gap, self.floor_rms = history, min_gap, floor_rms
         self.refractory = refractory
         self.lookahead = lookahead                    # blocos (~30 ms) de espera para confirmar
@@ -74,23 +212,36 @@ class OnsetTracker:
             x = x.mean(axis=1)
         b = self.block
         n = len(x) // b
-        if n <= self.history:
+        h0 = self.history + self.smooth - 1      # 1º bloco com referência completa
+        if n <= h0:
             return []
         x = x[len(x) - n * b:]
         d = np.diff(x, prepend=x[0])
-        e = np.sqrt(np.mean(d.reshape(n, b) ** 2, axis=1)) + 1e-9
-        lvl = np.sqrt(np.mean(x.reshape(n, b) ** 2, axis=1)) + 1e-9
+        e2 = np.mean(d.reshape(n, b) ** 2, axis=1)
+        l2 = np.mean(x.reshape(n, b) ** 2, axis=1)
+        sm = self.smooth
+        if sm > 1:                         # média dos últimos `sm` blocos (energia)
+            k = np.ones(sm) / sm
+            e2 = np.convolve(e2, k)[:n]
+            l2 = np.convolve(l2, k)[:n]
+            e2[:sm - 1] = e2[sm - 1]
+            l2[:sm - 1] = l2[sm - 1]
+        e = np.sqrt(e2) + 1e-9
+        lvl = np.sqrt(l2) + 1e-9
         out = []
         la = self.lookahead
-        for i in range(self.history, n - la):
+        for i in range(h0, n - la):
             t_end = t - (n - 1 - i) * b / self.sr
             if t_end <= self.last_t + 1e-9:
                 continue
             self.last_t = t_end
             if lvl[i] < self.floor_rms:
                 continue
-            ref = float(np.median(e[i - self.history:i]))
-            ref_l = float(np.median(lvl[i - self.history:i]))
+            # referência: os blocos de ANTES da janela medida (com smooth > 1, a janela do
+            # bloco i já inclui os sm − 1 anteriores)
+            j = i - self.smooth + 1
+            ref = float(np.median(e[j - self.history:j]))
+            ref_l = float(np.median(lvl[j - self.history:j]))
             # sobe o "clique" (agudos) OU o volume geral (ajuda com ruído/zumbido de captador)
             if (20 * math.log10(e[i] / ref) < self.rise_db
                     and 20 * math.log10(lvl[i] / ref_l) < self.rise_db - 3):
@@ -99,10 +250,11 @@ class OnsetTracker:
             # ataque de verdade: só vale se este bloco chegar perto do pico dos próximos ~50 ms
             if e[i] < float(e[i:i + la + 1].max()) * self.pretouch:
                 continue
-            # instante preciso: 1ª amostra do bloco que passa de 3× o nível anterior
-            seg = np.abs(d[i * b:(i + 1) * b])
-            k = int(np.argmax(seg > 3 * ref)) if (seg > 3 * ref).any() else b // 2
-            t_on = t_end - (b - k) / self.sr
+            # instante preciso: 1ª amostra (nos blocos medidos) que passa de 3× o nível anterior
+            i0 = max(0, i - sm + 1)
+            seg = np.abs(d[i0 * b:(i + 1) * b])
+            k = int(np.argmax(seg > 3 * ref)) if (seg > 3 * ref).any() else len(seg) - b // 2
+            t_on = t_end - (len(seg) - k) / self.sr
             gap = t_on - self.last_onset
             # repique logo depois de uma palhetada (palheta raspando, corda batendo):
             # até `refractory` s, só conta se o clique for tão forte quanto o anterior
@@ -130,14 +282,17 @@ class PlayedNote:
         return None if self.midi is None else (self.midi - round(self.midi)) * 100
 
 
-def analyze_guitar(signal: np.ndarray, sr: int, fps: float = 100.0) -> list[PlayedNote]:
-    """Gravação de guitarra (notas soltas) → notas tocadas. Usa exatamente os mesmos
-    detectores da análise ao vivo, para que os números medidos valham para o jogo."""
+def analyze_guitar(signal: np.ndarray, sr: int, fps: float = 100.0,
+                   profile: Optional[InstrumentProfile] = None) -> list[PlayedNote]:
+    """Gravação de guitarra (ou baixo, com `profile`) → notas tocadas. Usa exatamente os
+    mesmos detectores da análise ao vivo, para que os números medidos valham para o jogo."""
     x = np.asarray(signal, np.float32)
     if x.ndim > 1:
         x = x.mean(axis=1)
-    det, onsets = guitar_detector(sr), OnsetTracker(sr)
-    frame, hop = 2048, int(sr / fps)
+    prof = profile or GUITAR
+    det, onsets = prof.detector(sr), prof.onset_tracker(sr)
+    frame, hop = prof.frame, int(sr / fps)
+    att = max(0.04, frame / 2 / sr)          # centro do quadro já depois do ataque
     pad = np.concatenate([np.zeros(ONSET_BUFFER, np.float32), x])
     on_t, frames = [], []
     for end in range(hop, len(x) + hop, hop):
@@ -152,9 +307,9 @@ def analyze_guitar(signal: np.ndarray, sr: int, fps: float = 100.0) -> list[Play
     fm = np.array([f[1] for f in frames]) if frames else np.zeros(0)
     out = []
     for k, t0 in enumerate(on_t):
-        t1 = min(on_t[k + 1] if k + 1 < len(on_t) else math.inf, t0 + 0.35)
-        sel = (ft >= t0 + 0.04) & (ft <= t1)
-        n_total = max(1, int((t1 - t0 - 0.04) * fps)) if t1 < math.inf else 1
+        t1 = min(on_t[k + 1] if k + 1 < len(on_t) else math.inf, t0 + att + 0.31)
+        sel = (ft >= t0 + att) & (ft <= t1)
+        n_total = max(1, int((t1 - t0 - att) * fps)) if t1 < math.inf else 1
         if sel.sum() == 0:
             out.append(PlayedNote(t0, None, 0.0)); continue
         out.append(PlayedNote(t0, float(np.median(fm[sel])),
@@ -223,12 +378,13 @@ def _harmonic_sum(spec: np.ndarray, midi: float, sr: int, nfft: int, n_harm: int
 
 
 def verify_expected(hist: SpectrumHistory, onset: float, expected_midi: float,
-                    min_share: float = 0.4) -> Optional[float]:
+                    min_share: float = 0.4, lowest: int = GUITAR_RANGE[0]) -> Optional[float]:
     """A nota esperada foi a que a palhetada trouxe? Confere na ENERGIA NOVA: o espectro de
     agora menos o de antes da palhetada (o que já soava — cordas soltas deixadas soando —
     some na diferença). Testa todas as notas de Mi2 até uma oitava acima da esperada pela
     soma de harmônicos; aceita se a esperada vence e se boa parte (`min_share`) da energia
-    dela é nova. Devolve a altura medida (MIDI) ou None.
+    dela é nova. Devolve a altura medida (MIDI) ou None. `lowest`: nota mais grave do
+    instrumento (Mi2 na guitarra, Mi1 no baixo).
 
     É o que resolve os arpejos com cordas soando juntas, onde o YIN (monofônico) falha:
     nas gravações reais, cordas soltas deixadas soando — Ré3, Si3 e Mi4 sem altura ou lidos
@@ -240,7 +396,7 @@ def verify_expected(hist: SpectrumHistory, onset: float, expected_midi: float,
     sr, nfft = hist.sr, hist.NFFT
     new = np.maximum(0.0, now - before)
     exp = int(round(expected_midi))
-    scores = {m: _harmonic_sum(new, m, sr, nfft) for m in range(min(GUITAR_RANGE[0] - 2, exp - 12), exp + 13)}
+    scores = {m: _harmonic_sum(new, m, sr, nfft) for m in range(min(lowest - 2, exp - 12), exp + 13)}
     if max(scores, key=scores.get) != exp:
         return None
     if scores[exp] < min_share * (_harmonic_sum(now, exp, sr, nfft) + 1e-12):
@@ -248,13 +404,15 @@ def verify_expected(hist: SpectrumHistory, onset: float, expected_midi: float,
     # oitava abaixo tocada? Ela tem os harmônicos da esperada (os pares) e mais os ímpares:
     # se os ímpares dela também são energia nova, quem soou foi a oitava de baixo.
     # (real: oitava abaixo tocada 0,42–0,56; nota certa ≤ 0,03)
+    # (só se a oitava de baixo existir no instrumento)
     f_sub, df = midi_to_hz(expected_midi - 12), sr / nfft
-    odd = 0.0
-    for k in (1, 3, 5):
-        i = k * f_sub / df
-        odd += float(new[int(i * 0.985):int(math.ceil(i * 1.015)) + 1].max()) / math.sqrt(k)
-    if odd > 0.2 * scores[exp]:
-        return None
+    if expected_midi - 12 >= lowest - 0.5:
+        odd = 0.0
+        for k in (1, 3, 5):
+            i = k * f_sub / df
+            odd += float(new[int(i * 0.985):int(math.ceil(i * 1.015)) + 1].max()) / math.sqrt(k)
+        if odd > 0.2 * scores[exp]:
+            return None
     # altura medida: pico mais forte entre os 4 primeiros harmônicos, com interpolação
     f0, df = midi_to_hz(expected_midi), sr / nfft
     best = None
@@ -293,6 +451,7 @@ class PluckScorer:
     sr: int = 44100
     full_window: float = 0.05     # até aqui o ataque vale tempo cheio
     legato_credit: float = 0.5    # nota certa sem palhetada (ligado)
+    lowest: int = GUITAR_RANGE[0]  # nota mais grave do instrumento (verify_expected)
     state: dict = field(default_factory=dict)
     extra_onsets: list = field(default_factory=list)   # palhetadas fora de qualquer nota
     last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
@@ -341,7 +500,7 @@ class PluckScorer:
             ons = [o for o in (st.onsets if st else []) if o <= t - self.attack + 1e-9]
             ref = max(ons) if ons else n.start
             if ref + self.attack <= t <= ref + self.attack + self.judge:
-                fixed = verify_expected(spectra, ref, n.midi)
+                fixed = verify_expected(spectra, ref, n.midi, lowest=self.lowest)
                 if fixed is not None:
                     self.last_fixed = fixed
                     return cents_off(fixed, n.midi, self.octave_free)
@@ -456,20 +615,27 @@ def suggest_position(midi: float, tuning=STANDARD_TUNING) -> Optional[tuple[int,
     return min(pos, key=lambda p: (p[1], p[0])) if pos else None
 
 
+def _open_name(tuning, corda: int) -> str:
+    """Nome da corda solta (corda 1 = a mais aguda; `tuning` da mais grave à mais aguda)."""
+    return NOTE_NAMES_PT[int(tuning[len(tuning) - corda]) % 12]
+
+
 def position_label(midi: float, tuning=STANDARD_TUNING) -> str:
     p = suggest_position(midi, tuning)
     if p is None:
-        return "fora da guitarra"
+        return "fora do braço"
     corda, casa = p
-    nome = STRING_NAMES[len(tuning) - corda]
+    nome = _open_name(tuning, corda)
     return f"corda {corda} ({nome}) solta" if casa == 0 else f"corda {corda} ({nome}), casa {casa}"
 
 
-def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24) -> None:
+def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24,
+                 hand_span: int = 4) -> None:
     """Escolhe corda e casa de cada nota (preenche Note.string/Note.fret) minimizando o
     trabalho da mão esquerda, por programação dinâmica:
-      * a mão fica numa "caixa" de 4 casas (um dedo por casa); notas dentro dela são
-        de graça, sair dela custa um deslocamento (mais barato depois de uma pausa);
+      * a mão fica numa "caixa" de `hand_span` casas (guitarra: 4, um dedo por casa; baixo:
+        3); notas dentro dela são de graça, sair dela custa um deslocamento (mais barato
+        depois de uma pausa);
       * corda solta não move a mão;
       * leve preferência por casas baixas e por não pular de corda à toa.
     Notas que já têm corda e casa (vindas da partitura) são respeitadas."""
@@ -485,7 +651,7 @@ def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24) 
     INF = float("inf")
     prev = {}
     for ci, p in enumerate(cands[0]):
-        hand = 0 if p is None or p[1] == 0 else max(1, p[1] - 2)
+        hand = 0 if p is None or p[1] == 0 else max(1, p[1] - (hand_span - 2))
         prev[(ci, hand)] = (0.0 if p is None else
                             0.12 * p[1] + 0.15 * max(0, p[1] - 12) + 0.02 * p[1] * (p[0] - 1), None)
     layers = [prev]
@@ -504,9 +670,9 @@ def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24) 
                         c += 0.15 * abs(s_q - p[0])
                     if f_q > 0:
                         if hand == 0:
-                            new_hand = max(1, f_q - 2)
-                        elif not hand <= f_q <= hand + 3:
-                            new_hand = f_q if f_q < hand else f_q - 3
+                            new_hand = max(1, f_q - (hand_span - 2))
+                        elif not hand <= f_q <= hand + hand_span - 1:
+                            new_hand = f_q if f_q < hand else f_q - (hand_span - 1)
                             c += (1.0 + 0.3 * abs(new_hand - hand)) * (0.5 if gap > 0.8 else 1.0)
                 key = (ci, new_hand)
                 if c < cur.get(key, (INF, None))[0]:
@@ -525,14 +691,15 @@ def note_position_label(note: Note, tuning=STANDARD_TUNING) -> str:
     """'corda 5 (Lá), casa 3' usando a corda/casa da nota (ou a sugestão)."""
     if note.string is None or note.fret is None:
         return position_label(note.midi, tuning)
-    nome = STRING_NAMES[len(tuning) - note.string]
+    nome = _open_name(tuning, note.string)
     if note.fret == 0:
         return f"corda {note.string} ({nome}) solta"
     return f"corda {note.string} ({nome}), casa {note.fret}"
 
 
 def nearest_string(midi: float, tuning=STANDARD_TUNING) -> tuple[int, float]:
-    """Afinador: (corda 6..1 mais próxima, desvio em cents em relação a ela)."""
+    """Afinador: (corda mais próxima — 6..1 na guitarra, 4..1 no baixo —, desvio em cents
+    em relação a ela)."""
     k = int(np.argmin([abs(midi - s) for s in tuning]))
     return len(tuning) - k, (midi - tuning[k]) * 100.0
 
@@ -540,10 +707,15 @@ def nearest_string(midi: float, tuning=STANDARD_TUNING) -> tuple[int, float]:
 # ------------------------------------------------------ guitarrista sintético
 def synth_pluck(midi: float, dur: float, sr: int = 44100, amp: float = 0.3,
                 pluck_pos: float = 0.18, fund_gain: float = 1.0, decay: float = 1.0,
-                seed: int = 0) -> np.ndarray:
+                seed: int = 0, click: float = 0.15, bright: float = 1.0,
+                attack_drop_db: float = 0.0) -> np.ndarray:
     """Corda pinçada por síntese aditiva: harmônicos com o "pente" da posição da
     palheta, leve inarmonicidade, agudos que morrem antes e um clique de ataque.
-    `fund_gain` < 1 imita a fundamental fraca das cordas graves num captador."""
+    `fund_gain` < 1 imita a fundamental fraca das cordas graves num captador;
+    `click` é o volume do clique (palheta ~0,15; dedo ~0,05); `bright` < 1 faz os agudos
+    morrerem mais rápido (baixo); `attack_drop_db`: decaimento em dois estágios — o começo
+    da nota cai tantos dB nos primeiros ~100 ms antes da sustentação lenta (física da corda
+    pinçada; no baixo é o que marca o ataque, já que o dedo quase não faz clique)."""
     rng = np.random.default_rng(seed)
     n = max(1, int(dur * sr))
     t = np.arange(n) / sr
@@ -555,10 +727,14 @@ def synth_pluck(midi: float, dur: float, sr: int = 44100, amp: float = 0.3,
         if fk > 0.45 * sr:
             break
         a = abs(math.sin(math.pi * k * pluck_pos)) / k * (fund_gain if k == 1 else 1.0)
-        tau = base_decay / (1 + 0.25 * (k - 1))
+        tau = base_decay / (1 + 0.25 * (k - 1) / bright)
         out += a * np.exp(-t / tau) * np.sin(2 * np.pi * fk * t + rng.uniform(0, 2 * np.pi))
-    click = rng.standard_normal(n) * np.exp(-t / 0.0015)
-    out += 0.15 * np.diff(click, prepend=0.0)
+    click_gain = click
+    noise = rng.standard_normal(n) * np.exp(-t / 0.0015)
+    out += click_gain * np.diff(noise, prepend=0.0)
+    if attack_drop_db:
+        g = 1 - 10 ** (-attack_drop_db / 20)
+        out *= 1 - g * (1 - np.exp(-t / 0.05))         # pico inicial, cai em ~100 ms
     out *= np.clip(t / 0.001, 0, 1)                    # ataque de 1 ms
     rel = min(n, int(0.012 * sr))                      # abafa no fim (12 ms)
     out[n - rel:] *= np.linspace(1, 0, rel)
@@ -569,11 +745,14 @@ def synth_pluck(midi: float, dur: float, sr: int = 44100, amp: float = 0.3,
 def simulate_guitarist(voice: Voice, sr: int = 44100, timing: float = 0.0, jitter: float = 0.0,
                        detune_cents: float = 0.0, octave: int = 0, wrong_every: int = 0,
                        skip_every: int = 0, no_repick: bool = False, fund_gain: float = 0.6,
-                       noise: float = 0.002, ring: float = 0.25, seed: int = 1) -> np.ndarray:
+                       noise: float = 0.002, ring: float = 0.25, seed: int = 1,
+                       profile: Optional[InstrumentProfile] = None) -> np.ndarray:
     """Toca uma voz como um guitarrista: cada nota é palhetada (com atraso `timing`,
     imprecisão `jitter`) e soa até a próxima palhetada. `wrong_every`: erra uma nota a
     cada N (um tom acima); `skip_every`: pula uma a cada N; `no_repick`: notas
-    repetidas NÃO são palhetadas de novo (a anterior fica soando)."""
+    repetidas NÃO são palhetadas de novo (a anterior fica soando). Com `profile` (ex.:
+    BASS), o timbre do instrumento sintético é o do perfil."""
+    synth_kw = dict(profile.synth) if profile is not None else {}
     rng = np.random.default_rng(seed)
     plucks = []   # [início, midi, fim]
     for k, n in enumerate(voice.notes):
@@ -592,7 +771,7 @@ def simulate_guitarist(voice: Voice, sr: int = 44100, timing: float = 0.0, jitte
     for k, (st, m, en) in enumerate(plucks):
         if k + 1 < len(plucks):
             en = min(en, plucks[k + 1][0])            # a próxima palhetada abafa a anterior
-        x = synth_pluck(m, max(0.03, en - st), sr, fund_gain=fund_gain, seed=seed + k)
+        x = synth_pluck(m, max(0.03, en - st), sr, fund_gain=fund_gain, seed=seed + k, **synth_kw)
         i0 = int(st * sr)
         out[i0:i0 + len(x)] += x[: len(out) - i0]
     if noise:
@@ -627,27 +806,58 @@ def guitar_demo_song(bpm: float = 80.0, lead_in: float = 3.0) -> Song:
     return song
 
 
+def bass_demo_song(bpm: float = 80.0, lead_in: float = 3.0) -> Song:
+    """Demonstração do baixo: as 4 cordas soltas, a escala de Dó maior (do Dó2, 3ª casa
+    da corda Lá) e uma linha de tônica e quinta (Dó, Fá, Sol, Dó)."""
+    spb = 60.0 / bpm
+    line = []
+    for root, fifth in ((36, 43), (29, 36), (31, 38), (36, 43)):    # Dó Fá Sol Dó
+        line += [(root, 1), (fifth, 1), (root, 1), (fifth, 1)]
+    line[-1] = (48, 1)                                               # termina na oitava
+    sections = [
+        [(m, 1) for m in BASS.tuning],
+        [(m, 1) for m in (36, 38, 40, 41, 43, 45, 47, 48)],
+        line,
+    ]
+    notes, t = [], lead_in
+    for seq in sections:
+        for k, (m, beats) in enumerate(seq):
+            d = beats * spb
+            notes.append(Note(t, t + d * 0.92, m, NOTE_NAMES_PT[m % 12],
+                              golden=(k == len(seq) - 1), phrase_end=(k == len(seq) - 1)))
+            t += d
+        t += 2 * spb
+    v = Voice("Baixo", notes, instrument="baixo")
+    song = Song(title="Primeiros passos no baixo (demo)", artist="OpenJam", voices=[v])
+    song.beats = regular_beats(lead_in, spb, 4, song.duration + 2.0)
+    song.bpm = bpm
+    return song
+
+
 def main(argv=None) -> int:
     """python -m openjam.guitar gravacao.wav — lista as notas que o OpenJam ouve."""
     import argparse
     from .importers.audio import read_audio
     ap = argparse.ArgumentParser(prog="python -m openjam.guitar",
-                                 description="Analisa uma gravação de guitarra (notas soltas)")
+                                 description="Analisa uma gravação de guitarra ou baixo (notas soltas)")
     ap.add_argument("wav")
+    ap.add_argument("--instrumento", choices=list(PROFILES), default="guitarra")
     a = ap.parse_args(argv)
     sig, sr = read_audio(a.wav)
-    print(report(analyze_guitar(sig, sr)))
+    prof = PROFILES[a.instrumento]
+    print(report(analyze_guitar(sig, sr, profile=prof), prof))
     return 0
 
 
-def report(notes: list[PlayedNote]) -> str:
+def report(notes: list[PlayedNote], profile: Optional[InstrumentProfile] = None) -> str:
+    tuning = (profile or GUITAR).tuning
     lines = [f"{len(notes)} ataques detectados", "  tempo     nota    cents  confiança  posição sugerida"]
     for p in notes:
         if p.midi is None:
             lines.append(f"  {p.onset:7.3f}s  ?        —       {p.confidence:4.0%}")
             continue
         lines.append(f"  {p.onset:7.3f}s  {p.name:<6} {p.cents:+5.0f}     {p.confidence:4.0%}     "
-                     f"{position_label(p.midi)}")
+                     f"{position_label(p.midi, tuning)}")
     return "\n".join(lines)
 
 
