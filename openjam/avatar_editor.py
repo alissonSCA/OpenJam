@@ -1,9 +1,12 @@
 """Editor do aluno: nome, avatar (parte por parte) e meta semanal de prática.
 
 Teclas:
-  ↑ ↓          escolher a linha (nome, meta, fundo, pele, cabelo…)
+  ↑ ↓          escolher a linha (nome, código, meta, fundo, pele, cabelo…)
   ← →          trocar a opção da linha (ou clique nas miniaturas)
-  ENTER        no nome: editar; nas outras linhas: salvar
+  ENTER        no nome/código: editar; nas outras linhas: salvar
+
+Código do aluno: na máquina do professor ele é gerado ao criar o aluno; em casa, o aluno
+digita aqui o código que o professor passou, para a entrega atualizar o perfil dele na escola.
   R            sortear um avatar ("normal": a maioria das partes sóbrias)
   SHIFT+R      sortear maluco (quase tudo divertido)
   ESC          cancelar (ou terminar de editar o nome)
@@ -22,7 +25,7 @@ from .store import WEEKLY_GOALS, Profile, Store
 
 JAM = (240, 192, 32)
 
-ROWS = ([("nome", "Nome"), ("meta", "Meta semanal"), ("fundo", "Fundo"), ("pele", "Pele"),
+ROWS = ([("nome", "Nome"), ("codigo", "Código do aluno"), ("meta", "Meta semanal"), ("fundo", "Fundo"), ("pele", "Pele"),
          ("camiseta", "Camiseta"), ("cabelo", "Cabelo"), ("cor_cabelo", "Cor do cabelo")]
         + [(c, n) for c, n, _o in AV.CATEGORIES if c != "cabelo"])
 
@@ -39,12 +42,14 @@ class ProfileEditor:
             self.avatar = AV.normalize(profile.avatar) if profile.avatar \
                 else AV.random_avatar(self.cat, self.rnd)
             self.goal = profile.weekly_goal
+            self.code = profile.code
         else:
             self.name = ""
             self.avatar = AV.random_avatar(self.cat, self.rnd)
             self.goal = 60
+            self.code = ""                            # gerado ao salvar (ou o do professor)
         self.row = 0
-        self.editing_name = profile is None          # aluno novo: já começa digitando o nome
+        self.editing = "nome" if profile is None else None   # campo de texto sendo editado
         self.error = ""
         self._thumb_rects: list = []
         self._row_rects: list = []
@@ -64,12 +69,18 @@ class ProfileEditor:
             return self.cat.options(key, keep=self.avatar.get(key))
         return []
 
+    @property
+    def editing_name(self) -> bool:
+        return self.editing is not None
+
     def value(self, key: Optional[str] = None):
         key = key or self.key
         if key == "meta":
             return self.goal
         if key == "nome":
             return self.name
+        if key == "codigo":
+            return self.code
         return self.avatar.get(key)
 
     def set_value(self, v, key: Optional[str] = None):
@@ -90,6 +101,10 @@ class ProfileEditor:
     def label(self, key: str, v) -> str:
         if key == "nome":
             return v or "—"
+        if key == "codigo":
+            from .store import fmt_code
+            c = v.replace("-", "").upper() if v else ""
+            return fmt_code(c) if len(c) == 6 else (v or "gerado ao salvar")
         if key == "meta":
             name = dict(WEEKLY_GOALS)[v]
             return name if not v else f"{name}: {v} min por semana"
@@ -103,6 +118,18 @@ class ProfileEditor:
 
     # -------------------------------------------------------------- salvar
     def save(self) -> Optional[Profile]:
+        from .store import normalize_code
+        code = None
+        if self.code and (self.profile is None or self.code != self.profile.code):
+            try:
+                code = normalize_code(self.code)
+                other = self.store.find_by_code(code)
+                if other and (self.profile is None or other.id != self.profile.id):
+                    raise ValueError(f"Esse código já é de {other.name} neste computador")
+            except ValueError as e:
+                self.error = str(e)
+                self.row, self.editing = 1, "codigo"
+                return None
         try:
             if self.profile is None:
                 p = self.store.create_profile(self.name)
@@ -112,40 +139,48 @@ class ProfileEditor:
                 p = self.profile
         except ValueError as e:
             self.error = str(e)
-            self.row = 0
-            self.editing_name = True
+            self.row, self.editing = 0, "nome"
             return None
+        if code:
+            self.store.set_code(p.id, code)
         return self.store.update_prefs(p.id, avatar=self.avatar, meta_semanal=self.goal)
 
     # ------------------------------------------------------------- eventos
     def handle_event(self, ev):
         """Devolve o Profile salvo, 'cancelar' ou None."""
-        if self.editing_name:
+        if self.editing:
+            field = self.editing
+            text = self.name if field == "nome" else self.code
+            limit = 40 if field == "nome" else 7
             if ev.type == pygame.TEXTINPUT and ev.text.isprintable():
-                if len(self.name) < 40:
-                    self.name += ev.text
+                if len(text) < limit:
+                    text += ev.text.upper() if field == "codigo" else ev.text
                 self.error = ""
             elif ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_BACKSPACE:
-                    self.name = self.name[:-1]
+                    text = text[:-1]
                 elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB, pygame.K_DOWN):
-                    if not self.name.strip():
+                    if field == "nome" and not self.name.strip():
                         self.error = "Digite um nome"
                     else:
-                        self.editing_name = False
-                        self.row = max(self.row, 1)
+                        self.editing = None
+                        self.row = ROWS.index((field, dict(ROWS)[field])) + 1
                 elif ev.key == pygame.K_ESCAPE:
-                    if self.profile is None and not self.name.strip():
+                    if field == "nome" and self.profile is None and not self.name.strip():
                         return "cancelar"
-                    self.editing_name = False
+                    self.editing = None
+            if field == "nome":
+                self.name = text
+            else:
+                self.code = text
             return None
         if ev.type == pygame.KEYDOWN:
             k = ev.key
             if k == pygame.K_ESCAPE:
                 return "cancelar"
             if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                if self.key == "nome":
-                    self.editing_name = True
+                if self.key in ("nome", "codigo"):
+                    self.editing = self.key
                     return None
                 return self.save()
             if k == pygame.K_UP:
@@ -162,8 +197,8 @@ class ProfileEditor:
             for r, i in self._row_rects:
                 if r.collidepoint(ev.pos):
                     self.row = i
-                    if ROWS[i][0] == "nome":
-                        self.editing_name = True
+                    if ROWS[i][0] in ("nome", "codigo"):
+                        self.editing = ROWS[i][0]
                     return None
             for r, v in self._thumb_rects:
                 if r.collidepoint(ev.pos):
@@ -207,18 +242,18 @@ class ProfileEditor:
             v = self.value(key)
             text = self.label(key, v)
             col = TEXT
-            if key == "nome" and self.editing_name:
-                text = self.name
+            if key == self.editing:
+                text = self.name if key == "nome" else self.code
                 col = JAM
             val = fonts["body"].render(text, True, col)
             vx = r.left + 150
-            if sel and key not in ("nome",):
+            if sel and key not in ("nome", "codigo"):
                 arrows = fonts["body"].render("‹", True, JAM), fonts["body"].render("›", True, JAM)
                 s.blit(arrows[0], (vx, r.centery - arrows[0].get_height() / 2))
                 vx += 18
                 s.blit(arrows[1], (vx + val.get_width() + 8, r.centery - arrows[1].get_height() / 2))
             s.blit(val, (vx, r.centery - val.get_height() / 2))
-            if key == "nome" and self.editing_name and int(time.perf_counter() * 2) % 2 == 0:
+            if key == self.editing and int(time.perf_counter() * 2) % 2 == 0:
                 xx = vx + val.get_width() + 2
                 pygame.draw.line(s, JAM, (xx, r.top + 6), (xx, r.bottom - 6), 2)
             it = self.cat.get(v) if key in AV.CATEGORY_IDS else None
@@ -261,7 +296,9 @@ class ProfileEditor:
                 m = fonts["small"].render(f"{len(opts)} opções  ← →", True, MUTED)
                 s.blit(m, (tx + len(shown) * (ts + 12) + 6, ty + ts / 2 - m.get_height() / 2))
 
-        hint = ("digite o nome · ENTER confirma" if self.editing_name else
+        hint = (("digite o código que o professor passou (ex.: K7M-Q2P) · ENTER confirma"
+                 if self.editing == "codigo" else "digite o nome · ENTER confirma")
+                if self.editing else
                 "↑↓ escolher  ·  ← → trocar  ·  ENTER salvar  ·  R sortear  ·  ESC cancelar")
         if self.error:
             hint = self.error

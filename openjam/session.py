@@ -57,7 +57,12 @@ def attach(app, play: Play, store) -> None:
                                title=play.title or a.song.title, variant=play.variant)
         out.goal_min = store.current.weekly_goal
         out.week_before, out.week_after = before, store.week_seconds()
-        out.streak_days = store.streak()[0]
+        out.streak_days = store.streak().days
+        try:
+            from .medals import new_medals
+            out.new_medals = [m.name for m in new_medals(store, store.current.id)]
+        except Exception as e:                # medalha nunca derruba o resultado
+            print("Aviso: medalhas:", e)
         return out
     app.on_finish = on_finish
 

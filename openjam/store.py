@@ -28,7 +28,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 SCHEMA = """
@@ -65,8 +65,9 @@ CREATE TABLE IF NOT EXISTS pratica (
 CREATE TABLE IF NOT EXISTS pratica_dia (
     perfil INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
     dia TEXT NOT NULL,
+    origem TEXT NOT NULL DEFAULT '',          -- computador onde foi praticado
     segundos REAL NOT NULL DEFAULT 0,
-    PRIMARY KEY (perfil, dia)
+    PRIMARY KEY (perfil, dia, origem)
 );
 CREATE TABLE IF NOT EXISTS atividades (
     perfil INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
@@ -96,6 +97,10 @@ PROFILE_KEYS = {"nivel", "modo", "instrumento", "nivel_exercicios"}
 WEEKLY_GOALS = [(0, "Sem meta"), (30, "Tranquila"), (60, "Regular"), (90, "Firme"),
                 (150, "Puxada"), (210, "Intensa")]
 STREAK_MIN_SECONDS = 60        # um dia conta para a sequência com pelo menos 1 min de prática
+MAX_PROTECTIONS = 2            # proteções de sequência guardadas, no máximo
+PROTECTION_DAYS = 5            # semana com 5+ dias de prática ganha 1 proteção
+# código do aluno: 6 letras/números sem os que se confundem (0/O, 1/I/L)
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 220, 110),
           (150, 120, 255), (90, 220, 210), (255, 140, 90), (220, 150, 255)]
 
@@ -115,12 +120,43 @@ def slug(s: str) -> str:
     return s or "x"
 
 
+def new_code() -> str:
+    import secrets
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+
+
+def normalize_code(text: str) -> str:
+    """'k7m q2p' / 'K7M-Q2P' → 'K7MQ2P'. Levanta ValueError se não for um código válido."""
+    c = re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
+    if len(c) != 6 or any(ch not in CODE_ALPHABET for ch in c):
+        raise ValueError("O código tem 6 letras/números, como K7M-Q2P")
+    return c
+
+
+def fmt_code(code: Optional[str]) -> str:
+    return f"{code[:3]}-{code[3:]}" if code else ""
+
+
+@dataclass
+class StreakInfo:
+    days: int = 0                 # dias seguidos (os protegidos não somam, só não quebram)
+    today: bool = False           # hoje já conta
+    protections: int = 0          # proteções guardadas
+    free_off: bool = True         # a folga desta semana ainda está disponível
+    best: int = 0                 # maior sequência de todas
+    protected: list = None        # dias salvos (folga ou proteção), do mais antigo ao recente
+
+    def __iter__(self):           # compatível com `n, hoje = store.streak()`
+        return iter((self.days, self.today))
+
+
 @dataclass
 class Profile:
     id: int
     name: str
     color: int = 0
     prefs: dict = None
+    code: str = ""
 
     @property
     def rgb(self) -> tuple[int, int, int]:
@@ -166,6 +202,7 @@ class Outcome:
     week_before: float = 0.0            # prática da semana antes desta partida (s)
     week_after: float = 0.0             # … e depois dela
     streak_days: int = 0                # dias seguidos praticando (contando hoje)
+    new_medals: list = field(default_factory=list)   # nomes das medalhas ganhas agora
 
     @property
     def goal_reached_now(self) -> bool:
@@ -196,9 +233,55 @@ class Store:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
+        self._migrate_before()
         self.db.executescript(SCHEMA)
+        self._migrate_after()
         self.db.commit()
         self.current: Optional[Profile] = None
+        self._machine: Optional[str] = None
+
+    def _columns(self, table: str) -> list[str]:
+        return [r[1] for r in self.db.execute(f"PRAGMA table_info({table})")]
+
+    def _migrate_before(self):
+        # pratica_dia sem a coluna origem (versão anterior): recria guardando os dados
+        cols = self._columns("pratica_dia")
+        if cols and "origem" not in cols:
+            self.db.execute("ALTER TABLE pratica_dia RENAME TO pratica_dia_antiga")
+            self._old_days = True
+
+    def _migrate_after(self):
+        if getattr(self, "_old_days", False):
+            self.db.execute("INSERT INTO pratica_dia (perfil, dia, origem, segundos) "
+                            "SELECT perfil, dia, ?, segundos FROM pratica_dia_antiga",
+                            (self.machine_id(),))
+            self.db.execute("DROP TABLE pratica_dia_antiga")
+        if "codigo" not in self._columns("perfis"):
+            self.db.execute("ALTER TABLE perfis ADD COLUMN codigo TEXT")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS perfis_codigo ON perfis(codigo)")
+        for (pid,) in self.db.execute("SELECT id FROM perfis WHERE codigo IS NULL").fetchall():
+            self._assign_code(pid)
+
+    def _assign_code(self, pid: int) -> str:
+        while True:
+            c = new_code()
+            if not self.db.execute("SELECT 1 FROM perfis WHERE codigo = ?", (c,)).fetchone():
+                self.db.execute("UPDATE perfis SET codigo = ? WHERE id = ?", (c, pid))
+                return c
+
+    def machine_id(self) -> str:
+        """Identidade deste computador (fica no config.json da máquina). Separa a prática
+        feita aqui da que chega de casa, para nada ser contado duas vezes."""
+        if getattr(self, "_machine", None):
+            return self._machine
+        from . import settings
+        mid = settings.load().get("maquina_id")
+        if not isinstance(mid, str) or len(mid) < 8:
+            import uuid
+            mid = uuid.uuid4().hex[:16]
+            settings.put("maquina_id", mid)
+        self._machine = mid
+        return mid
 
     def close(self):
         self.db.close()
@@ -214,7 +297,8 @@ class Store:
             prefs = json.loads(r["prefs"]) or {}
         except ValueError:
             prefs = {}
-        return Profile(r["id"], r["nome"], r["cor"], prefs)
+        code = r["codigo"] if "codigo" in r.keys() else ""
+        return Profile(r["id"], r["nome"], r["cor"], prefs, code or "")
 
     def profile(self, pid: int) -> Optional[Profile]:
         r = self.db.execute("SELECT * FROM perfis WHERE id = ?", (pid,)).fetchone()
@@ -236,8 +320,29 @@ class Store:
         cur = self.db.execute(
             "INSERT INTO perfis (nome, cor, criado, usado, prefs) VALUES (?, ?, ?, ?, ?)",
             (name, n % len(COLORS), time.time(), 0, json.dumps(prefs or {})))
+        self._assign_code(cur.lastrowid)
         self.db.commit()
         return self.profile(cur.lastrowid)
+
+    def set_code(self, pid: int, text: str) -> str:
+        """Troca o código do aluno (em casa, ele digita o código que o professor passou)."""
+        code = normalize_code(text)
+        other = self.find_by_code(code)
+        if other and other.id != pid:
+            raise ValueError(f"O código {fmt_code(code)} já é de {other.name} neste computador")
+        self.db.execute("UPDATE perfis SET codigo = ? WHERE id = ?", (code, pid))
+        self.db.commit()
+        if self.current and self.current.id == pid:
+            self.current.code = code
+        return code
+
+    def find_by_code(self, text: str) -> Optional[Profile]:
+        try:
+            code = normalize_code(text)
+        except ValueError:
+            return None
+        r = self.db.execute("SELECT * FROM perfis WHERE codigo = ?", (code,)).fetchone()
+        return self._profile(r) if r else None
 
     def rename_profile(self, pid: int, name: str) -> None:
         name = " ".join(name.split())
@@ -372,9 +477,9 @@ class Store:
             return
         d = (day or datetime.date.today()).isoformat()
         self.db.execute(
-            "INSERT INTO pratica_dia (perfil, dia, segundos) VALUES (?,?,?) "
-            "ON CONFLICT(perfil, dia) DO UPDATE SET segundos = segundos + ?",
-            (pid, d, seconds, seconds))
+            "INSERT INTO pratica_dia (perfil, dia, origem, segundos) VALUES (?,?,?,?) "
+            "ON CONFLICT(perfil, dia, origem) DO UPDATE SET segundos = segundos + ?",
+            (pid, d, self.machine_id(), seconds, seconds))
         self.db.execute(
             "INSERT INTO pratica (perfil, base, instrumento, segundos) VALUES (?,?,?,?) "
             "ON CONFLICT(perfil, base, instrumento) DO UPDATE SET segundos = segundos + ?",
@@ -401,24 +506,76 @@ class Store:
                             (pid, monday.isoformat(), today.isoformat())).fetchone()
         return float(r[0])
 
+    def day_seconds(self, profile: Optional[int] = None) -> dict[str, float]:
+        """{dia ISO: segundos} somando todos os computadores."""
+        pid = profile if profile is not None else (self.current.id if self.current else None)
+        return {r[0]: float(r[1]) for r in self.db.execute(
+            "SELECT dia, SUM(segundos) FROM pratica_dia WHERE perfil = ? GROUP BY dia", (pid,))}
+
+    def local_days(self, profile: Optional[int] = None) -> dict[str, float]:
+        """Só a prática feita NESTE computador (é o que vai na entrega)."""
+        pid = profile if profile is not None else (self.current.id if self.current else None)
+        return {r[0]: float(r[1]) for r in self.db.execute(
+            "SELECT dia, segundos FROM pratica_dia WHERE perfil = ? AND origem = ?",
+            (pid, self.machine_id()))}
+
+    def replace_days(self, pid: int, origin: str, days: dict[str, float]) -> None:
+        """Prática que veio de outro computador: substitui tudo daquela origem (receber a
+        mesma entrega duas vezes não duplica nada)."""
+        if origin == self.machine_id():
+            raise ValueError("essa entrega foi gerada neste mesmo computador")
+        self.db.execute("DELETE FROM pratica_dia WHERE perfil = ? AND origem = ?", (pid, origin))
+        self.db.executemany(
+            "INSERT INTO pratica_dia (perfil, dia, origem, segundos) VALUES (?,?,?,?)",
+            [(pid, d, origin, float(sec)) for d, sec in days.items()
+             if re.match(r"^\d{4}-\d\d-\d\d$", str(d)) and 0 < float(sec) < 86400])
+        self.db.commit()
+
+    def period_seconds(self, pid: int, start: datetime.date, end: datetime.date) -> float:
+        """Prática de `start` a `end` (inclusive), somando todos os computadores."""
+        r = self.db.execute("SELECT COALESCE(SUM(segundos), 0) FROM pratica_dia WHERE perfil = ? "
+                            "AND dia >= ? AND dia <= ?",
+                            (pid, start.isoformat(), end.isoformat())).fetchone()
+        return float(r[0])
+
     def streak(self, profile: Optional[int] = None,
-               today: Optional[datetime.date] = None) -> tuple[int, bool]:
-        """(dias seguidos com prática, se hoje já conta). A sequência só quebra se ontem
-        também ficou sem prática — dá tempo de praticar hoje."""
+               today: Optional[datetime.date] = None) -> StreakInfo:
+        """Sequência de dias praticando (pelo menos 1 min por dia).
+
+        Para um dia sem prática não quebrar a sequência, há duas defesas, usadas nesta ordem:
+          * a FOLGA da semana: um dia sem prática por semana (segunda a domingo) é perdoado;
+          * as PROTEÇÕES: cada semana com 5+ dias de prática ganha uma (guarda até 2).
+        Dias salvos não somam na sequência, só não a quebram. Hoje ainda não conta como falta.
+        O cálculo parte só dos dias praticados, então vale igual em qualquer computador."""
         pid = profile if profile is not None else (self.current.id if self.current else None)
         today = today or datetime.date.today()
-        days = {r[0] for r in self.db.execute(
-            "SELECT dia FROM pratica_dia WHERE perfil = ? AND segundos >= ?",
-            (pid, STREAK_MIN_SECONDS))}
-        d = today
-        done_today = d.isoformat() in days
-        if not done_today:
-            d -= datetime.timedelta(days=1)
-        n = 0
-        while d.isoformat() in days:
-            n += 1
-            d -= datetime.timedelta(days=1)
-        return n, done_today
+        days = {d for d, sec in self.day_seconds(pid).items() if sec >= STREAK_MIN_SECONDS}
+        info = StreakInfo(protected=[])
+        if not days:
+            return info
+        d = min(datetime.date.fromisoformat(x) for x in days)
+        streak = best = prot = week_days = 0
+        free_off = True
+        one = datetime.timedelta(days=1)
+        while d <= today:
+            if d.weekday() == 0:                       # segunda: semana nova
+                free_off, week_days = True, 0
+            if d.isoformat() in days:
+                streak += 1; week_days += 1
+                best = max(best, streak)
+            elif d < today and streak > 0:             # faltou neste dia
+                if free_off:
+                    free_off = False; info.protected.append(d)
+                elif prot > 0:
+                    prot -= 1; info.protected.append(d)
+                else:
+                    streak = 0
+            if d.weekday() == 6 and week_days >= PROTECTION_DAYS and d < today:
+                prot = min(MAX_PROTECTIONS, prot + 1)  # domingo: a semana rendeu proteção
+            d += one
+        info.days, info.today, info.protections, info.free_off, info.best = (
+            streak, today.isoformat() in days, prot, free_off, best)
+        return info
 
     # ------------------------------------------------------------ atividades
     def activities(self, profile: Optional[int] = None) -> list[tuple[str, str, float]]:

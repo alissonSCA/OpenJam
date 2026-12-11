@@ -5,11 +5,15 @@ batida) e a SEQUÊNCIA de dias seguidos praticando (a chaminha, como a "ofensiva
 
 Teclas:
   ← → ↑ ↓     escolher            ENTER   entrar (no cartão "+": criar aluno)
-  N           novo aluno          F2      editar (nome, avatar, meta semanal)
+  N           novo aluno          F2      editar (nome, código, avatar, meta semanal)
+  T           turma (ranking de minutos da semana)
+  C           conquistas (medalhas) do aluno escolhido
   DEL         apagar (pede confirmação: DEL de novo ou S)
   ESC         sair
 Mouse: clique escolhe, duplo clique entra.
-Arrastar um .zip de itens de avatar (ex.: pacote de Natal) para a janela instala os itens.
+Arrastar para a janela:
+  * a ENTREGA de um aluno (.html) — o professor recebe a prática de casa no perfil dele;
+  * um .zip de itens de avatar (ex.: pacote de Natal) — instala os itens.
 """
 from __future__ import annotations
 
@@ -57,6 +61,7 @@ class ProfileScreen:
         self.profiles: list[Profile] = []
         self.sel = 0
         self.editor = None                       # ProfileEditor aberto
+        self.sub = None                          # tela Turma / Conquistas aberta
         self.confirm_delete = False
         self.error = ""
         self.message: tuple[str, float] = ("", 0.0)
@@ -89,7 +94,15 @@ class ProfileScreen:
         if ev.type == pygame.QUIT:
             return "quit"
         if ev.type == getattr(pygame, "DROPFILE", -1):
-            self.install_items(getattr(ev, "file", ""))
+            path = getattr(ev, "file", "")
+            if path.lower().endswith((".html", ".htm", ".json")):
+                self.receive(path)
+            else:
+                self.install_items(path)
+            return None
+        if self.sub is not None:
+            if self.sub.handle_event(ev) == "fechar":
+                self.sub = None
             return None
         if self.editor is not None:
             if (self._swallow and ev.type == pygame.TEXTINPUT and ev.text.lower() == "n"):
@@ -153,6 +166,12 @@ class ProfileScreen:
             self._swallow = True
         elif key == pygame.K_F2 and self.selected:
             self.open_editor(new=False)
+        elif key == pygame.K_t:
+            from .class_screen import ClassScreen
+            self.sub = ClassScreen(self.store, self.fonts)
+        elif key == pygame.K_c and self.selected:
+            from .class_screen import MedalsScreen
+            self.sub = MedalsScreen(self.store, self.selected, self.fonts)
         elif key == pygame.K_DELETE and self.selected:
             self.confirm_delete = True
         return None
@@ -166,6 +185,17 @@ class ProfileScreen:
     def open_editor(self, new: bool):
         from .avatar_editor import ProfileEditor
         self.editor = ProfileEditor(self.store, None if new else self.selected)
+
+    def receive(self, path: str):
+        """Professor: entrega de um aluno arrastada para a janela."""
+        from .activities import ActivityError, receive
+        try:
+            p, msg = receive(path, self.store)
+        except ActivityError as e:
+            self.notify(f"Não recebi: {e}", 8)
+            return
+        self.reload(p.id)
+        self.notify(msg, 6)
 
     def install_items(self, path: str):
         if not path.lower().endswith(".zip"):
@@ -192,9 +222,13 @@ class ProfileScreen:
         icon = load_icon()
         self.icon = pygame.transform.smoothscale(icon, (48, 48)) if icon else None
         self.fonts = {"mid": self.font_mid, "name": self.font_name, "small": self.font_small,
-                      "tiny": self.font_tiny, "body": self.font}
+                      "tiny": self.font_tiny, "body": self.font, "big": self.font_big}
 
     def draw(self, s: pygame.Surface):
+        if self.sub is not None:
+            self.sub.draw(s)
+            self._draw_message(s)
+            return
         s.fill(BG)
         x0 = 40
         if self.icon:
@@ -234,11 +268,16 @@ class ProfileScreen:
                     "DEL ou S confirma · qualquer outra tecla cancela")
             col = (255, 150, 60)
         else:
-            hint = ("←→ escolher  ·  ENTER entrar  ·  N novo aluno  ·  F2 editar (avatar e meta)  ·  "
-                    "DEL apagar  ·  ESC sair")
+            hint = ("←→ escolher  ·  ENTER entrar  ·  N novo  ·  F2 editar  ·  T turma  ·  "
+                    "C conquistas  ·  DEL apagar  ·  ESC sair")
             col = MUTED
         h = self.font_small.render(hint, True, col)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
+        self._draw_message(s)
+        if self.editor is not None:
+            self.editor.draw(s, self.fonts)
+
+    def _draw_message(self, s):
         text, until = self.message
         if text and time.perf_counter() < until:
             ts = self.font.render(text, True, TEXT)
@@ -246,8 +285,6 @@ class ProfileScreen:
             b.midbottom = (W / 2, H - 52)
             pygame.draw.rect(s, (40, 44, 62), b, border_radius=18)
             s.blit(ts, (b.left + 16, b.top + 9))
-        if self.editor is not None:
-            self.editor.draw(s, self.fonts)
 
     def _draw_card(self, s, r: pygame.Rect, idx: int):
         sel = idx == self.sel
@@ -277,14 +314,19 @@ class ProfileScreen:
         else:
             u = self.font_small.render(f"{int(week)} min esta semana", True, MUTED)
         s.blit(u, (r.centerx - u.get_width() / 2, y))
-        n, today = self.store.streak(p.id)
+        st = self.store.streak(p.id)
+        n, today = st.days, st.today
         if n:
+            from .class_screen import draw_shield
             txt = self.font.render(f"{n} dia{'s' if n > 1 else ''} seguido{'s' if n > 1 else ''}",
                                    True, (255, 170, 70) if today else MUTED)
-            fx = r.centerx - (txt.get_width() + 18) / 2
+            extra = 16 * st.protections
+            fx = r.centerx - (txt.get_width() + 18 + extra) / 2
             AV.draw_flame(s, (fx + 6, y + 31), 16,
                           *(() if today else ((120, 120, 140), (170, 170, 185))))
             s.blit(txt, (fx + 18, y + 22))
+            for k in range(st.protections):
+                draw_shield(s, (fx + 26 + txt.get_width() + 16 * k, y + 31), 13)
         else:
             v = self.font_small.render("comece uma sequência hoje!", True, MUTED)
             s.blit(v, (r.centerx - v.get_width() / 2, y + 24))
