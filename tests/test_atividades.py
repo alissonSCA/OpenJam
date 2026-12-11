@@ -521,6 +521,16 @@ def test_itens_de_avatar_renderizam_e_sorteio(st):
     crazy = [AV.random_avatar(cat, rnd, fun_chance=1) for _ in range(10)]
     assert all(cat.get(a["olhos"]).fun for a in crazy)
     assert AV.normalize({"pele": 99, "lixo": 1})["pele"] == 0          # dado ruim não quebra
+    # instrumentos: ícone do Noto como adesivo no canto, por cima do recorte redondo
+    gt = cat.get("base/guitarra")
+    assert gt.image.endswith("noto/guitarra.png") and gt.sticker and gt.box == (62, 62, 38, 38)
+    a = AV.default_avatar(); a["instrumento"] = "base/guitarra"
+    def outside(img):                                  # pixels visíveis fora do círculo
+        return sum(1 for x in range(100) for y in range(100)
+                   if (x - 49.5) ** 2 + (y - 49.5) ** 2 > 51 ** 2 and img.get_at((x, y)).a > 40)
+    assert outside(AV.render(a, 100, cat)) > 30        # o adesivo passa da borda
+    a["instrumento"] = None
+    assert outside(AV.render(a, 100, cat)) == 0
 
 
 def test_itens_da_epoca_e_instalacao(st):

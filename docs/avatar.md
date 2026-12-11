@@ -16,7 +16,9 @@ semanal e o avatar, parte por parte:
 | Rosto | bochechas, sardas, barba, cavanhaque, bigodão, raio de rock, nariz de palhaço |
 | Óculos | redondos, quadrados, escuros, estrela do rock, coração, monóculo |
 | Chapéu | boné, gorro, fone de ouvido, laço, cowboy, coroa, cartola, pirata |
-| Instrumento | guitarra, violão, microfone, baquetas, teclado, notas musicais |
+| Instrumento | guitarra, teclado, bateria, tambor, microfone, violino, trompete, saxofone, banjo, acordeão, maracas, flauta, notas musicais, fone, partitura, sino — ícones do **Noto Emoji** (Google, Apache 2.0), como um adesivo no canto do avatar |
+
+![instrumentos](../exemplos/preview_instrumentos.png)
 
 ![editor](../exemplos/preview_editor_avatar.png)
 
@@ -93,7 +95,12 @@ formas = [
 ]
 # atras = [ ... ]          # formas desenhadas ATRÁS da cabeça (ex.: cabelo comprido)
 # imagem = "gorro.png"     # ou uma imagem PNG transparente, quadrada, cobrindo a caixa toda
+# caixa = { x = 62, y = 62, w = 38, h = 38 }   # … ou só nesta parte da caixa (posição e tamanho)
+# selo = true              # desenhada por cima do recorte redondo, como um adesivo
 ```
+
+Os instrumentos que vêm com o programa usam `imagem` + `caixa` + `selo`. Para trocar ou acrescentar
+um, basta um PNG transparente e um pacote com essas três linhas: o código não muda.
 
 A caixa vai de **0 a 100** nos dois eixos, de cima para baixo. Referências: a cabeça é uma
 elipse centrada em (50, 47), com largura 50 e altura 54. Os olhos ficam em (41, 46) e (59, 46),
@@ -118,6 +125,10 @@ A ordem de desenho, de trás para a frente, é:
 2. as formas `atras` de cada item;
 3. ombros e cabeça;
 4. rosto, olhos, boca, cabelo, óculos, chapéu e instrumento.
+
+Créditos: os ícones de instrumentos são do [Noto Emoji](https://github.com/googlefonts/noto-emoji)
+(Google, Apache 2.0), em `openjam/assets/avatar/noto/` com a licença e a lista de origem
+(`NOTICE.md`).
 
 Segurança: do zip só entram o `avatar.toml` e arquivos `.png`. Nada sai da pasta do pacote, e o
 pacote inteiro é conferido antes de ser instalado (categoria, tipos de forma, cores, imagens).

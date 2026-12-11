@@ -546,3 +546,5 @@ criação interativa) e as telas de perfis e de atividade.
 ## Licença
 
 MIT — veja `LICENSE`. A música demo ("Ode à Alegria", Beethoven) é de domínio público.
+Os ícones de instrumentos dos avatares são do [Noto Emoji](https://github.com/googlefonts/noto-emoji)
+(Google, Apache 2.0) — ver `openjam/assets/avatar/noto/NOTICE.md`.

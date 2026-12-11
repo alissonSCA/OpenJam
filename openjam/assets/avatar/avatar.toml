@@ -1,6 +1,7 @@
 # Itens de avatar que vêm com o OpenJam (o mesmo formato dos pacotes extras).
 # Caixa de 0 a 100: cabeça centrada em (50, 47), olhos em (41, 46) e (59, 46), boca em y ≈ 60.
 # Gerado por um script; para criar itens novos, veja docs/avatar.md.
+# Instrumentos: ícones do Noto Emoji (Google, Apache 2.0) — ver noto/NOTICE.md.
 id = "base"
 nome = "OpenJam"
 
@@ -500,79 +501,129 @@ formas = [
 id = "guitarra"
 categoria = "instrumento"
 nome = "Guitarra"
-formas = [
-  { tipo = "linha", pontos = [[70, 84], [97, 58]], largura = 4, cor = "#6b4226" },
-  { tipo = "retangulo", x = 94, y = 52, w = 6, h = 8, raio = 2, cor = "#2b2b33" },
-  { tipo = "circulo", x = 72, y = 80, r = 8, cor = "#e04a4a" },
-  { tipo = "circulo", x = 79, y = 90, r = 11, cor = "#e04a4a" },
-  { tipo = "retangulo", x = 72, y = 84, w = 9, h = 3, cor = "#22222a" },
-  { tipo = "circulo", x = 79, y = 90, r = 3, cor = "#22222a" },
-]
-
-[[item]]
-id = "violao"
-categoria = "instrumento"
-nome = "Violão"
-formas = [
-  { tipo = "linha", pontos = [[70, 84], [97, 58]], largura = 4, cor = "#3b2a1a" },
-  { tipo = "circulo", x = 72, y = 80, r = 8, cor = "#d19a5b" },
-  { tipo = "circulo", x = 80, y = 91, r = 11, cor = "#d19a5b" },
-  { tipo = "circulo", x = 76, y = 85, r = 3.5, cor = "#3b2a1a" },
-]
-
-[[item]]
-id = "microfone"
-categoria = "instrumento"
-nome = "Microfone"
-formas = [
-  { tipo = "linha", pontos = [[20, 98], [27, 79]], largura = 5, cor = "#22222a" },
-  { tipo = "circulo", x = 28, y = 75, r = 6, cor = "#9aa0b4" },
-  { tipo = "arco", x = 28, y = 75, w = 12, h = 12, de = 200, ate = 340, largura = 1.2, cor = "#6a6f80" },
-]
-
-[[item]]
-id = "baquetas"
-categoria = "instrumento"
-nome = "Baquetas"
-formas = [
-  { tipo = "linha", pontos = [[62, 98], [86, 70]], largura = 2.6, cor = "#e8c99a" },
-  { tipo = "linha", pontos = [[90, 98], [66, 70]], largura = 2.6, cor = "#d9b680" },
-  { tipo = "circulo", x = 86, y = 70, r = 2, cor = "#e8c99a" },
-  { tipo = "circulo", x = 66, y = 70, r = 2, cor = "#d9b680" },
-]
+imagem = "noto/guitarra.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
 
 [[item]]
 id = "teclado"
 categoria = "instrumento"
 nome = "Teclado"
-formas = [
-  { tipo = "retangulo", x = 14, y = 84, w = 72, h = 16, raio = 2, cor = "#f0f0f5" },
-  { tipo = "linha", pontos = [[22, 84], [22, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[30, 84], [30, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[38, 84], [38, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[46, 84], [46, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[54, 84], [54, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[62, 84], [62, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[70, 84], [70, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "linha", pontos = [[78, 84], [78, 100]], largura = 0.6, cor = "#9aa0b4" },
-  { tipo = "retangulo", x = 19.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-  { tipo = "retangulo", x = 27.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-  { tipo = "retangulo", x = 43.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-  { tipo = "retangulo", x = 51.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-  { tipo = "retangulo", x = 59.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-  { tipo = "retangulo", x = 75.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
-]
+imagem = "noto/teclado.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "bateria"
+categoria = "instrumento"
+nome = "Bateria"
+imagem = "noto/bateria.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "tambor"
+categoria = "instrumento"
+nome = "Tambor"
+imagem = "noto/tambor.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "microfone"
+categoria = "instrumento"
+nome = "Microfone"
+imagem = "noto/microfone.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "violino"
+categoria = "instrumento"
+nome = "Violino"
+imagem = "noto/violino.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "trompete"
+categoria = "instrumento"
+nome = "Trompete"
+imagem = "noto/trompete.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "saxofone"
+categoria = "instrumento"
+nome = "Saxofone"
+imagem = "noto/saxofone.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "banjo"
+categoria = "instrumento"
+nome = "Banjo"
+imagem = "noto/banjo.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "acordeao"
+categoria = "instrumento"
+nome = "Acordeão"
+imagem = "noto/acordeao.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "maracas"
+categoria = "instrumento"
+nome = "Maracas"
+divertido = true
+imagem = "noto/maracas.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "flauta"
+categoria = "instrumento"
+nome = "Flauta"
+imagem = "noto/flauta.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
 
 [[item]]
 id = "notas"
 categoria = "instrumento"
 nome = "Notas musicais"
 divertido = true
-formas = [
-  { tipo = "circulo", x = 16, y = 30, r = 3, cor = "#f5c518" },
-  { tipo = "linha", pontos = [[18.6, 30], [18.6, 18], [23, 21]], largura = 1.4, cor = "#f5c518" },
-  { tipo = "circulo", x = 84, y = 22, r = 3, cor = "#ff6fb5" },
-  { tipo = "linha", pontos = [[86.6, 22], [86.6, 10], [91, 13]], largura = 1.4, cor = "#ff6fb5" },
-  { tipo = "circulo", x = 88, y = 40, r = 2.4, cor = "#5aaaff" },
-  { tipo = "linha", pontos = [[90.4, 40], [90.4, 31]], largura = 1.2, cor = "#5aaaff" },
-]
+imagem = "noto/notas.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "fone"
+categoria = "instrumento"
+nome = "Fone de ouvido"
+imagem = "noto/fone.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "partitura"
+categoria = "instrumento"
+nome = "Partitura"
+imagem = "noto/partitura.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true
+
+[[item]]
+id = "sino"
+categoria = "instrumento"
+nome = "Sino"
+divertido = true
+imagem = "noto/sino.png"
+caixa = { x = 62, y = 62, w = 38, h = 38 }
+selo = true

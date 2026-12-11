@@ -22,4 +22,4 @@ build-backend = "setuptools.build_meta"
 packages = ["openjam", "openjam.importers"]
 
 [tool.setuptools.package-data]
-openjam = ["assets/*.png", "assets/avatar/*.toml"]
+openjam = ["assets/*.png", "assets/avatar/*.toml", "assets/avatar/noto/*"]
