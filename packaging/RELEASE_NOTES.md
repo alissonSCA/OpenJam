@@ -18,11 +18,14 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-- **Primeira versão com instaladores** para Windows, macOS (Apple Silicon e Intel) e Linux
-  (`.deb` e AppImage), gerados automaticamente a cada versão.
-- No Windows, `openjam-cli.exe` (na pasta de instalação) roda os comandos de linha
-  (`--perfis`, `--turma`, `--nova-atividade`…).
-- `--instalar-atalho` funciona também no AppImage.
-- Inclui tudo o que já existe no código: canto com afinação em tempo real, guitarra (notas
-  soltas), aba Estudar com exercícios e backing track, alunos com recordes, avatar, meta
-  semanal e sequência, turma com ranking e medalhas, e atividades do professor.
+- **Baixo** (em teste): escolha **Baixo** no menu. Mesma pontuação por ataque da guitarra, com
+  a régua do baixo: tablatura de 4 ou 5 cordas (Si grave), afinador de baixo, calibração de
+  latência própria e uma demo. Músicas em Guitar Pro ou MIDI com trilha de baixo abrem nela;
+  as outras músicas aparecem com a melodia descida de oitava.
+- **Música de teste para o baixo** na biblioteca: *Groove de teste (baixo)* — baixo e guitarra
+  base, com notas repetidas, saltos de corda, ligados e nota longa.
+- **Escolher a entrada de áudio no menu** (`F8` ou o botão "Entrada"): lista as interfaces e
+  microfones, escolhe o canal, mostra o nível e a nota que está chegando. Fica salva e vale
+  para músicas, afinador e calibração. Se a interface salva estiver desligada, o programa avisa
+  em vez de usar o microfone do computador.
+- Guitar Pro: a afinação de cada trilha passa a ser usada (drop D, baixo de 5 cordas).
