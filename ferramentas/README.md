@@ -53,3 +53,25 @@ problema pode ser a caixa e não o detector. A latência medida vale para a conf
 caixa**; com fones, use a calibração do app (F3).
 
 O modo `--simular` é o mesmo que `tests/test_deteccao.py` usa para pegar regressões.
+
+## `avaliar_voz_real.py` — e com voz humana de verdade?
+
+Usa o [vocadito](https://zenodo.org/records/5578807): 40 trechos de canto solo (7 idiomas,
+cantores de vários níveis) com a curva de altura **anotada por músicos** (CC BY 4.0; Bittner,
+Pasalo, Bosch, Meseguer-Brocal e Rubinstein, Spotify/IRCAM, 2021). Na 1ª vez baixa o zip (58 MB)
+para `ferramentas/dados/`, fora do git.
+
+Como a anotação já contém o vibrato, os escorregões e as pausas da voz, o que sobra de diferença
+é erro do detector. Compara três suavizações: `bruto` (YIN sozinho), `app` (a de hoje) e
+`continua` (candidata: histerese + mediana só de quadros seguidos).
+
+```bash
+python ferramentas/avaliar_voz_real.py                          # direto: arquivo → detector
+python ferramentas/avaliar_voz_real.py --entrada "microfone"    # caixa → sala → microfone
+python ferramentas/avaliar_voz_real.py --dados PASTA            # vocadito já baixado
+```
+
+Mostra, por trecho e no total: voz pega, falso (altura inventada sem canto — inclui o eco da
+sala), certo (±50 cents da anotação), oitava, ruído (o tremido que o detector põe por cima da
+voz) e saltos/s (saltos de >100 cents que a voz não deu). O gráfico mostra os 3 piores trechos
+com a anotação e as três curvas.
