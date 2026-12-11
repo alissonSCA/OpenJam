@@ -20,6 +20,7 @@ Só entram músicas tocadas até o fim, sem pular trechos.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -61,6 +62,12 @@ CREATE TABLE IF NOT EXISTS pratica (
     segundos REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (perfil, base, instrumento)
 );
+CREATE TABLE IF NOT EXISTS pratica_dia (
+    perfil INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
+    dia TEXT NOT NULL,
+    segundos REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (perfil, dia)
+);
 CREATE TABLE IF NOT EXISTS atividades (
     perfil INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -85,6 +92,10 @@ CREATE TABLE IF NOT EXISTS hashes (
 
 # preferências que pertencem ao aluno (o resto do config.json é da máquina)
 PROFILE_KEYS = {"nivel", "modo", "instrumento", "nivel_exercicios"}
+# meta semanal de prática (minutos): (valor, nome) — 0 = sem meta
+WEEKLY_GOALS = [(0, "Sem meta"), (30, "Tranquila"), (60, "Regular"), (90, "Firme"),
+                (150, "Puxada"), (210, "Intensa")]
+STREAK_MIN_SECONDS = 60        # um dia conta para a sequência com pelo menos 1 min de prática
 COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 220, 110),
           (150, 120, 255), (90, 220, 210), (255, 140, 90), (220, 150, 255)]
 
@@ -116,6 +127,18 @@ class Profile:
         return COLORS[self.color % len(COLORS)]
 
     @property
+    def avatar(self) -> Optional[dict]:
+        a = (self.prefs or {}).get("avatar")
+        return a if isinstance(a, dict) else None
+
+    @property
+    def weekly_goal(self) -> int:
+        try:
+            return int((self.prefs or {}).get("meta_semanal", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @property
     def initials(self) -> str:
         parts = self.name.split()
         return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper() if parts else "?"
@@ -139,6 +162,15 @@ class Outcome:
     prev_personal: Optional[Best]
     prev_machine: Optional[Best]        # recorde da máquina antes deste resultado
     practice_seconds: float = 0.0       # tempo total de prática nesta música (com este)
+    goal_min: int = 0                   # meta semanal do aluno (min; 0 = sem meta)
+    week_before: float = 0.0            # prática da semana antes desta partida (s)
+    week_after: float = 0.0             # … e depois dela
+    streak_days: int = 0                # dias seguidos praticando (contando hoje)
+
+    @property
+    def goal_reached_now(self) -> bool:
+        g = self.goal_min * 60
+        return bool(g) and self.week_before < g <= self.week_after
 
     @property
     def passed_someone(self) -> Optional[str]:
@@ -159,7 +191,9 @@ class Store:
     def __init__(self, path: Optional[str] = None):
         self.path = path or os.path.join(data_dir(), "openjam.sqlite")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        self.db = sqlite3.connect(self.path)
+        # check_same_thread=False: importar/carregar roda numa thread enquanto a janela desenha
+        # (o sqlite3 do Python é "serialized": a conexão pode ser compartilhada)
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
@@ -246,6 +280,18 @@ class Store:
         prefs = {k: v for k, v in (legacy or {}).items() if k in PROFILE_KEYS}
         self.create_profile("Padrão", prefs)
 
+    def update_prefs(self, pid: int, **values) -> Profile:
+        """Grava preferências de um aluno (qualquer um, não só o atual)."""
+        p = self.profile(pid)
+        prefs = dict(p.prefs or {})
+        prefs.update(values)
+        self.db.execute("UPDATE perfis SET prefs = ? WHERE id = ?",
+                        (json.dumps(prefs, ensure_ascii=False), pid))
+        self.db.commit()
+        if self.current and self.current.id == pid:
+            self.current.prefs = prefs
+        return self.profile(pid)
+
     def get_pref(self, key: str, default: Any = None) -> Any:
         if self.current is None:
             return default
@@ -320,10 +366,15 @@ class Store:
 
     # -------------------------------------------------------------- prática
     def add_practice(self, base: str, instrument: str, seconds: float,
-                     profile: Optional[int] = None) -> None:
+                     profile: Optional[int] = None, day: Optional[datetime.date] = None) -> None:
         pid = profile if profile is not None else (self.current.id if self.current else None)
         if pid is None or seconds <= 0:
             return
+        d = (day or datetime.date.today()).isoformat()
+        self.db.execute(
+            "INSERT INTO pratica_dia (perfil, dia, segundos) VALUES (?,?,?) "
+            "ON CONFLICT(perfil, dia) DO UPDATE SET segundos = segundos + ?",
+            (pid, d, seconds, seconds))
         self.db.execute(
             "INSERT INTO pratica (perfil, base, instrumento, segundos) VALUES (?,?,?,?) "
             "ON CONFLICT(perfil, base, instrumento) DO UPDATE SET segundos = segundos + ?",
@@ -338,6 +389,36 @@ class Store:
         if instrument:
             sql += " AND instrumento = ?"; args.append(instrument)
         return float(self.db.execute(sql, args).fetchone()[0])
+
+    def week_seconds(self, profile: Optional[int] = None,
+                     today: Optional[datetime.date] = None) -> float:
+        """Prática desta semana (segunda a domingo)."""
+        pid = profile if profile is not None else (self.current.id if self.current else None)
+        today = today or datetime.date.today()
+        monday = today - datetime.timedelta(days=today.weekday())
+        r = self.db.execute("SELECT COALESCE(SUM(segundos), 0) FROM pratica_dia WHERE perfil = ? "
+                            "AND dia >= ? AND dia <= ?",
+                            (pid, monday.isoformat(), today.isoformat())).fetchone()
+        return float(r[0])
+
+    def streak(self, profile: Optional[int] = None,
+               today: Optional[datetime.date] = None) -> tuple[int, bool]:
+        """(dias seguidos com prática, se hoje já conta). A sequência só quebra se ontem
+        também ficou sem prática — dá tempo de praticar hoje."""
+        pid = profile if profile is not None else (self.current.id if self.current else None)
+        today = today or datetime.date.today()
+        days = {r[0] for r in self.db.execute(
+            "SELECT dia FROM pratica_dia WHERE perfil = ? AND segundos >= ?",
+            (pid, STREAK_MIN_SECONDS))}
+        d = today
+        done_today = d.isoformat() in days
+        if not done_today:
+            d -= datetime.timedelta(days=1)
+        n = 0
+        while d.isoformat() in days:
+            n += 1
+            d -= datetime.timedelta(days=1)
+        return n, done_today
 
     # ------------------------------------------------------------ atividades
     def activities(self, profile: Optional[int] = None) -> list[tuple[str, str, float]]:

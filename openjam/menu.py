@@ -145,12 +145,10 @@ class Menu:
         if self.studying and self.open_act is not None:
             self.items = [it for it in self.open_act.items if it.matches(self.query)]
         elif self.studying:
-            from .exercises import exercises_for
-            acts = [a for a in self.activities if a.matches(self.query)]
-            self.items = acts + [e for e in exercises_for(self.instrument_id, self.ex_level)
-                                 if e.matches(self.query)]
-            if not self.instrument_ready:
-                self.items = acts
+            # só as atividades importadas por este aluno, do instrumento escolhido (os
+            # exercícios do OpenJam viram pacotes que se importa com F7, se quiser)
+            self.items = [a for a in self.activities if a.matches(self.query)
+                          and a.for_instrument(self.instrument_id)]
         else:
             self.items = sort_entries(search(self.all, self.query, self.instrument_id),
                                       self.sort_by)
@@ -277,14 +275,53 @@ class Menu:
     def open_picker(self):
         if self.store is None or self.store.current is None:
             return
-        from .activities import find_zips
-        self.picker = find_zips(self.dirs)
+        from .activities import builtin_packs, find_zips
+        have = {a for a, _p, _t in self.store.activities()}
+        packs = []
+        for p in builtin_packs():
+            p = dict(p)
+            p["imported"] = p["id"] in have
+            packs.append(p)
+        # primeiro o que veio do professor; depois os pacotes do OpenJam do instrumento atual
+        mine = [p for p in packs if p["instrumento"] == self.instrument_id]
+        other = [p for p in packs if p["instrumento"] != self.instrument_id]
+        self.picker = find_zips(self.dirs) + mine + other
         self.picker_sel = 0
+
+    def busy(self, label: str, fn, screen: Optional[pygame.Surface] = None):
+        """Roda `fn()` numa thread e, enquanto isso, mantém a janela viva (desenha "label…" e
+        atende o sistema) — sem isso o sistema acha que o programa travou e oferece fechá-lo.
+        Devolve o resultado de fn ou levanta a exceção dela. Fechar a janela no meio espera
+        a tarefa terminar e devolve 'quit' via `self.closed`."""
+        screen = screen or getattr(self, "_screen", None)
+        if screen is None:                       # sem janela (testes, linha de comando)
+            return fn()
+        import threading
+        box: dict = {}
+
+        def work():
+            try:
+                box["ok"] = fn()
+            except BaseException as e:          # repassa para a thread principal
+                box["err"] = e
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+        clock = pygame.time.Clock()
+        while th.is_alive():
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    self.closed = True
+            self.draw(screen, loading=label)
+            pygame.display.flip()
+            clock.tick(30)
+        if "err" in box:
+            raise box["err"]
+        return box.get("ok")
 
     def import_path(self, path: str):
         from .activities import ActivityError, import_zip
         try:
-            act = import_zip(path, self.store)
+            act = self.busy("Importando a atividade…", lambda: import_zip(path, self.store))
         except ActivityError as e:
             print(f"Não consegui importar {path}:\n{e}")
             first = str(e).splitlines()[0]
@@ -342,11 +379,18 @@ class Menu:
         if ev.type == getattr(pygame, "DROPFILE", -1) and self.store is not None:
             path = getattr(ev, "file", "")
             if path.lower().endswith(".zip"):
+                from . import avatar as AV
                 from .activities import is_activity_zip
                 if is_activity_zip(path):
                     self.import_path(path)
+                elif AV.is_pack_zip(path):
+                    try:
+                        name, n = AV.install_pack(path)
+                        self.notify(f"Itens de avatar instalados: {name} ({n}) — F6 e F2 para usar", 5)
+                    except AV.AvatarError as e:
+                        self.error = f"Itens de avatar com problema: {e}"
                 else:
-                    self.error = "Esse zip não é uma atividade (falta atividade.toml)"
+                    self.error = "Esse zip não é uma atividade nem um pacote de itens de avatar"
             return None
         if self.picker is not None:
             return self._picker_event(ev)
@@ -470,7 +514,7 @@ class Menu:
         elif key == pygame.K_RIGHT:
             self.set_instrument(self.instrument + 1)
         elif key == pygame.K_TAB and self.studying:
-            self.cycle_ex_level()
+            pass
         elif key == pygame.K_TAB:
             self.sort_by = "artista" if self.sort_by == "titulo" else "titulo"
             self._refilter(self.selected)
@@ -532,7 +576,7 @@ class Menu:
         jam = self.font_big.render("Jam", True, JAM)
         s.blit(open_, (x0, 26)); s.blit(jam, (x0 + open_.get_width(), 26))
         sub = self.font.render("Escolha o instrumento e "
-                               + ("o exercício" if self.studying else "a música"), True, MUTED)
+                               + ("a atividade" if self.studying else "a música"), True, MUTED)
         s.blit(sub, (x0 + open_.get_width() + jam.get_width() + 18, 46))
         self._draw_modes(s)
 
@@ -569,7 +613,7 @@ class Menu:
         elif self.query:
             q = self.font_mid.render(self.query, True, TEXT)
         else:
-            q = self.font_mid.render("Buscar exercício ou atividade…" if self.studying
+            q = self.font_mid.render("Buscar atividade…" if self.studying
                                      else "Buscar por título ou artista…", True, MUTED)
         s.blit(q, (box.left + 48, box.centery - q.get_height() / 2),
                pygame.Rect(0, 0, box.width - 420, q.get_height()))
@@ -585,14 +629,8 @@ class Menu:
                                           (255, 130, 110) if self.open_act.overdue and done < tot
                                           else MUTED)
         elif self.studying:
-            from .activities import Activity
-            from .exercises import LEVEL_NAMES
-            na = sum(1 for e in self.items if isinstance(e, Activity))
-            ne = n - na
             info = self.font_small.render(
-                (f"{na} atividade{'s' if na != 1 else ''} · " if na else "")
-                + f"{ne} exercício{'s' if ne != 1 else ''} · nível: "
-                f"{LEVEL_NAMES[self.ex_level] if self.ex_level else 'todos'} (TAB)", True, MUTED)
+                f"{n} atividade{'s' if n != 1 else ''} · F7 importar", True, MUTED)
         else:
             info = self.font_small.render(
                 f"{n} música{'s' if n != 1 else ''} · ordem: "
@@ -600,8 +638,10 @@ class Menu:
         s.blit(info, (box.right - info.get_width() - 22, box.centery - info.get_height() / 2))
 
         # lista
+        # painel de detalhes só quando há o que mostrar (Estudar vazio: lista na largura toda)
+        self.list_rect.width = (W - 80) * (0.56 if self.studying and self.items else 1)
         self._draw_list(s)
-        if self.studying and (self.instrument_ready or self.items):
+        if self.studying and self.items:
             self._draw_details(s)
 
         # rodapé
@@ -614,7 +654,7 @@ class Menu:
             hint = ("↑↓ escolher  ·  ENTER tocar / abrir  ·  ESPAÇO marcar visto  ·  "
                     "E gerar entrega  ·  ESC voltar")
         elif self.studying:
-            hint = ("↑↓ escolher  ·  ENTER começar  ·  ←→ instrumento  ·  TAB nível  ·  "
+            hint = ("↑↓ escolher  ·  ENTER abrir  ·  ←→ instrumento  ·  "
                     + ("F2 afinador  ·  " if guitar else "")
                     + "F7 importar atividade  ·  F1 músicas  ·  F6 aluno  ·  ESC "
                     + ("limpar busca" if self.query else "sair"))
@@ -670,16 +710,15 @@ class Menu:
         s.blit(sub, (box.left + 30, box.top + 56))
         self._picker_rects = []
         y = box.top + 90
-        if not self.picker:
-            for k, line in enumerate([
-                    "Não achei nenhuma atividade em Downloads, Área de Trabalho, Documentos",
-                    "nem nas pastas da biblioteca.",
-                    "",
-                    "Arraste o arquivo .zip que o professor mandou para esta janela,",
-                    "ou use Ctrl+O para procurar."]):
-                u = self.font.render(line, True, TEXT if k < 2 else MUTED)
-                s.blit(u, (box.left + 30, y + 26 * k))
-        for i, info in enumerate(self.picker[:7]):
+        if not any(not i["path"].startswith("openjam:") for i in self.picker):
+            u = self.font_small.render("Nenhuma atividade do professor em Downloads, Área de "
+                                       "Trabalho ou Documentos — arraste o .zip ou use Ctrl+O.",
+                                       True, MUTED)
+            s.blit(u, (box.left + 30, y - 6))
+            y += 18
+        n_show = 6
+        first = max(0, min(self.picker_sel - n_show // 2, len(self.picker) - n_show))
+        for i, info in list(enumerate(self.picker))[first:first + n_show]:
             r = pygame.Rect(box.left + 24, y, box.width - 48, 46)
             sel = i == self.picker_sel
             pygame.draw.rect(s, (40, 46, 68) if sel else (22, 25, 35), r, border_radius=10)
@@ -687,8 +726,12 @@ class Menu:
                 pygame.draw.rect(s, ACCENT, r, 2, border_radius=10)
             a = self.font_row.render(info["titulo"], True, TEXT)
             s.blit(a, (r.left + 14, r.top + 4))
-            who = (f"Prof. {info['professor']} · " if info.get("professor") else "") \
-                + _short(info["path"])
+            if info["path"].startswith("openjam:"):
+                who = ("pacote de exercícios do OpenJam · " + info["descricao"]
+                       + ("  (já importado)" if info.get("imported") else ""))
+            else:
+                who = (f"Prof. {info['professor']} · " if info.get("professor") else "") \
+                    + _short(info["path"])
             b = self.font_small.render(who, True, MUTED)
             s.blit(b, (r.left + 14, r.top + 26), pygame.Rect(0, 0, r.width - 28, 20))
             self._picker_rects.append((r, i))
@@ -729,9 +772,14 @@ class Menu:
                              "Baixo, teclado e bateria estão no roteiro.")
             return
         if not self.items:
-            if self.studying:
-                self._center_msg(s, "Nenhum exercício encontrado",
-                                 "TAB troca o nível · ESC limpa a busca")
+            if self.studying and self.query:
+                self._center_msg(s, f"Nenhuma atividade com “{self.query}”", "ESC limpa a busca")
+            elif self.studying:
+                name = INSTRUMENTS[self.instrument][1].lower()
+                self._center_msg(s, f"Nenhuma atividade de {name} ainda",
+                                 "F7 importa a atividade que o professor mandou (ou arraste o "
+                                 ".zip para a janela)\nou um dos pacotes de exercícios do "
+                                 "OpenJam: iniciante, intermediário e avançado.")
             elif self.query:
                 self._center_msg(s, f"Nada encontrado para “{self.query}”",
                                  "A busca procura no título, no artista e no nome do arquivo. "
@@ -878,9 +926,8 @@ class Menu:
             r.topright = (x - k.get_width() - 22, 28)
             pygame.draw.rect(s, (30, 33, 46), r, border_radius=19)
             pygame.draw.rect(s, dim(p.rgb, 0.7), r, 2, border_radius=19)
-            pygame.draw.circle(s, p.rgb, (r.left + 19, r.centery), 13)
-            ini = self.font_tiny.render(p.initials, True, BG)
-            s.blit(ini, (r.left + 19 - ini.get_width() / 2, r.centery - ini.get_height() / 2))
+            from .profile_screen import draw_profile_avatar
+            draw_profile_avatar(s, self.store, p, (r.left + 19, r.centery), 26, self.font_tiny)
             s.blit(lab, (r.left + 38, r.centery - lab.get_height() / 2))
             s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
             self._profile_rect = r
@@ -1143,14 +1190,17 @@ class Menu:
         r = self.list_rect
         t = self.font_mid.render(title, True, TEXT)
         s.blit(t, (r.centerx - t.get_width() / 2, r.top + 90))
-        d = self.font_small.render(detail, True, MUTED)
-        s.blit(d, (r.centerx - d.get_width() / 2, r.top + 128))
+        for k, line in enumerate(detail.split("\n")):
+            d = self.font_small.render(line, True, MUTED)
+            s.blit(d, (r.centerx - d.get_width() / 2, r.top + 128 + 20 * k))
 
     # ------------------------------------------------------------- loop
     def run(self, screen: pygame.Surface) -> Optional[SongEntry]:
         """Mostra o menu até o usuário escolher uma música (ou sair → None).
         Devolve a string "afinador" se pedirem o afinador (F2, na guitarra)."""
         self.init_fonts()
+        self._screen = screen
+        self.closed = False
         self._best_cache.clear()              # pode ter recorde novo desde a última vez
         pygame.display.set_caption("OpenJam" + (f" — {self.store.current.name}"
                                                 if self.store and self.store.current else ""))
@@ -1169,6 +1219,8 @@ class Menu:
                     if act in ("afinador", "calibrar", "trocar_aluno"):
                         self.error = ""
                         return act          # type: ignore[return-value]
+                if self.closed:             # fecharam a janela durante uma tarefa
+                    return None
                 self.draw(screen)
                 pygame.display.flip()
                 fps.tick(30)

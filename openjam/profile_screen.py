@@ -1,11 +1,15 @@
-"""Tela "Quem vai estudar?": escolher, criar, renomear e apagar alunos (perfis locais).
+"""Tela "Quem vai estudar?": escolher, criar, editar e apagar alunos (perfis locais).
+
+Cada cartão mostra o avatar, com um anel da META SEMANAL de prática em volta (verde quando
+batida) e a SEQUÊNCIA de dias seguidos praticando (a chaminha, como a "ofensiva" do Duolingo).
 
 Teclas:
   ← → ↑ ↓     escolher            ENTER   entrar (no cartão "+": criar aluno)
-  N           novo aluno          F2      renomear
+  N           novo aluno          F2      editar (nome, avatar, meta semanal)
   DEL         apagar (pede confirmação: DEL de novo ou S)
-  ESC         sair (ou cancela a digitação)
+  ESC         sair
 Mouse: clique escolhe, duplo clique entra.
+Arrastar um .zip de itens de avatar (ex.: pacote de Natal) para a janela instala os itens.
 """
 from __future__ import annotations
 
@@ -14,12 +18,37 @@ from typing import Optional
 
 import pygame
 
-from .app import BG, MUTED, TEXT, H, W, dim, load_icon
-from .store import Profile, Store, fmt_minutes
+from . import avatar as AV
+from .app import BG, MUTED, TEXT, H, W, load_icon
+from .store import Profile, Store
 
 JAM = (240, 192, 32)
-CARD_W, CARD_H, GAP = 190, 200, 26
+GOAL_COLOR = (90, 210, 120)
+CARD_W, CARD_H, GAP = 190, 230, 26
 PER_ROW = 5
+
+
+def goal_ring(store: Store, p: Profile) -> Optional[tuple]:
+    """(fração, cor, cor do trilho) para o anel do avatar, ou None sem meta."""
+    goal = p.weekly_goal
+    if not goal:
+        return None
+    frac = min(1.0, store.week_seconds(p.id) / 60.0 / goal)
+    return (round(frac, 2), GOAL_COLOR if frac >= 1 else JAM, (52, 58, 78))
+
+
+def draw_profile_avatar(s, store: Store, p: Profile, center, size: int, font,
+                        ring: bool = True):
+    """Avatar do aluno (ou as iniciais) com o anel da meta semanal."""
+    rg = goal_ring(store, p) if ring else None
+    if p.avatar:
+        img = AV.render(p.avatar, size, ring=rg)
+        s.blit(img, img.get_rect(center=center))
+        return
+    if rg is not None:                          # iniciais também ganham o anel
+        img = AV._with_ring(pygame.Surface((size, size), pygame.SRCALPHA), size, *rg)
+        s.blit(img, img.get_rect(center=center))
+    AV.draw_initials(s, p, center, size, font)
 
 
 class ProfileScreen:
@@ -27,8 +56,7 @@ class ProfileScreen:
         self.store = store
         self.profiles: list[Profile] = []
         self.sel = 0
-        self.editing: Optional[str] = None      # "novo" | "renomear"
-        self.text = ""
+        self.editor = None                       # ProfileEditor aberto
         self.confirm_delete = False
         self.error = ""
         self.message: tuple[str, float] = ("", 0.0)
@@ -52,7 +80,7 @@ class ProfileScreen:
     def selected(self) -> Optional[Profile]:
         return None if self.on_new_card else self.profiles[self.sel]
 
-    def notify(self, msg: str, secs: float = 2.5):
+    def notify(self, msg: str, secs: float = 3.0):
         self.message = (msg, time.perf_counter() + secs)
 
     # ------------------------------------------------------------- eventos
@@ -60,24 +88,25 @@ class ProfileScreen:
         """Devolve um Profile (entrar), 'quit' ou None."""
         if ev.type == pygame.QUIT:
             return "quit"
-        if self.editing:
-            if ev.type == pygame.TEXTINPUT and ev.text.isprintable():
-                if self._swallow and ev.text.lower() == "n":   # o "N" que abriu o campo
-                    self._swallow = False
-                    return None
+        if ev.type == getattr(pygame, "DROPFILE", -1):
+            self.install_items(getattr(ev, "file", ""))
+            return None
+        if self.editor is not None:
+            if (self._swallow and ev.type == pygame.TEXTINPUT and ev.text.lower() == "n"):
+                self._swallow = False                    # o "N" que abriu o editor
+                return None
+            if ev.type in (pygame.TEXTINPUT, pygame.KEYDOWN):
                 self._swallow = False
-                if len(self.text) < 40:
-                    self.text += ev.text
-                self.error = ""
-            elif ev.type == pygame.KEYDOWN:
-                if ev.key not in (pygame.K_n,):
-                    self._swallow = False
-                if ev.key == pygame.K_ESCAPE:
-                    self.editing = None; self.error = ""
-                elif ev.key == pygame.K_BACKSPACE:
-                    self.text = self.text[:-1]
-                elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    return self._finish_edit()
+            res = self.editor.handle_event(ev)
+            if res == "cancelar":
+                self.editor = None
+            elif isinstance(res, Profile):
+                new = self.editor.profile is None
+                self.editor = None
+                self.reload(res.id)
+                if new:
+                    return self.store.use(res.id)            # aluno novo já entra
+                self.notify("Aluno salvo")
             return None
         if ev.type == pygame.KEYDOWN:
             return self.handle_key(ev.key)
@@ -90,7 +119,7 @@ class ProfileScreen:
                     self._last_click = (now, idx)
                     self.confirm_delete = False
                     if idx == len(self.profiles):
-                        self.start_edit("novo")
+                        self.open_editor(new=True)
                     elif double:
                         return self.enter()
         return None
@@ -120,39 +149,34 @@ class ProfileScreen:
         elif key == pygame.K_DOWN:
             self.sel = min(n - 1, self.sel + PER_ROW)
         elif key == pygame.K_n:
-            self.start_edit("novo")
+            self.open_editor(new=True)
             self._swallow = True
         elif key == pygame.K_F2 and self.selected:
-            self.start_edit("renomear")
+            self.open_editor(new=False)
         elif key == pygame.K_DELETE and self.selected:
             self.confirm_delete = True
         return None
 
     def enter(self):
         if self.on_new_card:
-            self.start_edit("novo")
+            self.open_editor(new=True)
             return None
         return self.store.use(self.selected.id)
 
-    def start_edit(self, mode: str):
-        self.editing = mode
-        self.text = self.selected.name if mode == "renomear" and self.selected else ""
-        self.error = ""
+    def open_editor(self, new: bool):
+        from .avatar_editor import ProfileEditor
+        self.editor = ProfileEditor(self.store, None if new else self.selected)
 
-    def _finish_edit(self):
+    def install_items(self, path: str):
+        if not path.lower().endswith(".zip"):
+            return
         try:
-            if self.editing == "novo":
-                p = self.store.create_profile(self.text)
-                self.editing = None
-                self.reload(p.id)
-                return self.store.use(p.id)            # novo aluno já entra
-            self.store.rename_profile(self.selected.id, self.text)
-            pid = self.selected.id
-            self.editing = None
-            self.reload(pid)
-        except ValueError as e:
+            name, n = AV.install_pack(path)
+        except AV.AvatarError as e:
             self.error = str(e)
-        return None
+            self.notify(f"Não instalei: {e}", 5)
+            return
+        self.notify(f"Itens de avatar instalados: {name} ({n} itens)", 5)
 
     # ------------------------------------------------------------- desenho
     def init_fonts(self):
@@ -160,12 +184,15 @@ class ProfileScreen:
         fb = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica", bold=True) or f
         self.font = pygame.font.Font(f, 16)
         self.font_small = pygame.font.Font(f, 13)
+        self.font_tiny = pygame.font.Font(f, 11)
         self.font_name = pygame.font.Font(fb, 19)
         self.font_mid = pygame.font.Font(f, 24)
         self.font_avatar = pygame.font.Font(fb, 40)
         self.font_big = pygame.font.Font(fb, 40)
         icon = load_icon()
         self.icon = pygame.transform.smoothscale(icon, (48, 48)) if icon else None
+        self.fonts = {"mid": self.font_mid, "name": self.font_name, "small": self.font_small,
+                      "tiny": self.font_tiny, "body": self.font}
 
     def draw(self, s: pygame.Surface):
         s.fill(BG)
@@ -176,15 +203,21 @@ class ProfileScreen:
         j = self.font_big.render("Jam", True, JAM)
         s.blit(o, (x0, 26)); s.blit(j, (x0 + o.get_width(), 26))
         t = self.font_big.render("Quem vai estudar?", True, TEXT)
-        s.blit(t, (W / 2 - t.get_width() / 2, 120))
+        s.blit(t, (W / 2 - t.get_width() / 2, 110))
         sub = self.font.render("Cada aluno tem o seu nível, os seus recordes e as atividades do "
                                "seu professor.", True, MUTED)
-        s.blit(sub, (W / 2 - sub.get_width() / 2, 176))
+        s.blit(sub, (W / 2 - sub.get_width() / 2, 166))
+        seasonal = AV.catalog().seasonal()
+        if seasonal:
+            packs = sorted({i.pack_name for i in seasonal})
+            tag = self.font_small.render(f"Itens de avatar da época: {', '.join(packs)}  (F2)",
+                                         True, (255, 140, 140))
+            s.blit(tag, (W / 2 - tag.get_width() / 2, 190))
 
         cards = len(self.profiles) + 1
         rows = (cards + PER_ROW - 1) // PER_ROW
         self._rects = []
-        top = 236 if rows == 1 else 220
+        top = 226 if rows == 1 else 214
         for idx in range(cards):
             row, col = divmod(idx, PER_ROW)
             in_row = min(PER_ROW, cards - row * PER_ROW)
@@ -201,7 +234,7 @@ class ProfileScreen:
                     "DEL ou S confirma · qualquer outra tecla cancela")
             col = (255, 150, 60)
         else:
-            hint = ("←→ escolher  ·  ENTER entrar  ·  N novo aluno  ·  F2 renomear  ·  "
+            hint = ("←→ escolher  ·  ENTER entrar  ·  N novo aluno  ·  F2 editar (avatar e meta)  ·  "
                     "DEL apagar  ·  ESC sair")
             col = MUTED
         h = self.font_small.render(hint, True, col)
@@ -213,61 +246,48 @@ class ProfileScreen:
             b.midbottom = (W / 2, H - 52)
             pygame.draw.rect(s, (40, 44, 62), b, border_radius=18)
             s.blit(ts, (b.left + 16, b.top + 9))
-        if self.editing:
-            self._draw_editor(s)
+        if self.editor is not None:
+            self.editor.draw(s, self.fonts)
 
     def _draw_card(self, s, r: pygame.Rect, idx: int):
         sel = idx == self.sel
         pygame.draw.rect(s, (40, 46, 68) if sel else (26, 29, 40), r, border_radius=16)
         if sel:
             pygame.draw.rect(s, JAM, r, 3, border_radius=16)
-        c = (r.centerx, r.top + 70)
+        c = (r.centerx, r.top + 72)
         if idx == len(self.profiles):                     # "+ Novo aluno"
-            pygame.draw.circle(s, (58, 63, 84), c, 44, 3)
+            pygame.draw.circle(s, (58, 63, 84), c, 46, 3)
             pygame.draw.line(s, TEXT, (c[0] - 16, c[1]), (c[0] + 16, c[1]), 4)
             pygame.draw.line(s, TEXT, (c[0], c[1] - 16), (c[0], c[1] + 16), 4)
             t = self.font_name.render("Novo aluno", True, TEXT)
-            s.blit(t, (r.centerx - t.get_width() / 2, r.top + 132))
+            s.blit(t, (r.centerx - t.get_width() / 2, r.top + 138))
             return
         p = self.profiles[idx]
-        pygame.draw.circle(s, p.rgb, c, 44)
-        ini = self.font_avatar.render(p.initials, True, BG)
-        s.blit(ini, (c[0] - ini.get_width() / 2, c[1] - ini.get_height() / 2))
+        draw_profile_avatar(s, self.store, p, c, 96, self.font_avatar)
         name = p.name if self.font_name.size(p.name)[0] <= CARD_W - 20 else p.name[:14] + "…"
         t = self.font_name.render(name, True, TEXT)
-        s.blit(t, (r.centerx - t.get_width() / 2, r.top + 128))
-        secs = self.store.db.execute("SELECT COALESCE(SUM(segundos),0) FROM pratica WHERE "
-                                     "perfil = ?", (p.id,)).fetchone()[0]
-        acts = len(self.store.activities(p.id))
-        info = [f"{fmt_minutes(secs)} de prática" if secs >= 60 else "começando agora"]
-        if acts:
-            info.append(f"{acts} atividade{'s' if acts > 1 else ''}")
-        for k, line in enumerate(info):
-            u = self.font_small.render(line, True, MUTED)
-            s.blit(u, (r.centerx - u.get_width() / 2, r.top + 156 + 18 * k))
-
-    def _draw_editor(self, s):
-        veil = pygame.Surface((W, H), pygame.SRCALPHA)
-        veil.fill((10, 12, 18, 200))
-        s.blit(veil, (0, 0))
-        box = pygame.Rect(0, 0, 560, 200)
-        box.center = (W / 2, H / 2)
-        pygame.draw.rect(s, (28, 31, 44), box, border_radius=16)
-        pygame.draw.rect(s, JAM, box, 2, border_radius=16)
-        title = "Novo aluno" if self.editing == "novo" else "Renomear aluno"
-        t = self.font_mid.render(title, True, TEXT)
-        s.blit(t, (box.left + 30, box.top + 22))
-        field = pygame.Rect(box.left + 30, box.top + 70, box.width - 60, 46)
-        pygame.draw.rect(s, (18, 20, 28), field, border_radius=10)
-        pygame.draw.rect(s, dim(JAM, 0.8), field, 2, border_radius=10)
-        q = self.font_mid.render(self.text or "", True, TEXT)
-        s.blit(q, (field.left + 14, field.centery - q.get_height() / 2))
-        if int(time.perf_counter() * 2) % 2 == 0:
-            xq = field.left + 16 + q.get_width()
-            pygame.draw.line(s, TEXT, (xq, field.top + 10), (xq, field.bottom - 10), 2)
-        msg = self.error or "Digite o nome e tecle ENTER · ESC cancela"
-        m = self.font_small.render(msg, True, (255, 150, 60) if self.error else MUTED)
-        s.blit(m, (box.left + 30, box.bottom - 48))
+        s.blit(t, (r.centerx - t.get_width() / 2, r.top + 136))
+        y = r.top + 164
+        week = self.store.week_seconds(p.id) / 60
+        if p.weekly_goal:
+            done = week >= p.weekly_goal
+            line = (f"meta da semana: {int(week)}/{p.weekly_goal} min" if not done
+                    else "meta da semana batida!")
+            u = self.font_small.render(line, True, GOAL_COLOR if done else MUTED)
+        else:
+            u = self.font_small.render(f"{int(week)} min esta semana", True, MUTED)
+        s.blit(u, (r.centerx - u.get_width() / 2, y))
+        n, today = self.store.streak(p.id)
+        if n:
+            txt = self.font.render(f"{n} dia{'s' if n > 1 else ''} seguido{'s' if n > 1 else ''}",
+                                   True, (255, 170, 70) if today else MUTED)
+            fx = r.centerx - (txt.get_width() + 18) / 2
+            AV.draw_flame(s, (fx + 6, y + 31), 16,
+                          *(() if today else ((120, 120, 140), (170, 170, 185))))
+            s.blit(txt, (fx + 18, y + 22))
+        else:
+            v = self.font_small.render("comece uma sequência hoje!", True, MUTED)
+            s.blit(v, (r.centerx - v.get_width() / 2, y + 24))
 
     # ------------------------------------------------------------- loop
     def run(self, screen: pygame.Surface) -> Optional[Profile]:

@@ -15,14 +15,14 @@ mostra um cartão por aluno; o último que usou já vem escolhido.
 |---|---|
 | `← →` `ENTER` | escolher e entrar (duplo clique também) |
 | `N` | novo aluno |
-| `F2` | renomear |
+| `F2` | editar: nome, avatar e meta semanal (ver [`avatar.md`](avatar.md)) |
 | `DEL` | apagar (pede confirmação: apaga também os recordes e as atividades) |
 
 No menu, o aluno aparece no alto (`F6` ou clique troca). `--perfil Ana` entra direto (e cria o
 aluno se não existir); `--perfis` lista os alunos.
 
-**O que é de cada aluno:** exigência (`F4`), aba Tocar/Estudar, instrumento, filtro de nível dos
-exercícios, recordes, tempo de prática, atividades e o que já foi visto.
+**O que é de cada aluno:** exigência (`F4`), aba Tocar/Estudar, instrumento, avatar, meta
+semanal, recordes, tempo de prática (total e por dia), atividades e o que já foi visto.
 **O que é da máquina:** dispositivos de áudio e latência calibrada (dependem da interface, não
 da pessoa). Na primeira vez, as preferências antigas viram o aluno **"Padrão"** — nada se perde.
 
@@ -60,10 +60,15 @@ fanfarra.
      Trabalho, Documentos e nas pastas da biblioteca;
    - `python -m openjam --importar atividade.zip --perfil Ana`.
 
+   A lista do `F7` também traz os **pacotes de exercícios do OpenJam** (guitarra e canto, um
+   por nível). Eles viram atividades como as do professor, mas só para quem quiser. Pelo
+   terminal: `--pacotes` lista, `--importar openjam:guitarra-iniciante` importa.
+
    Se o professor mandar o mesmo arquivo de novo, a importação atualiza a atividade e mantém o
    progresso.
-2. **Fazer.** As atividades aparecem no topo da aba Estudar, com o prazo e quantos itens já foram
-   feitos. `ENTER` abre o **roteiro**: os itens na ordem do professor, cada um com ✔ ou ○.
+2. **Fazer.** A aba Estudar mostra **só as atividades importadas** pelo aluno, do instrumento
+   escolhido (uma atividade com itens de guitarra e de canto aparece nas duas abas), com o
+   prazo e quantos itens já foram feitos. `ENTER` abre o **roteiro**: os itens na ordem do professor, cada um com ✔ ou ○.
 
    | Tecla | Ação |
    |---|---|
@@ -160,7 +165,7 @@ meta = 80
 duracao = 60           # opcional: segundos (padrão ~90)
 ```
 
-Sem `bpm`, o recorde é o mesmo do exercício na aba Estudar.
+Sem `bpm`, o recorde é o mesmo do exercício nos pacotes do OpenJam.
 
 ### Exercício novo de guitarra
 

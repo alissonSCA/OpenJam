@@ -15,15 +15,18 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 ## Recursos
 
 - **Menu inicial**: escolha o instrumento e a música numa lista com **busca por título ou artista**.
-- **Tocar × Estudar**: a aba **Tocar** abre as músicas; a aba **Estudar** traz **exercícios com
-  nível** (Iniciante / Intermediário / Avançado): escalas de solo com **backing track** na
-  guitarra e vocalises no canto (ver [Estudar](#estudar-exercícios)).
+- **Tocar × Estudar**: a aba **Tocar** abre as músicas; a aba **Estudar** mostra as **atividades**
+  do aluno — as do professor e os **pacotes de exercícios do OpenJam** (Iniciante /
+  Intermediário / Avançado: escalas de solo com **backing track** na guitarra e vocalises no
+  canto), que se importa com `F7` (ver [Estudar](#estudar-exercícios)).
 - **Para usar em aula**: cada aluno tem **sua conta local** (nível, recordes, atividades) e o
   professor envia **atividades em `.zip`** — roteiro com exercícios (do OpenJam ou criados por
   ele), partituras do MuseScore/Guitar Pro/MIDI, PDFs e vídeos do YouTube — e recebe de volta uma
   **entrega** com os resultados (ver [Alunos e atividades](#alunos-recordes-e-atividades-do-professor)).
 - **Recordes**: cada música e exercício guarda o melhor do aluno e o da máquina; bater o recorde
   ganha confete e fanfarra.
+- **Avatar, meta semanal e sequência** (estilo Duolingo): cada aluno monta o seu avatar — sóbrio
+  ou maluco — com itens que podem chegar em pacotes, como os de Natal (ver [`docs/avatar.md`](docs/avatar.md)).
 
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
   afinador em cents, **nota de 0 a 100** com notas douradas (ver [Nota](#nota-e-precisão)).
@@ -102,16 +105,16 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 |---|---|
 | digitar | buscar por título, artista ou nome do arquivo (ignora acentos e maiúsculas) |
 | `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
-| `F1` | alternar **Tocar** (músicas) / **Estudar** (exercícios) — abas no alto, à direita |
+| `F1` | alternar **Tocar** (músicas) / **Estudar** (atividades) — abas no alto, à direita |
 | `ENTER` | cantar a música escolhida (ou começar o exercício) |
 | `← →` | trocar de instrumento (**Voz** ou **Guitarra**; os outros estão no roteiro) |
 | `F2` | (Guitarra) abrir o afinador |
 | `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
 | `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
-| `TAB` | ordenar por título / artista (em Estudar: filtrar os exercícios por nível) |
+| `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
 | `F6` | trocar de aluno (ou clique no nome, no alto) |
-| `F7` / `Ctrl+O` | (Estudar) importar uma atividade do professor — ou arraste o `.zip` para a janela |
+| `F7` / `Ctrl+O` | (Estudar) importar uma atividade do professor ou um pacote de exercícios do OpenJam — ou arraste o `.zip` para a janela |
 | `Ctrl+L` | letra sincronizada da música escolhida: adicionar, trocar, remover, deslocar (ver [Letra](#letra-karaokê)) |
 | `ESC` | limpar a busca; com a busca vazia, sair |
 
@@ -121,9 +124,11 @@ Durante a música, `ESC` volta para o menu.
 
 ![estudar](exemplos/preview_estudar.png)
 
-Na aba **Estudar** (`F1`), cada instrumento tem uma lista de exercícios gerados pelo próprio
-OpenJam, separados por **nível** — `TAB` filtra (todos → Iniciante → Intermediário → Avançado).
-O painel à direita mostra o objetivo, as dicas e, na guitarra, **o desenho da escala no braço**
+Na aba **Estudar** (`F1`) ficam só as atividades que o aluno importou, do instrumento escolhido.
+Os exercícios gerados pelo próprio OpenJam vêm em **pacotes por nível** — "Exercícios de
+guitarra — Iniciante", "… — Intermediário", "… — Avançado", e o mesmo para o canto — que
+aparecem na lista do `F7` (ou `--pacotes` / `--importar openjam:guitarra-iniciante`). Assim a
+lista fica limpa: só o que o professor mandou e o que o aluno escolheu. O painel à direita mostra o objetivo, as dicas e, na guitarra, **o desenho da escala no braço**
 (1ª corda em cima, como na tablatura; a tônica em quadrado dourado).
 
 | | Iniciante | Intermediário | Avançado |
@@ -151,8 +156,9 @@ Detalhes e como criar novos exercícios: [`docs/estudar.md`](docs/estudar.md).
 
 ![atividade](exemplos/preview_atividade.png)
 
-- **Alunos.** Ao abrir, a tela *Quem vai estudar?* mostra um cartão por aluno (`N` cria, `F2`
-  renomeia, `DEL` apaga). Exigência, aba, instrumento, recordes, tempo de prática e atividades
+- **Alunos.** Ao abrir, a tela *Quem vai estudar?* mostra um cartão por aluno com o **avatar**,
+  o anel da **meta semanal** e a **sequência de dias** (`N` cria, `F2` edita nome, avatar e meta,
+  `DEL` apaga). Exigência, aba, instrumento, recordes, tempo de prática e atividades
   são de cada um; latência e dispositivos são da máquina. Sem senha: é um perfil de
   conveniência.
 - **Recordes.** Toda música ou exercício tocado até o fim registra o resultado, separado por
@@ -460,7 +466,11 @@ openjam/
   profile_screen.py  tela "Quem vai estudar?"
   session.py      liga a partida ao aluno (exigência, recorde, prática)
   celebrate.py    comemoração do recorde (confete, faixa, fanfarra)
-  activities.py   atividades do professor: manifesto, exercícios novos, importação, entrega
+  activities.py   atividades do professor: manifesto, exercícios novos, importação, entrega;
+                  pacotes de exercícios do OpenJam
+  avatar.py       avatar por partes (itens em TOML/PNG, pacotes da época), anel, chaminha
+  avatar_editor.py  editor do aluno: nome, avatar, meta semanal
+  assets/avatar/  itens de avatar que vêm com o programa
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
 ```

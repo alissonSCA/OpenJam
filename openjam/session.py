@@ -50,10 +50,15 @@ def attach(app, play: Play, store) -> None:
         return
 
     def on_finish(a):
+        before = store.week_seconds()
         flush_practice(a, play, store)
         nota, prec = a.result()
-        return store.add_result(play.base, play.instrument, a.voice_idx, play.level, nota, prec,
-                                title=play.title or a.song.title, variant=play.variant)
+        out = store.add_result(play.base, play.instrument, a.voice_idx, play.level, nota, prec,
+                               title=play.title or a.song.title, variant=play.variant)
+        out.goal_min = store.current.weekly_goal
+        out.week_before, out.week_after = before, store.week_seconds()
+        out.streak_days = store.streak()[0]
+        return out
     app.on_finish = on_finish
 
 

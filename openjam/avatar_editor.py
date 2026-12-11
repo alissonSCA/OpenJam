@@ -1,0 +1,269 @@
+"""Editor do aluno: nome, avatar (parte por parte) e meta semanal de prática.
+
+Teclas:
+  ↑ ↓          escolher a linha (nome, meta, fundo, pele, cabelo…)
+  ← →          trocar a opção da linha (ou clique nas miniaturas)
+  ENTER        no nome: editar; nas outras linhas: salvar
+  R            sortear um avatar ("normal": a maioria das partes sóbrias)
+  SHIFT+R      sortear maluco (quase tudo divertido)
+  ESC          cancelar (ou terminar de editar o nome)
+"""
+from __future__ import annotations
+
+import random
+import time
+from typing import Optional
+
+import pygame
+
+from . import avatar as AV
+from .app import BG, MUTED, TEXT, H, W, dim
+from .store import WEEKLY_GOALS, Profile, Store
+
+JAM = (240, 192, 32)
+
+ROWS = ([("nome", "Nome"), ("meta", "Meta semanal"), ("fundo", "Fundo"), ("pele", "Pele"),
+         ("camiseta", "Camiseta"), ("cabelo", "Cabelo"), ("cor_cabelo", "Cor do cabelo")]
+        + [(c, n) for c, n, _o in AV.CATEGORIES if c != "cabelo"])
+
+
+class ProfileEditor:
+    def __init__(self, store: Store, profile: Optional[Profile] = None,
+                 rnd: Optional[random.Random] = None):
+        self.store = store
+        self.profile = profile
+        self.cat = AV.catalog()
+        self.rnd = rnd or random.Random()
+        if profile is not None:
+            self.name = profile.name
+            self.avatar = AV.normalize(profile.avatar) if profile.avatar \
+                else AV.random_avatar(self.cat, self.rnd)
+            self.goal = profile.weekly_goal
+        else:
+            self.name = ""
+            self.avatar = AV.random_avatar(self.cat, self.rnd)
+            self.goal = 60
+        self.row = 0
+        self.editing_name = profile is None          # aluno novo: já começa digitando o nome
+        self.error = ""
+        self._thumb_rects: list = []
+        self._row_rects: list = []
+
+    # -------------------------------------------------------------- opções
+    @property
+    def key(self) -> str:
+        return ROWS[self.row][0]
+
+    def options(self, key: Optional[str] = None) -> list:
+        key = key or self.key
+        if key == "meta":
+            return [g for g, _n in WEEKLY_GOALS]
+        if key in AV.PALETTES:
+            return list(range(len(AV.PALETTES[key])))
+        if key in AV.CATEGORY_IDS:
+            return self.cat.options(key, keep=self.avatar.get(key))
+        return []
+
+    def value(self, key: Optional[str] = None):
+        key = key or self.key
+        if key == "meta":
+            return self.goal
+        if key == "nome":
+            return self.name
+        return self.avatar.get(key)
+
+    def set_value(self, v, key: Optional[str] = None):
+        key = key or self.key
+        if key == "meta":
+            self.goal = v
+        else:
+            self.avatar[key] = v
+
+    def step(self, d: int):
+        opts = self.options()
+        if not opts:
+            return
+        cur = self.value()
+        i = opts.index(cur) if cur in opts else 0
+        self.set_value(opts[(i + d) % len(opts)])
+
+    def label(self, key: str, v) -> str:
+        if key == "nome":
+            return v or "—"
+        if key == "meta":
+            name = dict(WEEKLY_GOALS)[v]
+            return name if not v else f"{name}: {v} min por semana"
+        if key in AV.PALETTES:
+            return AV.PALETTES[key][v][1]
+        it = self.cat.get(v)
+        return it.name if it else "Nenhum"
+
+    def randomize(self, crazy: bool = False):
+        self.avatar = AV.random_avatar(self.cat, self.rnd, fun_chance=0.9 if crazy else 0.25)
+
+    # -------------------------------------------------------------- salvar
+    def save(self) -> Optional[Profile]:
+        try:
+            if self.profile is None:
+                p = self.store.create_profile(self.name)
+            else:
+                if self.name != self.profile.name:
+                    self.store.rename_profile(self.profile.id, self.name)
+                p = self.profile
+        except ValueError as e:
+            self.error = str(e)
+            self.row = 0
+            self.editing_name = True
+            return None
+        return self.store.update_prefs(p.id, avatar=self.avatar, meta_semanal=self.goal)
+
+    # ------------------------------------------------------------- eventos
+    def handle_event(self, ev):
+        """Devolve o Profile salvo, 'cancelar' ou None."""
+        if self.editing_name:
+            if ev.type == pygame.TEXTINPUT and ev.text.isprintable():
+                if len(self.name) < 40:
+                    self.name += ev.text
+                self.error = ""
+            elif ev.type == pygame.KEYDOWN:
+                if ev.key == pygame.K_BACKSPACE:
+                    self.name = self.name[:-1]
+                elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB, pygame.K_DOWN):
+                    if not self.name.strip():
+                        self.error = "Digite um nome"
+                    else:
+                        self.editing_name = False
+                        self.row = max(self.row, 1)
+                elif ev.key == pygame.K_ESCAPE:
+                    if self.profile is None and not self.name.strip():
+                        return "cancelar"
+                    self.editing_name = False
+            return None
+        if ev.type == pygame.KEYDOWN:
+            k = ev.key
+            if k == pygame.K_ESCAPE:
+                return "cancelar"
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                if self.key == "nome":
+                    self.editing_name = True
+                    return None
+                return self.save()
+            if k == pygame.K_UP:
+                self.row = (self.row - 1) % len(ROWS)
+            elif k == pygame.K_DOWN:
+                self.row = (self.row + 1) % len(ROWS)
+            elif k == pygame.K_LEFT:
+                self.step(-1)
+            elif k == pygame.K_RIGHT:
+                self.step(1)
+            elif k == pygame.K_r:
+                self.randomize(crazy=bool(ev.mod & pygame.KMOD_SHIFT))
+        elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            for r, i in self._row_rects:
+                if r.collidepoint(ev.pos):
+                    self.row = i
+                    if ROWS[i][0] == "nome":
+                        self.editing_name = True
+                    return None
+            for r, v in self._thumb_rects:
+                if r.collidepoint(ev.pos):
+                    self.set_value(v)
+                    return None
+        return None
+
+    # -------------------------------------------------------------- desenho
+    def draw(self, s: pygame.Surface, fonts: dict):
+        veil = pygame.Surface((W, H), pygame.SRCALPHA)
+        veil.fill((10, 12, 18, 230))
+        s.blit(veil, (0, 0))
+        box = pygame.Rect(60, 40, W - 120, H - 80)
+        pygame.draw.rect(s, (26, 29, 40), box, border_radius=18)
+        pygame.draw.rect(s, JAM, box, 2, border_radius=18)
+        title = "Novo aluno" if self.profile is None else "Editar aluno"
+        t = fonts["mid"].render(title, True, TEXT)
+        s.blit(t, (box.left + 30, box.top + 20))
+
+        # avatar grande
+        big = AV.render(self.avatar, 260, self.cat)
+        ax, ay = box.left + 50, box.top + 80
+        s.blit(big, (ax, ay))
+        nm = fonts["name"].render(self.name or "…", True, TEXT)
+        s.blit(nm, (ax + 130 - nm.get_width() / 2, ay + 272))
+        tip = fonts["small"].render("R sortear  ·  SHIFT+R sortear maluco", True, MUTED)
+        s.blit(tip, (ax + 130 - tip.get_width() / 2, ay + 306))
+
+        # linhas
+        x0, y0 = box.left + 380, box.top + 74
+        rw, rh = box.right - 30 - x0, 31
+        self._row_rects = []
+        for i, (key, name) in enumerate(ROWS):
+            r = pygame.Rect(x0, y0 + i * rh, rw, rh - 4)
+            sel = i == self.row
+            if sel:
+                pygame.draw.rect(s, (40, 46, 68), r, border_radius=8)
+                pygame.draw.rect(s, JAM, r, 2, border_radius=8)
+            lab = fonts["small"].render(name, True, MUTED if not sel else TEXT)
+            s.blit(lab, (r.left + 12, r.centery - lab.get_height() / 2))
+            v = self.value(key)
+            text = self.label(key, v)
+            col = TEXT
+            if key == "nome" and self.editing_name:
+                text = self.name
+                col = JAM
+            val = fonts["body"].render(text, True, col)
+            vx = r.left + 150
+            if sel and key not in ("nome",):
+                arrows = fonts["body"].render("‹", True, JAM), fonts["body"].render("›", True, JAM)
+                s.blit(arrows[0], (vx, r.centery - arrows[0].get_height() / 2))
+                vx += 18
+                s.blit(arrows[1], (vx + val.get_width() + 8, r.centery - arrows[1].get_height() / 2))
+            s.blit(val, (vx, r.centery - val.get_height() / 2))
+            if key == "nome" and self.editing_name and int(time.perf_counter() * 2) % 2 == 0:
+                xx = vx + val.get_width() + 2
+                pygame.draw.line(s, JAM, (xx, r.top + 6), (xx, r.bottom - 6), 2)
+            it = self.cat.get(v) if key in AV.CATEGORY_IDS else None
+            if it is not None and it.period:
+                tag = fonts["tiny"].render(it.season_label, True, BG)
+                tr = pygame.Rect(0, 0, tag.get_width() + 14, 18)
+                tr.midright = (r.right - 10, r.centery)
+                pygame.draw.rect(s, (255, 120, 120), tr, border_radius=9)
+                s.blit(tag, (tr.left + 7, tr.centery - tag.get_height() / 2))
+            if key in AV.PALETTES:
+                sw = pygame.Rect(0, 0, 18, 18)
+                sw.midright = (r.right - 12, r.centery)
+                pygame.draw.rect(s, AV._hex(AV.PALETTES[key][v][0]), sw, border_radius=9)
+            self._row_rects.append((r, i))
+
+        # miniaturas das opções da linha escolhida
+        self._thumb_rects = []
+        key = self.key
+        if key in AV.CATEGORY_IDS or key in AV.PALETTES:
+            opts = self.options()
+            cur = self.value()
+            n = 9
+            i0 = opts.index(cur) if cur in opts else 0
+            start = max(0, min(i0 - n // 2, len(opts) - n))
+            shown = opts[start:start + n]
+            ts = 64
+            tx = box.left + 50
+            ty = box.bottom - 96
+            for j, v in enumerate(shown):
+                a = dict(self.avatar)
+                a[key] = v
+                img = AV.render(a, ts, self.cat)
+                r = pygame.Rect(tx + j * (ts + 12), ty, ts, ts)
+                s.blit(img, r)
+                if v == cur:
+                    pygame.draw.circle(s, JAM, r.center, ts / 2 + 4, 3)
+                self._thumb_rects.append((r, v))
+            more = len(opts) - len(shown)
+            if more > 0:
+                m = fonts["small"].render(f"{len(opts)} opções  ← →", True, MUTED)
+                s.blit(m, (tx + len(shown) * (ts + 12) + 6, ty + ts / 2 - m.get_height() / 2))
+
+        hint = ("digite o nome · ENTER confirma" if self.editing_name else
+                "↑↓ escolher  ·  ← → trocar  ·  ENTER salvar  ·  R sortear  ·  ESC cancelar")
+        if self.error:
+            hint = self.error
+        h = fonts["small"].render(hint, True, (255, 150, 60) if self.error else MUTED)
+        s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 26))

@@ -28,6 +28,11 @@ Atividades do professor (.zip com atividade.toml — ver docs/atividades.md):
   python -m openjam --empacotar-atividade PASTA           # confere a pasta e gera o .zip
   python -m openjam --importar atividade.zip --perfil Ana # importa para um aluno
   python -m openjam --entregas PASTA [--csv notas.csv]    # resume as entregas dos alunos
+  python -m openjam --pacotes                             # pacotes de exercícios do OpenJam
+  python -m openjam --importar openjam:guitarra-iniciante --perfil Ana
+
+Avatar (itens extras, ex.: de Natal — ver docs/avatar.md):
+  python -m openjam --instalar-itens natal.zip            # instala um pacote de itens
 
 Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
   python -m openjam --instrumento guitarra --demo          # exercício de demonstração
@@ -108,7 +113,26 @@ def main(argv=None):
     ap.add_argument("--entregas", metavar="PASTA",
                     help="(professor) resume as entregas (.html) dos alunos numa pasta")
     ap.add_argument("--csv", metavar="ARQUIVO", help="com --entregas: grava também uma planilha")
+    ap.add_argument("--pacotes", action="store_true",
+                    help="lista os pacotes de exercícios do OpenJam (importe com "
+                         "--importar openjam:ID) e sai")
+    ap.add_argument("--instalar-itens", metavar="ZIP",
+                    help="instala um pacote de itens de avatar (ex.: de Natal) e sai")
     a = ap.parse_args(argv)
+
+    if a.pacotes:
+        from .activities import builtin_packs
+        for p in builtin_packs():
+            print(f"  openjam:{p['key']:24s} {p['titulo']} ({len(p['ids'])} exercícios)")
+        return 0
+    if a.instalar_itens:
+        from . import avatar as AV
+        try:
+            name, n = AV.install_pack(a.instalar_itens)
+        except AV.AvatarError as e:
+            print(f"Não instalei: {e}"); return 1
+        print(f"Itens de avatar instalados: {name} ({n} itens). Use F2 na tela de alunos.")
+        return 0
 
     if a.nova_atividade is not None:
         from .activities import interactive_new
@@ -464,13 +488,14 @@ def _menu(a) -> int:
                     return 0
                 screen = pygame.display.get_surface()
                 continue
-            menu.draw(screen, loading=f"Carregando “{entry.title}”…")
-            pygame.display.flip()
-            pygame.event.pump()
             try:
                 level = a.nivel or menu.level
-                play = prepare(entry, menu.instrument_id, level, st, a.audio, a.letra,
-                               demo=_demo)
+                # carregar (faixas, análise de gravações) numa thread: a janela segue viva
+                play = menu.busy(f"Carregando “{entry.title}”…",
+                                 lambda: prepare(entry, menu.instrument_id, level, st, a.audio,
+                                                 a.letra, demo=_demo), screen)
+                if menu.closed:
+                    return 0
                 song = play.song
                 if a.transpor:
                     song.transpose(a.transpor)
