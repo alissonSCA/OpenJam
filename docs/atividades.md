@@ -15,7 +15,8 @@ mostra um cartão por aluno; o último que usou já vem escolhido.
 |---|---|
 | `← →` `ENTER` | escolher e entrar (duplo clique também) |
 | `N` | novo aluno |
-| `F2` | editar: nome, avatar e meta semanal (ver [`avatar.md`](avatar.md)) |
+| `F2` | editar: nome, código do aluno, traço, avatar e meta semanal (ver [`avatar.md`](avatar.md)) |
+| `T` / `C` | turma (ranking) / conquistas do aluno (ver [`turma.md`](turma.md)) |
 | `DEL` | apagar (pede confirmação: apaga também os recordes e as atividades) |
 
 No menu, o aluno aparece no alto (`F6` ou clique troca). `--perfil Ana` entra direto (e cria o
