@@ -1061,8 +1061,9 @@ class Menu:
                 t = self.font.render(line, True, JAM)
                 s.blit(t, (x, y)); y += t.get_height() + 2
             y += 12
-        head = self.font_small.render("Dicas", True, MUTED)
-        s.blit(head, (x, y)); y += head.get_height() + 4
+        if e.tips:
+            head = self.font_small.render("Dicas", True, MUTED)
+            s.blit(head, (x, y)); y += head.get_height() + 4
         limit = box.bottom - 36 - (24 * len(status) + 8 if status else 0)
         for tip in e.tips:
             lines = self._wrap(tip, self.font_small, wdt - 16)

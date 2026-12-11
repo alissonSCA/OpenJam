@@ -86,7 +86,9 @@ fanfarra.
 ## Atividades — para o professor
 
 Uma atividade é uma pasta com um `atividade.toml` e os arquivos (PDFs, partituras), compactada em
-`.zip`. Há três jeitos de criar:
+`.zip`. Há três jeitos de criar (e um quarto: anexar
+[`guia-atividades-para-ia.md`](guia-atividades-para-ia.md) numa conversa com uma IA, descrever só
+a parte musical e ela escreve o `atividade.toml`):
 
 ```bash
 python -m openjam --nova-atividade                   # perguntas no terminal → gera o .zip

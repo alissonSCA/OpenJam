@@ -170,6 +170,8 @@ Detalhes e como criar novos exercícios: [`docs/estudar.md`](docs/estudar.md).
 ![recorde](exemplos/preview_recorde.png)
 
 Formato completo, exemplos e segurança do pacote: [`docs/atividades.md`](docs/atividades.md).
+Para gerar o `atividade.toml` com uma IA (o professor descreve só a música), anexe
+[`docs/guia-atividades-para-ia.md`](docs/guia-atividades-para-ia.md) na conversa.
 
 ### Teclas durante a música
 
