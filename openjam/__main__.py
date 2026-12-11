@@ -29,6 +29,11 @@ Atividades do professor (.zip com atividade.toml — ver docs/atividades.md):
   python -m openjam --importar atividade.zip --perfil Ana # importa para um aluno
   python -m openjam --entregas PASTA [--csv notas.csv]    # resume as entregas dos alunos
   python -m openjam --pacotes                             # pacotes de exercícios do OpenJam
+
+Turma (o professor cria os alunos e passa o código de cada um; em casa o aluno usa o código):
+  python -m openjam --perfil Ana --codigo K7M-Q2P         # (aluno) usa o código do professor
+  python -m openjam --receber ~/Downloads/entrega-*.html  # (professor) soma a prática de casa
+  python -m openjam --turma                               # ranking de minutos da semana
   python -m openjam --importar openjam:guitarra-iniciante --perfil Ana
 
 Avatar (itens extras, ex.: de Natal — ver docs/avatar.md):
@@ -116,10 +121,45 @@ def main(argv=None):
     ap.add_argument("--pacotes", action="store_true",
                     help="lista os pacotes de exercícios do OpenJam (importe com "
                          "--importar openjam:ID) e sai")
+    ap.add_argument("--codigo", metavar="CÓDIGO",
+                    help="com --perfil: define o código do aluno (o que o professor passou)")
+    ap.add_argument("--receber", nargs="+", metavar="ENTREGA",
+                    help="(professor) recebe entregas de alunos (.html ou pastas) e atualiza os "
+                         "perfis deles neste computador")
+    ap.add_argument("--turma", action="store_true",
+                    help="mostra o ranking de minutos de prática da semana e sai")
     ap.add_argument("--instalar-itens", metavar="ZIP",
                     help="instala um pacote de itens de avatar (ex.: de Natal) e sai")
     a = ap.parse_args(argv)
 
+    if a.receber:
+        from .activities import ActivityError, _report_files, receive
+        st = _choose_profile(None, quiet=True)
+        if st is None:
+            return 1
+        files = []
+        for p in a.receber:
+            files += _report_files(p) if os.path.isdir(p) else [p]
+        bad = 0
+        for f in files:
+            try:
+                print("✔", receive(f, st)[1])
+            except ActivityError as e:
+                bad += 1
+                print(f"✗ {os.path.basename(f)}: {e}")
+        return 1 if bad and bad == len(files) else 0
+    if a.turma:
+        from .class_screen import ranking
+        from .store import fmt_code
+        st = _choose_profile(None, quiet=True)
+        if st is None:
+            return 1
+        for i, (p, sec) in enumerate(ranking(st), 1):
+            s_ = st.streak(p.id)
+            goal = f" / meta {p.weekly_goal}" if p.weekly_goal else ""
+            print(f"{i:2d}º {p.name:24s} {fmt_code(p.code)}  {int(sec // 60):4d} min{goal}  "
+                  f"sequência {s_.days}")
+        return 0
     if a.pacotes:
         from .activities import builtin_packs
         for p in builtin_packs():
@@ -175,6 +215,15 @@ def main(argv=None):
         st = _choose_profile(a.perfil)
         if st is None:
             return 1
+        if a.codigo:
+            from .store import fmt_code
+            try:
+                c = st.set_code(st.current.id, a.codigo)
+            except ValueError as e:
+                print(e); return 1
+            print(f"Código de {st.current.name}: {fmt_code(c)}")
+            if not a.importar and not a.arquivo:
+                return 0
         if a.importar:
             from .activities import ActivityError, import_zip
             try:

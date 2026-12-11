@@ -27,6 +27,9 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
   ganha confete e fanfarra.
 - **Avatar, meta semanal e sequência** (estilo Duolingo): cada aluno monta o seu avatar — sóbrio
   ou maluco — com itens que podem chegar em pacotes, como os de Natal (ver [`docs/avatar.md`](docs/avatar.md)).
+- **Turma**: o aluno pratica em casa e na escola; a entrega semanal, recebida no computador do
+  professor pelo **código do aluno**, soma a prática de casa. Ranking por minutos da semana,
+  medalhas, sequência com folga e proteções (ver [`docs/turma.md`](docs/turma.md)).
 
 - **Afinação em tempo real**: trilha verde (afinado) / laranja (desafinado) sobre as notas,
   afinador em cents, **nota de 0 a 100** com notas douradas (ver [Nota](#nota-e-precisão)).
@@ -469,7 +472,9 @@ openjam/
   activities.py   atividades do professor: manifesto, exercícios novos, importação, entrega;
                   pacotes de exercícios do OpenJam
   avatar.py       avatar por partes (itens em TOML/PNG, pacotes da época), anel, chaminha
-  avatar_editor.py  editor do aluno: nome, avatar, meta semanal
+  avatar_editor.py  editor do aluno: nome, código, avatar, meta semanal
+  medals.py       medalhas calculadas a partir da prática e dos resultados
+  class_screen.py telas Turma (ranking de minutos) e Conquistas
   assets/avatar/  itens de avatar que vêm com o programa
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela

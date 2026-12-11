@@ -81,9 +81,12 @@ fanfarra.
    Exercícios e músicas ficam ✔ quando a nota atinge a **meta**. Contam só os resultados
    **depois da importação**. Se o professor fixou a **exigência**, ela vale para aquele item,
    não importa o que estiver no `F4`.
-3. **Entregar.** `E` grava `Documentos/OpenJam Entregas/entrega-<aluno>-<atividade>.html`.
-   Mande esse arquivo ao professor. É uma página que abre em qualquer navegador, com o melhor
-   resultado de cada item, a data, o tempo praticado e o que foi visto.
+3. **Entregar.** `Ctrl+E` na aba Estudar (ou `E` dentro de uma atividade) grava
+   `Documentos/OpenJam Entregas/entrega-<aluno>-<data>.html`. É uma única entrega com
+   **todas** as atividades (o melhor resultado de cada item, a data, o tempo praticado e o que
+   foi visto) e o **progresso da semana** (prática por dia, sequência, medalhas). Mande o
+   arquivo ao professor. Ele abre em qualquer navegador e, arrastado para o OpenJam do
+   professor, soma a prática de casa no perfil do aluno de lá (ver [`turma.md`](turma.md)).
 
 > Como tudo roda no computador do aluno e o código é aberto, a entrega **não tem como provar**
 > que não foi alterada. Ela serve para acompanhar o estudo, não para avaliação com nota.

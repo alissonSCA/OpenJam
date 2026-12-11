@@ -996,47 +996,91 @@ def _iso(t: Optional[float]) -> Optional[str]:
     return _dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else None
 
 
-def export_report(act: Activity, store, folder: Optional[str] = None) -> str:
-    """Gera a entrega: uma página HTML legível (abre em qualquer navegador) que também
-    carrega os dados em JSON — o professor junta várias com `--entregas PASTA`."""
-    data = report(act, store)
+ENTREGA_V2 = "openjam-entrega/2"
+
+
+def weekly_report(store, today: Optional[_dt.date] = None) -> dict:
+    """A entrega da semana: o progresso do aluno (prática por dia NESTE computador, medalhas,
+    avatar) e o resultado de todas as atividades dele."""
+    from . import __version__
+    from .medals import earned_ids
+    from .store import fmt_minutes
+    p = store.current
+    today = today or _dt.date.today()
+    acts = []
+    for act in load_all(store):
+        r = report(act, store)
+        acts.append({k: r[k] for k in ("atividade", "atividade_id", "professor", "prazo",
+                                       "concluidos", "total", "itens")})
+    st = store.streak(p.id, today)
+    week = store.week_seconds(p.id, today)
+    return {"formato": ENTREGA_V2, "aluno": p.name, "codigo": p.code,
+            "maquina": store.machine_id(), "gerado_em": _iso(time.time()),
+            "openjam": __version__,
+            "progresso": {"dias": {d: round(sec, 1) for d, sec in store.local_days(p.id).items()},
+                          "minutos_semana": round(week / 60, 1),
+                          "texto_semana": fmt_minutes(week), "sequencia": st.days,
+                          "medalhas": earned_ids(store, p.id),
+                          "meta_semanal": p.weekly_goal, "avatar": p.avatar},
+            "atividades": acts}
+
+
+def export_report(act: Optional[Activity], store, folder: Optional[str] = None) -> str:
+    """Gera a ENTREGA: uma página HTML legível (abre em qualquer navegador) com o progresso da
+    semana e todas as atividades, que também carrega os dados em JSON. O professor recebe no
+    OpenJam dele (arrastando o arquivo ou --receber) e junta várias com --entregas.
+    `act` é aceito por compatibilidade: a entrega sempre leva todas as atividades."""
+    from .medals import BY_ID
+    from .store import fmt_code, slug
+    data = weekly_report(store)
     folder = folder or _docs_dir()
     os.makedirs(folder, exist_ok=True)
-    from .store import slug
-    path = os.path.join(folder, f"entrega-{slug(data['aluno'])}-{slug(act.title)[:40]}.html")
+    day = data["gerado_em"][:10]
+    path = os.path.join(folder, f"entrega-{slug(data['aluno'])}-{day}.html")
     esc = html.escape
-    rows = []
-    for it in data["itens"]:
-        if it["tipo"] in ("video", "pdf"):
-            res = f"visto em {esc(it['visto_em'])}" if it["visto_em"] else "não visto"
-            extra = ""
-        else:
-            res = (f"<b>{it['melhor_nota']}</b> (precisão {it['precisao']}%) em "
-                   f"{esc(it['data_melhor'])}" if it["melhor_nota"] is not None
-                   else "ainda não completou")
-            extra = f"meta {it['meta']} · {it['minutos_praticados']} min de prática"
-        ok = "✔" if it["concluido"] else "—"
-        rows.append(f"<tr class='{'ok' if it['concluido'] else ''}'><td>{ok}</td>"
-                    f"<td>{esc(it['titulo'])}<div class='s'>{esc(it['tipo'])}</div></td>"
-                    f"<td>{res}<div class='s'>{esc(extra)}</div></td></tr>")
+    sections = []
+    for a in data["atividades"]:
+        rows = []
+        for it in a["itens"]:
+            if it["tipo"] in ("video", "pdf"):
+                res = f"visto em {esc(it['visto_em'])}" if it["visto_em"] else "não visto"
+                extra = ""
+            else:
+                res = (f"<b>{it['melhor_nota']}</b> (precisão {it['precisao']}%) em "
+                       f"{esc(it['data_melhor'])}" if it["melhor_nota"] is not None
+                       else "ainda não completou")
+                extra = f"meta {it['meta']} · {it['minutos_praticados']} min de prática"
+            ok = "✔" if it["concluido"] else "—"
+            rows.append(f"<tr class='{'ok' if it['concluido'] else ''}'><td>{ok}</td>"
+                        f"<td>{esc(it['titulo'])}<div class='s'>{esc(it['tipo'])}</div></td>"
+                        f"<td>{res}<div class='s'>{esc(extra)}</div></td></tr>")
+        sections.append(
+            f"<h2>{esc(a['atividade'])}</h2><div class='s'>Professor: "
+            f"{esc(a['professor'] or '—')} · prazo {esc(a['prazo'] or '—')} · concluídos "
+            f"{done_total(a)}</div><table>{''.join(rows)}</table>")
+    prog = data["progresso"]
+    medals = ", ".join(BY_ID[m].name for m in prog["medalhas"] if m in BY_ID) or "—"
     payload = json.dumps(data, ensure_ascii=False, indent=1).replace("</", "<\\/")
     page = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
-<title>Entrega — {esc(data['aluno'])} — {esc(act.title)}</title>
+<title>Entrega — {esc(data['aluno'])} — {esc(day)}</title>
 <style>
 body{{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;color:#222}}
-h1{{font-size:1.5em;margin-bottom:.2em}} .s{{color:#777;font-size:.85em}}
-table{{border-collapse:collapse;width:100%;margin-top:1em}}
+h1{{font-size:1.5em;margin-bottom:.2em}} h2{{font-size:1.15em;margin:1.4em 0 .1em}}
+.s{{color:#777;font-size:.85em}}
+table{{border-collapse:collapse;width:100%;margin-top:.5em}}
 td{{border-bottom:1px solid #ddd;padding:8px;vertical-align:top}}
 tr.ok td:first-child{{color:#1a8a3a;font-weight:bold}} td:first-child{{width:2em;text-align:center}}
 .box{{background:#f4f6fa;border-radius:8px;padding:10px 14px}}
 </style></head><body>
-<h1>{esc(act.title)}</h1>
-<div class="box"><b>Aluno:</b> {esc(data['aluno'])} &nbsp;·&nbsp; <b>Professor:</b>
-{esc(act.teacher or '—')} &nbsp;·&nbsp; <b>Prazo:</b> {esc(data['prazo'] or '—')}<br>
-<b>Concluídos:</b> {done_total(data)} &nbsp;·&nbsp; <span class="s">gerado em {esc(data['gerado_em'])}
-pelo OpenJam {esc(data['openjam'])}</span></div>
-<table>{''.join(rows)}</table>
+<h1>Entrega de {esc(data['aluno'])}</h1>
+<div class="box"><b>Código:</b> {esc(fmt_code(data['codigo']))} &nbsp;·&nbsp;
+<b>Prática nesta semana:</b> {esc(prog['texto_semana'])} &nbsp;·&nbsp;
+<b>Sequência:</b> {prog['sequencia']} dia(s)<br><b>Medalhas:</b> {esc(medals)}<br>
+<span class="s">gerado em {esc(data['gerado_em'])} pelo OpenJam {esc(data['openjam'])} —
+para atualizar o perfil do aluno, arraste este arquivo para a janela do OpenJam do professor
+(ou: python -m openjam --receber ARQUIVO)</span></div>
+{''.join(sections) or '<p>Nenhuma atividade importada.</p>'}
 <p class="s">Os resultados são registrados no computador do aluno; o OpenJam é aberto e roda
 localmente, então esta entrega não tem como provar que não foi alterada.</p>
 <script type="application/json" id="openjam-entrega">{payload}</script>
@@ -1051,36 +1095,64 @@ def done_total(d: dict) -> str:
     return f"{d['concluidos']} de {d['total']}"
 
 
-def read_reports(folder: str) -> list[dict]:
+def read_report_file(path: str) -> Optional[dict]:
+    try:
+        text = open(path, encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    m = re.search(r'<script type="application/json" id="openjam-entrega">(.*?)</script>',
+                  text, re.S)
+    raw = m.group(1).replace("<\\/", "</") if m else text
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(d, dict) and str(d.get("formato", "")).startswith("openjam-entrega"):
+        d["_arquivo"] = os.path.basename(path)
+        return d
+    return None
+
+
+def _report_files(folder: str) -> list[str]:
     out = []
     for root, _dirs, files in os.walk(folder):
-        for n in sorted(files):
-            if not n.lower().endswith((".html", ".htm", ".json")):
-                continue
-            try:
-                text = open(os.path.join(root, n), encoding="utf-8").read()
-            except (OSError, UnicodeDecodeError):
-                continue
-            m = re.search(r'<script type="application/json" id="openjam-entrega">(.*?)</script>',
-                          text, re.S)
-            raw = m.group(1).replace("<\\/", "</") if m else text
-            try:
-                d = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(d, dict) and d.get("formato", "").startswith("openjam-entrega"):
-                d["_arquivo"] = n
-                out.append(d)
+        out += [os.path.join(root, n) for n in sorted(files)
+                if n.lower().endswith((".html", ".htm", ".json"))]
+    return out
+
+
+def read_reports(folder: str) -> list[dict]:
+    """Uma entrada por aluno e atividade (formato antigo e novo), com `_progresso` quando há."""
+    out = []
+    for path in _report_files(folder):
+        d = read_report_file(path)
+        if d is None:
+            continue
+        if d["formato"] == ENTREGA_V2:
+            for a in d.get("atividades", []):
+                out.append({**a, "aluno": d["aluno"], "gerado_em": d["gerado_em"],
+                            "_arquivo": d["_arquivo"], "_progresso": d.get("progresso")})
+        else:
+            out.append(d)
     return out
 
 
 def summarize_reports(folder: str, csv_path: Optional[str] = None) -> str:
     """Tabela (texto) das entregas de uma pasta + CSV opcional (uma linha por aluno e item)."""
     import csv
+    docs = [d for d in (read_report_file(p) for p in _report_files(folder)) if d]
     reps = read_reports(folder)
-    if not reps:
+    if not docs:
         return f"Nenhuma entrega do OpenJam em {folder}"
     lines = []
+    for d in sorted((d for d in docs if d["formato"] == ENTREGA_V2),
+                    key=lambda d: -d["progresso"].get("minutos_semana", 0)):
+        pr = d["progresso"]
+        lines.append(f"{d['aluno']}: {pr.get('texto_semana', '?')} de prática na semana, "
+                     f"sequência {pr.get('sequencia', 0)}, {len(pr.get('medalhas', []))} medalhas "
+                     f"(gerado {d['gerado_em']})")
+    if lines:
+        lines.append("")
     for d in sorted(reps, key=lambda d: (d["atividade"], d["aluno"].lower())):
         lines.append(f"{d['atividade']} — {d['aluno']}: {d['concluidos']}/{d['total']} "
                      f"(gerado {d['gerado_em']})")
@@ -1105,7 +1177,49 @@ def summarize_reports(folder: str, csv_path: Optional[str] = None) -> str:
                                 it["melhor_nota"], it["precisao"], it["data_melhor"],
                                 it["minutos_praticados"], it["visto_em"]])
         lines.append(f"\nPlanilha: {csv_path}")
-    return "\n".join(lines)
+    return "\n".join(lines).strip()
+
+
+def receive(path: str, store):
+    """Professor: recebe a entrega de um aluno e atualiza o perfil dele NESTE computador —
+    a prática feita em casa (por dia, sem duplicar), as medalhas e o avatar. O aluno é
+    achado pelo CÓDIGO (o professor cria o aluno aqui e passa o código para ele digitar em
+    casa, no F2). Devolve (perfil, resumo)."""
+    from .store import fmt_code, fmt_minutes
+    d = read_report_file(path)
+    if d is None:
+        raise ActivityError("este arquivo não é uma entrega do OpenJam")
+    if d["formato"] != ENTREGA_V2:
+        raise ActivityError("entrega de uma versão antiga do OpenJam, sem o progresso — peça "
+                            "ao aluno para atualizar e gerar de novo (E na aba Estudar)")
+    code = d.get("codigo") or ""
+    p = store.find_by_code(code)
+    if p is None:
+        raise ActivityError(f"nenhum aluno com o código {fmt_code(code) or '?'} neste "
+                            f"computador ({d.get('aluno', '?')}). Crie o aluno aqui e passe o "
+                            f"código dele para o aluno digitar em casa (F2 → Código).")
+    origin = str(d.get("maquina", ""))
+    if not re.match(r"^[0-9a-f]{8,32}$", origin):
+        raise ActivityError("entrega sem a identificação do computador")
+    pr = d.get("progresso") or {}
+    try:
+        store.replace_days(p.id, origin, pr.get("dias") or {})
+    except ValueError as e:
+        raise ActivityError(str(e))
+    prefs = p.prefs or {}
+    from .medals import BY_ID
+    got = sorted(set(prefs.get("medalhas_recebidas", []))
+                 | {m for m in pr.get("medalhas", []) if m in BY_ID})
+    upd = {"medalhas_recebidas": got, "recebido_em": time.time(),
+           "ultima_entrega": {"gerado_em": d.get("gerado_em"),
+                              "atividades": [[a.get("atividade"), a.get("concluidos"),
+                                              a.get("total")] for a in d.get("atividades", [])]}}
+    if isinstance(pr.get("avatar"), dict):
+        upd["avatar"] = pr["avatar"]
+    store.update_prefs(p.id, **upd)
+    week = store.week_seconds(p.id)
+    return store.profile(p.id), (f"{p.name}: entrega de {d.get('gerado_em')} recebida — "
+                                 f"{fmt_minutes(week)} de prática nesta semana (casa + escola)")
 
 
 # ------------------------------------------------------ para o professor

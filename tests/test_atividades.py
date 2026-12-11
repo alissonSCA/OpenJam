@@ -401,6 +401,8 @@ def test_tela_de_perfis(st):
     ps.draw(screen)
     key = lambda k, mod=0: ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=mod))
     assert key(pygame.K_RETURN) is None and not ps.editor.editing_name   # nome digitado
+    assert ps.editor.key == "codigo"                                     # depois: o código
+    key(pygame.K_DOWN)
     assert ps.editor.key == "meta"
     key(pygame.K_RIGHT)                                                  # meta: 60 → 90
     assert ps.editor.goal == 90
@@ -564,13 +566,27 @@ def test_meta_semanal_e_sequencia(st):
     for n, mins in ((0, 20), (1, 15), (2, 10), (4, 30), (7, 40)):
         st.add_practice("x", "voz", mins * 60, profile=ana.id, day=dia(n))
     assert st.week_seconds(ana.id, hoje) == (20 + 15 + 10) * 60     # semana desde segunda (7/12)
-    assert st.streak(ana.id, hoje) == (3, True)
-    assert st.streak(ana.id, dia(-1)) == (3, False)    # amanhã: ainda dá tempo
-    assert st.streak(ana.id, dia(-2)) == (0, False)    # depois de amanhã: quebrou
-    st.add_practice("x", "voz", 30, profile=ana.id, day=dia(3))       # 30 s não contam
-    assert st.streak(ana.id, hoje) == (3, True)
     st.update_prefs(ana.id, meta_semanal=60)
     assert st.profile(ana.id).weekly_goal == 60
+
+
+def test_sequencia_com_folga_e_protecoes(st):
+    bia = st.create_profile("Bia")
+    d0 = datetime.date(2026, 11, 30)                   # segunda
+    day = lambda n: d0 + datetime.timedelta(days=n)
+    for n in range(7):                                 # semana inteira: ganha 1 proteção
+        st.add_practice("x", "voz", 120, profile=bia.id, day=day(n))
+    info = st.streak(bia.id, day(7))                   # segunda seguinte, ainda sem prática
+    assert (info.days, info.today, info.protections, info.free_off) == (7, False, 1, True)
+    # seg (7) e ter (8) sem prática: a folga salva a segunda, a proteção salva a terça
+    for n in (9, 10):
+        st.add_practice("x", "voz", 120, profile=bia.id, day=day(n))
+    info = st.streak(bia.id, day(10))
+    assert (info.days, info.today, info.protections, info.free_off) == (9, True, 0, False)
+    assert info.protected == [day(7), day(8)] and info.best == 9
+    assert st.streak(bia.id, day(11)).days == 9        # sexta: hoje ainda não é falta
+    assert st.streak(bia.id, day(12)).days == 0        # sábado: sexta faltou sem defesa
+    assert st.streak(bia.id, day(12)).best == 9
 
 
 def test_comemora_meta_da_semana(st):
@@ -621,3 +637,160 @@ def test_importar_nao_trava_a_janela(st):
         A.load_all(st)
     assert _t.perf_counter() - t0 < 1.0
     pygame.display.quit()
+
+
+# ----------------------------------------------------- turma: código e entrega
+def test_codigo_do_aluno(st):
+    ana = st.create_profile("Ana")
+    assert len(ana.code) == 6 and all(c in S.CODE_ALPHABET for c in ana.code)
+    assert st.find_by_code(S.fmt_code(ana.code).lower()).id == ana.id   # aceita k7m-q2p
+    bia = st.create_profile("Bia")
+    with pytest.raises(ValueError, match="já é de Ana"):
+        st.set_code(bia.id, ana.code)
+    with pytest.raises(ValueError, match="6 letras"):
+        st.set_code(bia.id, "XYZ")
+    assert st.set_code(bia.id, "abc 234") == "ABC234" and st.profile(bia.id).code == "ABC234"
+
+
+def test_migra_pratica_dia_antiga(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setenv("OPENJAM_CONFIG", str(tmp_path / "c.json"))
+    db = tmp_path / "old.sqlite"
+    con = sqlite3.connect(db)
+    con.executescript("""
+        CREATE TABLE perfis (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL UNIQUE,
+            cor INTEGER NOT NULL DEFAULT 0, criado REAL NOT NULL, usado REAL NOT NULL DEFAULT 0,
+            prefs TEXT NOT NULL DEFAULT '{}');
+        CREATE TABLE pratica_dia (perfil INTEGER NOT NULL, dia TEXT NOT NULL,
+            segundos REAL NOT NULL DEFAULT 0, PRIMARY KEY (perfil, dia));
+        INSERT INTO perfis (nome, criado) VALUES ('Ana', 0);
+        INSERT INTO pratica_dia VALUES (1, '2026-12-10', 600);
+    """)
+    con.commit(); con.close()
+    s = S.Store(str(db))
+    p = s.find_profile("Ana")
+    assert len(p.code) == 6                                   # ganhou um código
+    assert s.day_seconds(p.id) == {"2026-12-10": 600}
+    assert s.local_days(p.id) == {"2026-12-10": 600}         # ficou como prática daqui
+    s.close()
+
+
+def _maquina(tmp_path, nome, mid):
+    s = S.Store(str(tmp_path / f"{nome}.sqlite"))
+    s._machine = mid
+    return s
+
+
+def test_entrega_de_casa_atualiza_o_perfil_na_escola(tmp_path, st):
+    from openjam.medals import earned_ids
+    hoje = datetime.date.today()
+    ontem = hoje - datetime.timedelta(days=1)
+    escola = _maquina(tmp_path, "escola", "aaaaaaaa11111111")
+    casa = _maquina(tmp_path, "casa", "bbbbbbbb22222222")
+    # professor cria a aluna e passa o código; na escola ela pratica 10 min hoje
+    ana_e = escola.create_profile("Ana Clara")
+    escola.add_practice("x", "voz", 600, profile=ana_e.id, day=hoje)
+    # em casa: outro nome, o código da escola, 30 min ontem e 20 hoje, avatar e um recorde
+    ana_c = casa.create_profile("Ana")
+    casa.set_code(ana_c.id, S.fmt_code(ana_e.code))
+    casa.use(ana_c.id)
+    casa.add_practice("x", "voz", 1800, day=ontem)
+    casa.add_practice("x", "voz", 1200, day=hoje)
+    casa.add_result("ex:v-tercas", "voz", 0, "avancado", 95, 97)
+    casa.update_prefs(ana_c.id, avatar={"fundo": 4, "cabelo": "base/black"})
+    path = A.export_report(None, casa, str(tmp_path / "entregas"))
+    html_text = open(path, encoding="utf-8").read()
+    assert "Entrega de Ana" in html_text and S.fmt_code(ana_e.code) in html_text
+    assert "nota-90" in earned_ids(casa, ana_c.id)
+    # professor recebe: a prática de casa soma à da escola
+    p, msg = A.receive(path, escola)
+    assert p.id == ana_e.id and p.name == "Ana Clara" and "recebida" in msg
+    assert escola.day_seconds(ana_e.id) == {ontem.isoformat(): 1800,
+                                            hoje.isoformat(): 1200 + 600}
+    assert escola.profile(ana_e.id).avatar["cabelo"] == "base/black"
+    assert "nota-90" in earned_ids(escola, ana_e.id)        # medalha ganha em casa
+    assert escola.streak(ana_e.id).days == 2
+    # receber de novo não duplica; uma entrega nova substitui a de antes
+    A.receive(path, escola)
+    assert escola.day_seconds(ana_e.id)[hoje.isoformat()] == 1800
+    casa.add_practice("x", "voz", 300, day=hoje)
+    A.receive(A.export_report(None, casa, str(tmp_path / "entregas2")), escola)
+    assert escola.day_seconds(ana_e.id)[hoje.isoformat()] == 1200 + 300 + 600
+    # a escola não reenvia a prática de casa na entrega dela
+    escola.use(ana_e.id)
+    assert escola.local_days(ana_e.id) == {hoje.isoformat(): 600}
+    # erros: entrega da própria máquina, código desconhecido
+    with pytest.raises(A.ActivityError, match="mesmo computador"):
+        A.receive(A.export_report(None, escola, str(tmp_path / "e3")), escola)
+    casa.set_code(ana_c.id, "ZZZ222")
+    with pytest.raises(A.ActivityError, match="nenhum aluno com o código ZZZ-222"):
+        A.receive(A.export_report(None, casa, str(tmp_path / "e4")), escola)
+    # o resumo do professor mostra a prática da semana
+    assert "de prática na semana" in A.summarize_reports(str(tmp_path / "entregas2"))
+    escola.close(); casa.close()
+
+
+def test_medalhas(st):
+    from openjam import medals as MD
+    ana = st.use(st.create_profile("Ana").id)
+    d0 = datetime.date(2026, 11, 28)                     # sábado
+    for n in range(8):
+        st.add_practice("x", "voz", 600, day=d0 + datetime.timedelta(days=n))
+    st.add_result("ex:a", "voz", 0, "intermediario", 100, 100)
+    won = {m.id for m, w, _p, _c in MD.compute(st, ana.id) if w}
+    assert {"primeira", "hora-1", "seq-7", "fds", "nota-90", "nota-100"} <= won
+    assert "avancado" not in won and "hora-10" not in won
+    prog = {m.id: p for m, _w, p, _c in MD.compute(st, ana.id)}
+    assert 0.1 < prog["hora-10"] < 0.2                    # 80 de 600 min
+    fresh = MD.new_medals(st, ana.id)
+    assert {m.id for m in fresh} == won and MD.new_medals(st, ana.id) == []   # só uma vez
+
+
+def test_telas_turma_e_conquistas(st):
+    from openjam.class_screen import ClassScreen, MedalsScreen, ranking
+    from openjam.profile_screen import ProfileScreen
+    pygame.init()
+    screen = pygame.Surface((1280, 720))
+    a, b, c = (st.create_profile(n) for n in ("Ana", "Bia", "Caio"))
+    hoje = datetime.date.today()
+    st.add_practice("x", "voz", 1500, profile=b.id, day=hoje)
+    st.add_practice("x", "voz", 600, profile=a.id, day=hoje)
+    st.update_prefs(a.id, meta_semanal=30)
+    assert [p.name for p, _s in ranking(st)] == ["Bia", "Ana", "Caio"]
+    ps = ProfileScreen(st)
+    ps.init_fonts()
+    ps.handle_key(pygame.K_t)
+    assert isinstance(ps.sub, ClassScreen)
+    ps.draw(screen)
+    if os.environ.get("OPENJAM_TURMA_PNG"):
+        pygame.image.save(screen, os.environ["OPENJAM_TURMA_PNG"])
+    ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, mod=0))
+    ps.draw(screen)                                       # semana passada
+    ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert ps.sub is None
+    ps.handle_key(pygame.K_c)
+    assert isinstance(ps.sub, MedalsScreen)
+    ps.draw(screen)
+    if os.environ.get("OPENJAM_TURMA_PNG"):
+        pygame.image.save(screen, os.environ["OPENJAM_TURMA_PNG"].replace(".png", "_medalhas.png"))
+
+
+def test_turma_pela_linha_de_comando(tmp_path, st, capsys):
+    from openjam.__main__ import main
+    assert main(["--perfil", "Ana", "--codigo", "abc-234"]) == 0   # define o código e sai
+    S.reset_for_tests()
+    s1 = S.get()
+    code = s1.find_profile("Ana").code
+    assert code == "ABC234"
+    s1._machine = "cccccccc33333333"
+    casa = _maquina(tmp_path, "casa", "dddddddd44444444")
+    p = casa.create_profile("Ana"); casa.set_code(p.id, code); casa.use(p.id)
+    casa.add_practice("x", "voz", 900)
+    f = A.export_report(None, casa, str(tmp_path / "ent"))
+    S.reset_for_tests()
+    capsys.readouterr()
+    assert main(["--receber", str(tmp_path / "ent")]) == 0
+    assert "✔ Ana" in capsys.readouterr().out
+    assert main(["--turma"]) == 0
+    assert "15 min" in capsys.readouterr().out
+    casa.close()

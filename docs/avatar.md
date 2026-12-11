@@ -44,17 +44,14 @@ avatar continua com as iniciais.
 Conta como prática o tempo com a música tocando, em qualquer música ou exercício, terminando ou
 não.
 
+A sequência tem **folga semanal** e **proteções**, e há **medalhas** e um **ranking da turma**
+por minutos de prática. Veja [`turma.md`](turma.md).
+
 ### Outras ideias no estilo Duolingo (ainda não feitas)
 
-- **Proteção de sequência:** um dia de folga por semana sem quebrar a sequência. Ajuda quem
-  estuda 5–6 dias e desanima ao perder 30 dias seguidos por causa de um domingo.
 - **Itens desbloqueados por prática:** um item de avatar novo a cada X horas praticadas, ou
   pela sequência (7 dias → óculos de estrela). Isso liga o avatar ao estudo.
-- **Conquistas (medalhas):** primeira música até o fim, 10 recordes, nota 90 no Avançado,
-  primeira atividade completa, 100 dias de prática.
 - **Lembrete:** um aviso do sistema no horário escolhido, se ainda não praticou hoje.
-- **Liga entre os alunos da máquina:** um ranking semanal de minutos praticados (não de nota),
-  que valoriza o esforço. Fica opcional, porque competição não motiva todo mundo.
 - **Revisão:** "suas notas mais desafinadas desta semana" virando um exercício curto.
 
 ## Itens novos e da época (pacotes)

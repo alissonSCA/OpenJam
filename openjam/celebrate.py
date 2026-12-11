@@ -54,7 +54,7 @@ class Celebration:
         n = 0
         if outcome.personal:
             n = 260 if self.big else 150
-        elif outcome.goal_reached_now:
+        elif outcome.goal_reached_now or outcome.new_medals:
             n = 150
         # partícula: x (0..1), atraso, velocidade, deriva, tamanho, cor, giro
         self.parts = [(rnd.random(), rnd.random() * (1.2 if self.big else 0.6),
@@ -68,7 +68,7 @@ class Celebration:
     @property
     def cheers(self) -> bool:
         """Tem comemoração (recorde ou meta da semana batida agora)?"""
-        return self.o.personal or self.o.goal_reached_now
+        return self.o.personal or self.o.goal_reached_now or bool(self.o.new_medals)
 
     def lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         """(texto, cor, destaque) — as linhas sob as notas, na tela de resultado."""
@@ -116,6 +116,10 @@ class Celebration:
                 out.append((f"Meta da semana: {wk} de {o.goal_min} min", (150, 210, 160), False))
         if o.streak_days >= 2:
             out.append((f"{o.streak_days} dias seguidos praticando", (255, 170, 70), False))
+        for name in o.new_medals[:2]:
+            out.append((f"Nova medalha: {name}!", (245, 197, 24), True))
+        if len(o.new_medals) > 2:
+            out.append((f"… e mais {len(o.new_medals) - 2} medalhas novas", (245, 197, 24), False))
         return out
 
     def draw_banner(self, s: pygame.Surface, font, center_x: float, y: float, now: float):
@@ -124,7 +128,7 @@ class Celebration:
         dt = now - self.t0
         scale = 1.0 + 0.06 * math.sin(dt * 5.0) if dt < 6 else 1.0
         text = ("NOVO RECORDE DA MÁQUINA!" if self.big else "NOVO RECORDE!" if self.o.personal
-                else "META DA SEMANA!")
+                else "META DA SEMANA!" if self.o.goal_reached_now else "MEDALHA NOVA!")
         surf = font.render(text, True, GOLD)
         if scale != 1.0:
             surf = pygame.transform.smoothscale(

@@ -1,0 +1,180 @@
+"""Telas da turma, abertas a partir de "Quem vai estudar?":
+
+  T   Turma — ranking dos alunos deste computador pelos MINUTOS DE PRÁTICA da semana (casa +
+      escola, quando o aluno manda a entrega), com a sequência, as proteções, as medalhas e
+      a data da última entrega. ← → trocam de semana.
+  C   Conquistas — as medalhas do aluno escolhido (ganhas e o progresso das que faltam).
+"""
+from __future__ import annotations
+
+import datetime
+from typing import Optional
+
+import pygame
+
+from . import medals as MD
+from .app import BG, MUTED, TEXT, H, W
+from .store import Profile, Store, fmt_code, fmt_minutes
+
+JAM = (240, 192, 32)
+GREEN = (90, 210, 120)
+
+
+def week_range(offset: int, today: Optional[datetime.date] = None):
+    """(segunda, domingo-ou-hoje) da semana `offset` semanas atrás."""
+    today = today or datetime.date.today()
+    monday = today - datetime.timedelta(days=today.weekday()) - datetime.timedelta(weeks=offset)
+    sunday = monday + datetime.timedelta(days=6)
+    return monday, min(sunday, today)
+
+
+def ranking(store: Store, offset: int = 0, today: Optional[datetime.date] = None) -> list:
+    """[(perfil, segundos na semana)] do maior para o menor."""
+    _mon, end = week_range(offset, today)
+    rows = [(p, store.week_seconds(p.id, end)) for p in store.profiles()]
+    return sorted(rows, key=lambda r: (-r[1], r[0].name.lower()))
+
+
+def draw_shield(s, center, h: float, color=(120, 180, 255)):
+    x, y = center
+    w = h * 0.8
+    pts = [(x - w / 2, y - h / 2), (x + w / 2, y - h / 2), (x + w / 2, y), (x, y + h / 2),
+           (x - w / 2, y)]
+    pygame.draw.polygon(s, color, pts)
+    pygame.draw.polygon(s, (230, 240, 255), [(x - w / 4, y - h / 3), (x + w / 4, y - h / 3),
+                                             (x + w / 4, y - h * 0.05), (x, y + h / 4),
+                                             (x - w / 4, y - h * 0.05)], 1)
+
+
+class ClassScreen:
+    def __init__(self, store: Store, fonts: dict):
+        self.store = store
+        self.f = fonts
+        self.offset = 0
+        self.today: Optional[datetime.date] = None      # testes fixam o dia
+
+    def handle_event(self, ev) -> Optional[str]:
+        if ev.type == pygame.KEYDOWN:
+            if ev.key in (pygame.K_ESCAPE, pygame.K_t, pygame.K_BACKSPACE):
+                return "fechar"
+            if ev.key == pygame.K_LEFT:
+                self.offset = min(52, self.offset + 1)
+            elif ev.key == pygame.K_RIGHT:
+                self.offset = max(0, self.offset - 1)
+        return None
+
+    def draw(self, s):
+        from .profile_screen import draw_profile_avatar
+        s.fill(BG)
+        mon, end = week_range(self.offset, self.today)
+        t = self.f["big"].render("Turma", True, TEXT)
+        s.blit(t, (60, 30))
+        label = ("esta semana" if self.offset == 0 else "semana passada" if self.offset == 1
+                 else f"{self.offset} semanas atrás")
+        sub = self.f["body"].render(f"Minutos de prática — {label} ({mon.strftime('%d/%m')} a "
+                                    f"{(mon + datetime.timedelta(days=6)).strftime('%d/%m')})  "
+                                    f"·  ← → semana", True, MUTED)
+        s.blit(sub, (62 + t.get_width() + 20, 48))
+        rows = ranking(self.store, self.offset, self.today)
+        top = max((sec for _p, sec in rows), default=0) or 1
+        y = 110
+        head = ["", "aluno", "minutos", "", "sequência", "medalhas", "última entrega"]
+        xs = [60, 160, 420, 520, 820, 960, 1080]
+        for x, h in zip(xs, head):
+            if h:
+                s.blit(self.f["small"].render(h, True, MUTED), (x, y))
+        y += 26
+        if not rows:
+            s.blit(self.f["body"].render("Nenhum aluno ainda.", True, MUTED), (60, y + 10))
+        for i, (p, sec) in enumerate(rows[:10]):
+            r = pygame.Rect(48, y, W - 96, 50)
+            pygame.draw.rect(s, (30, 33, 46) if i % 2 == 0 else (24, 27, 38), r, border_radius=10)
+            pos = self.f["name"].render(f"{i + 1}º", True,
+                                        JAM if i == 0 and sec > 0 else TEXT)
+            s.blit(pos, (xs[0], r.centery - pos.get_height() / 2))
+            draw_profile_avatar(s, self.store, p, (xs[0] + 66, r.centery), 38, self.f["body"],
+                                ring=False)
+            nm = self.f["name"].render(p.name[:20], True, TEXT)
+            s.blit(nm, (xs[1], r.top + 5))
+            s.blit(self.f["tiny"].render(fmt_code(p.code), True, MUTED), (xs[1], r.top + 30))
+            mins = self.f["name"].render(f"{int(sec // 60)}", True, TEXT)
+            s.blit(mins, (xs[2], r.centery - mins.get_height() / 2))
+            bar = pygame.Rect(xs[3], r.centery - 7, 270, 14)
+            pygame.draw.rect(s, (44, 48, 64), bar, border_radius=7)
+            goal = p.weekly_goal * 60
+            if sec > 0:
+                fill = pygame.Rect(bar.left, bar.top, max(14, bar.width * sec / top), 14)
+                pygame.draw.rect(s, GREEN if goal and sec >= goal else JAM, fill, border_radius=7)
+            if goal:
+                gx = bar.left + min(1.0, goal / top) * bar.width
+                pygame.draw.line(s, TEXT, (gx, bar.top - 4), (gx, bar.bottom + 4), 2)
+            st = self.store.streak(p.id, end if self.offset else self.today)
+            from .avatar import draw_flame
+            draw_flame(s, (xs[4] + 8, r.centery), 18,
+                       *(() if st.today or self.offset else ((120, 120, 140), (170, 170, 185))))
+            s.blit(self.f["body"].render(str(st.days), True, TEXT), (xs[4] + 22, r.centery - 10))
+            for k in range(st.protections):
+                draw_shield(s, (xs[4] + 62 + 18 * k, r.centery), 16)
+            n = sum(1 for _m, won, _p, _c in MD.compute(self.store, p.id) if won)
+            s.blit(self.f["body"].render(f"{n} de {len(MD.MEDALS)}", True, TEXT),
+                   (xs[5], r.centery - 10))
+            last = (p.prefs or {}).get("recebido_em")
+            when = (datetime.datetime.fromtimestamp(last).strftime("%d/%m %H:%M") if last
+                    else "—")
+            s.blit(self.f["small"].render(when, True, MUTED), (xs[6], r.centery - 8))
+            y += 56
+        foot = ("Para somar a prática de casa: o aluno gera a entrega (Ctrl+E na aba Estudar) "
+                "e você arrasta o arquivo para esta janela  ·  ESC volta")
+        h = self.f["small"].render(foot, True, MUTED)
+        s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
+
+
+class MedalsScreen:
+    def __init__(self, store: Store, profile: Profile, fonts: dict):
+        self.store = store
+        self.p = profile
+        self.f = fonts
+
+    def handle_event(self, ev) -> Optional[str]:
+        if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, pygame.K_c,
+                                                    pygame.K_BACKSPACE, pygame.K_RETURN):
+            return "fechar"
+        return None
+
+    def draw(self, s):
+        from .profile_screen import draw_profile_avatar
+        s.fill(BG)
+        draw_profile_avatar(s, self.store, self.p, (100, 70), 70, self.f["mid"])
+        t = self.f["big"].render(f"Conquistas de {self.p.name}", True, TEXT)
+        s.blit(t, (160, 30))
+        items = MD.compute(self.store, self.p.id)
+        won = sum(1 for _m, w, _p, _c in items if w)
+        st = self.store.streak(self.p.id)
+        sub = (f"{won} de {len(items)} medalhas  ·  sequência {st.days} (recorde {st.best})  ·  "
+               f"proteções guardadas: {st.protections}  ·  folga desta semana: "
+               f"{'disponível' if st.free_off else 'usada'}")
+        s.blit(self.f["body"].render(sub, True, MUTED), (162, 84))
+        cols, cw, ch = 6, 196, 150
+        x0, y0 = (W - cols * cw) / 2, 140
+        for i, (m, w, prog, cur) in enumerate(items):
+            cx = x0 + (i % cols) * cw + cw / 2
+            cy = y0 + (i // cols) * ch + 40
+            MD.draw_medal(s, (cx, cy), 30, m, w, self.f["name"], prog)
+            nm = self.f["small"].render(m.name, True, TEXT if w else MUTED)
+            s.blit(nm, (cx - nm.get_width() / 2, cy + 46))
+            desc = m.desc if w else f"{m.desc} ({min(cur, m.target)}/{m.target})"
+            if m.measure == "minutes" and not w:
+                desc = f"{m.desc} ({fmt_minutes(cur * 60)})"
+            words, lines, cur = desc.split(), [], ""
+            for w_ in words:                                  # quebra em até 2 linhas
+                t_ = (cur + " " + w_).strip()
+                if self.f["tiny"].size(t_)[0] <= cw - 12 or not cur:
+                    cur = t_
+                else:
+                    lines.append(cur); cur = w_
+            lines.append(cur)
+            for k, line in enumerate(lines[:2]):
+                d = self.f["tiny"].render(line, True, MUTED)
+                s.blit(d, (cx - d.get_width() / 2, cy + 64 + 14 * k))
+        h = self.f["small"].render("ESC volta", True, MUTED)
+        s.blit(h, (W / 2 - h.get_width() / 2, H - 34))

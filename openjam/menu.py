@@ -269,8 +269,10 @@ class Menu:
         except OSError as e:
             self.error = f"Não consegui gravar a entrega: {e}"
             return
+        from .store import fmt_code
         print("Entrega:", path)
-        self.notify(f"Entrega salva em {_short(path)} — mande este arquivo ao professor", 7)
+        self.notify(f"Entrega salva em {_short(path)} (código {fmt_code(self.store.current.code)}) "
+                    "— mande ao professor", 8)
 
     def open_picker(self):
         if self.store is None or self.store.current is None:
@@ -378,7 +380,14 @@ class Menu:
             return "quit"
         if ev.type == getattr(pygame, "DROPFILE", -1) and self.store is not None:
             path = getattr(ev, "file", "")
-            if path.lower().endswith(".zip"):
+            if path.lower().endswith((".html", ".htm")):
+                from .activities import ActivityError, receive
+                try:
+                    _p, msg = receive(path, self.store)
+                    self.notify(msg, 6)
+                except ActivityError as e:
+                    self.error = f"Não recebi: {e}"
+            elif path.lower().endswith(".zip"):
                 from . import avatar as AV
                 from .activities import is_activity_zip
                 if is_activity_zip(path):
@@ -446,6 +455,10 @@ class Menu:
             return None
         if key == pygame.K_F6 and self.store is not None:
             return "trocar_aluno"
+        if self.studying and key == pygame.K_e and (ctrl or self.open_act is not None):
+            if self.store is not None and self.store.current is not None:
+                self.export_report()           # entrega da semana: todas as atividades
+            return None
         if self.studying and (key == pygame.K_F7 or (key == pygame.K_o and ctrl)):
             if self.store is not None:
                 self.open_picker()
@@ -654,7 +667,7 @@ class Menu:
             hint = ("↑↓ escolher  ·  ENTER tocar / abrir  ·  ESPAÇO marcar visto  ·  "
                     "E gerar entrega  ·  ESC voltar")
         elif self.studying:
-            hint = ("↑↓ escolher  ·  ENTER abrir  ·  ←→ instrumento  ·  "
+            hint = ("↑↓ escolher  ·  ENTER abrir  ·  Ctrl+E gerar entrega  ·  ←→ instrumento  ·  "
                     + ("F2 afinador  ·  " if guitar else "")
                     + "F7 importar atividade  ·  F1 músicas  ·  F6 aluno  ·  ESC "
                     + ("limpar busca" if self.query else "sair"))
