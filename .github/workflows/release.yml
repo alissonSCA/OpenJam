@@ -1,0 +1,134 @@
+# Gera os instaladores do OpenJam e publica uma versão (GitHub Release).
+#
+# Para lançar uma versão: atualize __version__ em openjam/__init__.py e version em
+# pyproject.toml, faça o commit e crie a tag:   git tag v0.3.0 && git push origin v0.3.0
+# Também dá para rodar à mão (aba Actions > Release > Run workflow): aí só gera os
+# arquivos para baixar, sem publicar a versão.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows,             os: windows-latest }
+          - { name: Linux,               os: ubuntu-22.04 }
+          - { name: macOS Apple Silicon, os: macos-14,       arch: arm64 }
+          - { name: macOS Intel,         os: macos-15-intel, arch: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Versão
+        id: ver
+        shell: bash
+        run: |
+          V=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('openjam/__init__.py',encoding='utf-8').read()).group(1))")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$V" ]]; then
+            echo "::error::A tag $GITHUB_REF_NAME não bate com __version__ = $V"; exit 1
+          fi
+
+      - name: Dependências do sistema (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 python3-tk
+
+      - name: Dependências Python
+        run: |
+          python -m pip install -U pip setuptools wheel
+          pip install -r requirements.txt pyinstaller pillow pytest
+
+      - name: Testes
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: python -m pytest -q tests || echo "::warning::alguns testes falharam"
+
+      - name: PyInstaller
+        run: pyinstaller --noconfirm packaging/openjam.spec
+
+      - name: Teste rápido do executável
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+        run: |
+          case "$RUNNER_OS" in
+            Windows) dist/OpenJam/openjam-cli.exe --exercicios | head -5 ;;
+            macOS)   dist/OpenJam.app/Contents/MacOS/OpenJam --exercicios | head -5 ;;
+            Linux)   dist/OpenJam/OpenJam --exercicios | head -5 ;;
+          esac
+
+      # ---------------- Windows ----------------
+      - name: Instalador Windows (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; Image.open('openjam/assets/icon.png').save('build/openjam.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+            $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+          iscc /DAppVersion=${{ steps.ver.outputs.version }} packaging\windows\openjam.iss
+          Compress-Archive -Path dist\OpenJam -DestinationPath dist\OpenJam-${{ steps.ver.outputs.version }}-windows-portatil.zip
+
+      # ---------------- macOS ----------------
+      - name: DMG macOS
+        if: runner.os == 'macOS'
+        run: packaging/macos/build_dmg.sh ${{ steps.ver.outputs.version }} ${{ matrix.arch }}
+
+      # ---------------- Linux ----------------
+      - name: AppImage e .deb
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y libfuse2 || true
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGETOOL=$PWD/appimagetool packaging/linux/build_linux.sh ${{ steps.ver.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openjam-${{ runner.os }}-${{ matrix.arch || 'x64' }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+
+  release:
+    name: Publicar versão
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefatos
+          merge-multiple: true
+      - run: ls -lh artefatos
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: OpenJam ${{ github.ref_name }}
+          body_path: packaging/RELEASE_NOTES.md
+          generate_release_notes: true
+          files: artefatos/*

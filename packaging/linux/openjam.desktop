@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenJam
+Comment=Estudo de música: canto com afinação em tempo real
+Exec=openjam %f
+Icon=openjam
+Terminal=false
+Categories=AudioVideo;Audio;Music;Education;
+Keywords=karaoke;canto;afinação;música;guitarra;
+StartupWMClass=openjam
