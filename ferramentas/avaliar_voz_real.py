@@ -10,11 +10,10 @@ Dois modos:
   --entrada/--saida     arquivo → caixa → sala → microfone → detector: mede o caminho todo
 
 Assim dá para separar o que é variação da própria voz (está na anotação) do que é erro do
-detector (não está), e comparar suavizações:
-  bruto      YIN sem suavização (confiança > 0,5)
-  app        o que o app faz hoje: mediana dos 3 últimos válidos (janela de 5)
-  continua   candidata: histerese de voz/silêncio + mediana de 3 quadros SEGUIDOS (nunca
-             mistura a nota de antes de uma pausa)
+detector (não está), e comparar duas versões do app:
+  antes      mediana dos 3 últimos válidos + pontuação quadro a quadro (até dez/2026)
+  agora      YIN direto + o Scorer atual do app (folga no ataque, média do desvio)
+A pontuação usa o próprio `openjam.scoring.Scorer`, com as notas anotadas do vocadito.
 
 Métricas por trecho (quadros a cada 1/60 s, como o app a 60 fps):
   pontuação    % dos quadros dentro das NOTAS anotadas a ±50 cents da nota (oitava livre):
@@ -54,7 +53,7 @@ URL = "https://zenodo.org/records/5578807/files/vocadito.zip?download=1"
 MD5 = "dea40fd18f14d899643c4ba221b33a46"
 DADOS = os.path.join(AQUI, "dados")
 FRAME = 2048
-METODOS = ["bruto", "app", "continua"]
+METODOS = ["antes", "agora"]
 
 
 # ------------------------------------------------------------------ dados
@@ -112,16 +111,29 @@ def ler_f0(caminho: str) -> tuple[np.ndarray, np.ndarray]:
     return d[:, 0], d[:, 1]
 
 
-def nota_em(t: np.ndarray, f0_csv: str) -> np.ndarray:
-    """Nota anotada (anotador 1) em cada instante, em MIDI (NaN fora das notas)."""
-    caminho = re.sub(r"_f0\.csv$", "_notesA1.csv", f0_csv).replace("F0", "Notes")
-    out = np.full(len(t), np.nan)
+def voz_anotada(f0_csv: str):
+    """As notas do anotador 1 como uma Voice do OpenJam (None se não houver)."""
+    from openjam.model import Note, Voice
+    caminho = os.path.join(os.path.dirname(os.path.dirname(f0_csv)), "Notes",
+                           re.sub(r"_f0\.csv$", "_notesA1.csv", os.path.basename(f0_csv)))
     if not os.path.exists(caminho):
-        return out
-    for ini, hzv, dur in np.atleast_2d(np.genfromtxt(caminho, delimiter=",")):
-        if hzv > 0:
-            out[(t >= ini) & (t < ini + dur)] = 69 + 12 * np.log2(hzv / 440)
-    return out
+        return None
+    notas = [Note(ini, ini + dur, 69 + 12 * np.log2(hzv / 440))
+             for ini, hzv, dur in np.atleast_2d(np.genfromtxt(caminho, delimiter=","))
+             if hzv > 0 and dur > 0]
+    return Voice("anotada", sorted(notas, key=lambda n: n.start)) if notas else None
+
+
+def pontuar(voz, t: np.ndarray, est: np.ndarray, metodo: str) -> float:
+    """% que o Scorer do app daria (oitava livre, ±50 cents), com a regra de cada versão."""
+    from openjam.scoring import Scorer
+    if voz is None:
+        return float("nan")
+    sc = Scorer(voz, 50.0, True) if metodo == "agora" else \
+        Scorer(voz, 50.0, True, attack_grace=0.0, window=0.0)
+    for tk, m in zip(t, est):
+        sc.feed(float(tk), None if np.isnan(m) else float(m))
+    return sc.percent()
 
 
 def f0_em(t: np.ndarray, at: np.ndarray, af: np.ndarray) -> np.ndarray:
@@ -147,7 +159,7 @@ def detectar(x: np.ndarray, sr: int, det) -> tuple[np.ndarray, dict]:
         r = det.detect(x[i:i + FRAME])
         if r.hz:
             bruto[k], conf[k] = 69 + 12 * np.log2(r.hz / 440), r.confidence
-    # app.py: m = midi se confiança > 0,5; mediana dos 3 últimos válidos numa janela de 5
+    # app.py até dez/2026: m = midi se confiança > 0,5; mediana dos 3 últimos válidos (janela de 5)
     app = np.full(len(starts), np.nan)
     rec = []
     for k in range(len(starts)):
@@ -156,21 +168,10 @@ def detectar(x: np.ndarray, sr: int, det) -> tuple[np.ndarray, dict]:
         val = [p for p in rec if not np.isnan(p)]
         if not np.isnan(m) and val:
             app[k] = float(np.median(val[-3:]))
-    # candidata: histerese (entra > 0,6, sai < 0,4) + mediana de até 3 quadros SEGUIDOS
-    cont = np.full(len(starts), np.nan)
-    ligado, seq = False, []
-    for k in range(len(starts)):
-        c = conf[k] if not np.isnan(bruto[k]) else 0.0
-        ligado = c > 0.6 if not ligado else c >= 0.4
-        if not ligado:
-            seq = []
-            continue
-        seq = (seq + [bruto[k]])[-3:]
-        cont[k] = float(np.median(seq))
-    return t, {"bruto": np.where(conf > 0.5, bruto, np.nan), "app": app, "continua": cont}
+    return t, {"antes": app, "agora": np.where(conf > 0.5, bruto, np.nan)}
 
 
-def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float, nota=None) -> dict:
+def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float, pont: float = float("nan")) -> dict:
     cantado = ~np.isnan(ref)
     tem = ~np.isnan(est)
     n_c, n_s = max(1, cantado.sum()), max(1, (~cantado).sum())
@@ -183,14 +184,6 @@ def metricas(ref: np.ndarray, est: np.ndarray, hop_s: float, nota=None) -> dict:
     d_ref = np.abs(np.diff(ref)) * 100
     seg = ~np.isnan(d_est) & ~np.isnan(d_ref)
     saltos = int(np.sum(seg & (d_est > 100) & (d_ref < 50)))
-    # como o app pontua: quadros dentro das notas anotadas, oitava livre, ±50 cents
-    if nota is not None and (~np.isnan(nota)).any():
-        en = (est - nota) * 100
-        en = (en + 600) % 1200 - 600
-        na = ~np.isnan(nota)
-        pont = 100 * np.sum(na & ~np.isnan(est) & (np.abs(en) <= 50)) / na.sum()
-    else:
-        pont = float("nan")
     return dict(
         pontuacao=pont,
         voz_pega=100 * ambos.sum() / n_c,
@@ -237,18 +230,17 @@ def grafico(casos, caminho):
     fig, eixos = plt.subplots(len(casos), 1, figsize=(12, 3.2 * len(casos)), squeeze=False)
     for ax, (tid, t, ref, est, m) in zip(eixos[:, 0], casos):
         ax.plot(t, ref, color="#222", lw=2.2, label="anotação (voz real)")
-        ax.plot(t, est["bruto"], ".", ms=3, color="#bbb", label="YIN bruto")
-        ax.plot(t, est["app"], color="#d8833b", lw=1.2, label="app hoje")
-        ax.plot(t, est["continua"], color="#3b7dd8", lw=1.2, label="candidata")
+        ax.plot(t, est["antes"], color="#d8833b", lw=1.2, label="antes (mediana)")
+        ax.plot(t, est["agora"], ".", ms=3, color="#3b7dd8", label="agora (YIN direto)")
         ok = ~np.isnan(ref)
         if ok.any():
             lo, hi = np.nanmin(ref) - 4, np.nanmax(ref) + 4
             ax.set_ylim(lo, hi)
             ax.set_xlim(t[ok].min() - 0.3, t[ok].max() + 0.3)
-        ax.set_title(f"{tid} — app: {m['certo']:.0f}% certo, {m['saltos_s']:.1f} saltos/s, "
+        ax.set_title(f"{tid} — {m['certo']:.0f}% certo, {m['saltos_s']:.1f} saltos/s, "
                      f"ruído ±{m['ruido']:.0f} cents", fontsize=10)
         ax.set_ylabel("MIDI")
-    eixos[0, 0].legend(frameon=False, fontsize=8, ncol=4, loc="upper right")
+    eixos[0, 0].legend(frameon=False, fontsize=8, ncol=3, loc="upper right")
     eixos[-1, 0].set_xlabel("s")
     fig.tight_layout(); fig.savefig(caminho, dpi=100)
     print(f"Gráfico dos piores trechos: {caminho}")
@@ -292,21 +284,23 @@ def main():
     linhas, casos, soma = [], [], {m: [] for m in METODOS}
     print(f"\nModo: {modo} · {len(lista)} trechos · tolerância ±50 cents\n")
     print(f"{'trecho':<14} {'voz pega':>8} {'falso':>6} {'certo':>6} {'oitava':>7} "
-          f"{'ruído':>7} {'saltos/s':>8}   (suavização do app)")
+          f"{'ruído':>7} {'saltos/s':>8} {'pontuação antes → agora':>24}")
     for (tid, _, fcsv), x in zip(lista, audios):
         t, est = detectar(x, sr, det)
         ref = f0_em(t, *ler_f0(fcsv))
-        ms = {m: metricas(ref, est[m], hop_s, nota_em(t, fcsv)) for m in METODOS}
+        voz = voz_anotada(fcsv)
+        ms = {m: metricas(ref, est[m], hop_s, pontuar(voz, t, est[m], m)) for m in METODOS}
         for m in METODOS:
             soma[m].append((ms[m], np.sum(~np.isnan(ref))))
             linhas.append(dict(trecho=tid, metodo=m, **{k: round(v, 2) for k, v in ms[m].items()}))
-        g = ms["app"]
+        g = ms["agora"]
         print(f"{tid:<14} {g['voz_pega']:7.0f}% {g['falso']:5.0f}% {g['certo']:5.0f}% "
-              f"{g['oitava']:6.1f}% {g['ruido']:6.1f}¢ {g['saltos_s']:8.2f}")
+              f"{g['oitava']:6.1f}% {g['ruido']:6.1f}¢ {g['saltos_s']:8.2f} "
+              f"{ms['antes']['pontuacao']:13.0f}% → {g['pontuacao']:3.0f}%")
         casos.append((tid, t, ref, est, g))
 
     print("\nTotal (ponderado pelos quadros cantados de cada trecho):")
-    print(f"{'suavização':<11} {'pontuação':>9} {'voz pega':>8} {'falso':>6} {'certo':>6} "
+    print(f"{'versão':<11} {'pontuação':>9} {'voz pega':>8} {'falso':>6} {'certo':>6} "
           f"{'oitava':>7} {'ruído':>7} {'saltos/s':>8}")
     for m in METODOS:
         w = np.array([n for _, n in soma[m]], float)
@@ -323,8 +317,8 @@ def main():
     print(f"\nTabela completa (os 3 métodos): {base}.csv")
     piores = sorted(casos, key=lambda c: c[4]["certo"])[:3]
     grafico(piores, f"{base}.png")
-    print("\n'pontuação' = quadros das notas anotadas a ±50 cents da nota, oitava livre (o que o")
-    print("app conta); 'certo' = a ±50 cents da curva real da voz (o detector acompanha a voz?).")
+    print("\n'pontuação' = a nota que o Scorer do app daria (notas anotadas, oitava livre, ±50")
+    print("cents); 'certo' = a ±50 cents da curva real da voz (o detector acompanha a voz?).")
     print("Como ler: 'certo' baixo com 'ruído' e 'saltos' baixos = a voz é que varia (o detector")
     print("acompanha); 'saltos' e 'oitava' altos = o detector é que está errando.")
 

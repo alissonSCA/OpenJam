@@ -510,8 +510,9 @@ ferramentas/      ferramentas de desenvolvimento (fora do pacote): testar microf
 Fluxo em tempo real (60 vezes por segundo, para cada cantor):
 
 ```
-microfone/canal → buffer circular → YIN (2048 amostras) → mediana curta → compensação de latência
-               → Scorer (nota ativa da voz do cantor) → desenho (trilha verde/laranja + afinador)
+microfone/canal → buffer circular → YIN (2048 amostras) → compensação de latência
+               → Scorer (nota ativa da voz do cantor: folga de 80 ms no ataque, média do
+                 desvio nos últimos 120 ms da nota) → desenho (trilha verde/laranja + afinador)
 ```
 
 Toda a saída de som (faixas, acompanhamento, voz-guia) passa pelo `AudioEngine`, e o relógio da
@@ -533,7 +534,7 @@ ficam em [`docs/deteccao.md`](docs/deteccao.md).
 
 Cobrem: precisão do YIN; UltraStar (dueto, notas douradas, freestyle); MusicXML (duas vozes na
 mesma pauta, ligadura, acorde, andamento); ida e volta MIDI/UltraStar; pontuação (afinado,
-desafinado, oitava abaixo, voz errada); extração de melodia; faixas separadas (nomes, manifesto,
+desafinado, oitava abaixo, voz errada; vibrato e escorregão tolerados, desafinação punida); extração de melodia; faixas separadas (nomes, manifesto,
 zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes);
 leitura de notas numa sala simulada (atraso, caixa sem graves, eco, ruído; voz, fundamental fraca,
 vibrato e corda pinçada); guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,

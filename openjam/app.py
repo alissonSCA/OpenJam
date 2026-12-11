@@ -541,10 +541,16 @@ class App:
                 x = sg.inp.latest(self.frame, t)
             r = sg.detector.detect(x)
             m = r.midi if (r.hz and r.confidence > 0.5) else None
-            sg.recent.append(m)
-            valid = [p for p in sg.recent if p is not None]
-            # mediana curta para tirar saltos de oitava espúrios
-            smooth = float(np.median(valid[-3:])) if m is not None and valid else None
+            if sg.onset_tracker is not None:
+                # guitarra: mediana curta dos últimos válidos (ainda não medida com dados reais)
+                sg.recent.append(m)
+                valid = [p for p in sg.recent if p is not None]
+                smooth = float(np.median(valid[-3:])) if m is not None and valid else None
+            else:
+                # voz: o YIN direto. Medido com voz anotada (docs/deteccao.md), a mediana só
+                # atrasava a curva 1 quadro e não tirava os erros de oitava (que duram vários
+                # quadros); com oitava livre eles já não contam, e o Scorer faz a média.
+                smooth = m
             sg.current_pitch = smooth
             sg.current_cents = None
             for i, sc in enumerate(sg.scorers):

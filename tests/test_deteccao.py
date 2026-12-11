@@ -36,8 +36,8 @@ def test_leitura_na_sala_simulada(timbre, tipo, de, ate):
 
 
 def test_vibrato_cabe_no_intermediario():
-    """Vibrato de ±40 cents passa em ±50 cents (Intermediário). No Avançado (±30) não passa:
-    se um dia isto mudar (ex.: média do vibrato na pontuação), atualize este teste."""
+    """Quadro a quadro, um vibrato de ±40 cents passa em ±50 cents e não em ±30. É por isso
+    que o Scorer da voz faz a média do desvio (ver test_openjam: vibrato e escorregão)."""
     _, _, linhas = ad.executar("vibrato", "voz", "A2", "A5", passo=6, simulado=True)
     assert all(l["afinado"] >= 95 for l in linhas)
     _, _, linhas = ad.executar("vibrato", "voz", "A2", "A5", passo=6, tolerancia=30,

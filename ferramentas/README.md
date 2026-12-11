@@ -62,8 +62,9 @@ Pasalo, Bosch, Meseguer-Brocal e Rubinstein, Spotify/IRCAM, 2021). Na 1ª vez ba
 para `ferramentas/dados/`, fora do git.
 
 Como a anotação já contém o vibrato, os escorregões e as pausas da voz, o que sobra de diferença
-é erro do detector. Compara três suavizações: `bruto` (YIN sozinho), `app` (a de hoje) e
-`continua` (candidata: histerese + mediana só de quadros seguidos).
+é erro do detector. Compara duas versões: `antes` (mediana + pontuação quadro a quadro) e
+`agora` (YIN direto + o `Scorer` atual). A coluna "pontuação" usa o próprio `Scorer` do app com
+as notas anotadas, ou seja, é a nota que o app daria a esses cantores.
 
 ```bash
 python ferramentas/avaliar_voz_real.py                          # direto: arquivo → detector
@@ -71,7 +72,7 @@ python ferramentas/avaliar_voz_real.py --entrada "microfone"    # caixa → sala
 python ferramentas/avaliar_voz_real.py --dados PASTA            # vocadito já baixado
 ```
 
-Mostra, por trecho e no total: voz pega, falso (altura inventada sem canto — inclui o eco da
+Mostra, por trecho e no total: pontuação, voz pega, falso (altura inventada sem canto — inclui o eco da
 sala), certo (±50 cents da anotação), oitava, ruído (o tremido que o detector põe por cima da
 voz) e saltos/s (saltos de >100 cents que a voz não deu). O gráfico mostra os 3 piores trechos
 com a anotação e as três curvas.

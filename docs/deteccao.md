@@ -79,3 +79,35 @@ O que isso mostra:
 - **Pela caixa → lapela a leitura cai muito** (oitava 8,5%, voz pega 75%; três trechos quase
   sumiram). Parte é da caixa (pequena, sem graves) e da sala, que não existem quando a pessoa
   canta direto no microfone; falta medir com a voz do próprio usuário.
+
+## Mudança na leitura e na pontuação da voz (2026-12-11)
+
+Com base na tabela acima, no app:
+
+1. **Voz sem a mediana**: o app usa o YIN direto (confiança > 0,5). A mediana só atrasava a curva
+   e não tirava erros de oitava; com oitava livre eles já não contam nem aparecem (o desenho põe o
+   canto na oitava da nota). Na guitarra a mediana continua (não medida com dados reais).
+2. **Scorer**: os primeiros 80 ms de cada nota (até 30% das notas curtas) não contam, e o desvio
+   de cada quadro é a média dos desvios dos últimos 120 ms **da mesma nota, depois do ataque**.
+
+Medido com o próprio `Scorer` nas 40 vozes do vocadito (notas do anotador 1, oitava livre):
+
+| | ±50 cents (Intermediário) | ±30 cents (Avançado) |
+|---|---|---|
+| antes (mediana + quadro a quadro) | 76,3% | 62,6% |
+| YIN direto, regra antiga | 78,0% | 63,5% |
+| **agora** (folga 80 ms + média 120 ms) | **90,2%** | **80,9%** |
+
+Outros valores testados: folga 50/80/120 ms × janela 90/120/180 ms dão de 88,6% a 91,0% (±50);
+média que atravessa o início da nota piora (carrega a nota anterior e o escorregão de entrada).
+
+A regra não ficou frouxa com quem desafina — as mesmas vozes deslocadas de propósito:
+
+| Deslocamento | ±50: antes → agora | ±30: antes → agora |
+|---|---|---|
+| +25 cents | 69,9% → 84,3% | 46,8% → 57,4% |
+| +40 cents | 57,8% → 68,8% | 23,6% → 21,4% |
+| +60 cents | 26,5% → 22,0% | 11,2% → 6,1% |
+| +100 cents | 7,6% → 2,0% | 3,8% → 0,7% |
+
+Dentro da tolerância, a oscilação natural pesa menos; fora dela, a punição ficou maior.
