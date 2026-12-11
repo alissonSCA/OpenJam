@@ -31,8 +31,15 @@ def install(extra_args: str = "") -> str:
     from .app import ICON_PATH
     os.makedirs(os.path.dirname(icon_path()), exist_ok=True)
     shutil.copyfile(ICON_PATH, icon_path())
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    exec_line = f'"{sys.executable}" -m openjam' + (f" {extra_args}" if extra_args else "")
+    if getattr(sys, "frozen", False):
+        # app empacotado: o próprio executável (ou o .AppImage, que monta numa pasta temporária)
+        program = os.environ.get("APPIMAGE") or sys.executable
+        repo = os.path.dirname(program)
+        exec_line = f'"{program}"'
+    else:
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        exec_line = f'"{sys.executable}" -m openjam'
+    exec_line += f" {extra_args}" if extra_args else ""
     content = "\n".join([
         "[Desktop Entry]",
         "Type=Application",

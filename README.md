@@ -46,6 +46,29 @@ abaixa), **letra estilo karaokê** e **dueto** com dois microfones.
 
 ## Instalação
 
+### Instaladores (sem precisar de Python)
+
+Baixe o arquivo do seu sistema na página de
+[**versões (Releases)**](https://github.com/alissonSCA/OpenJam/releases/latest):
+
+| Sistema | Arquivo | Como instalar |
+|---|---|---|
+| **Windows** 10/11 | `OpenJam-X.Y.Z-windows-setup.exe` | Abra e siga o assistente. Se o SmartScreen avisar, clique em *Mais informações → Executar assim mesmo*. Também há a versão `…-windows-portatil.zip` (é só descompactar). |
+| **macOS** Apple Silicon (M1/M2/M3…) | `OpenJam-X.Y.Z-macos-arm64.dmg` | Abra o `.dmg` e arraste o OpenJam para *Aplicativos*. Na 1ª vez: botão direito no app → *Abrir* (o app não é assinado pela Apple). |
+| **macOS** Intel | `OpenJam-X.Y.Z-macos-x86_64.dmg` | Igual ao de cima. |
+| **Linux** Ubuntu/Debian/Mint | `openjam_X.Y.Z_amd64.deb` | `sudo apt install ./openjam_X.Y.Z_amd64.deb` — aparece no menu de aplicativos e no terminal como `openjam`. |
+| **Linux** (qualquer distro) | `OpenJam-X.Y.Z-linux-x86_64.AppImage` | `chmod +x OpenJam-*.AppImage` e abra. Para criar o atalho no menu: `./OpenJam-*.AppImage --instalar-atalho`. |
+
+Os comandos de linha (`--perfis`, `--turma`, `--nova-atividade`…) funcionam com o programa
+instalado: no Linux, `openjam --perfis`; no macOS,
+`/Applications/OpenJam.app/Contents/MacOS/OpenJam --perfis`; no Windows, use o
+`openjam-cli.exe` da pasta de instalação. Os dados dos alunos ficam na pasta do usuário, então
+atualizar ou desinstalar o OpenJam não apaga perfis nem recordes.
+
+Para gerar os instaladores você mesmo, veja [`packaging/README.md`](packaging/README.md).
+
+### Pelo código-fonte
+
 Requer Python 3.10+.
 
 ```bash
