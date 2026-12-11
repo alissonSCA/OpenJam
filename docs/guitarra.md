@@ -14,6 +14,10 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 
 ## Decisões que valem para o programa todo (voz e guitarra)
 
+- **Perfil de instrumento** (`guitar.InstrumentProfile`): afinação, faixa e quadro do YIN, janela
+  de altura, detector de ataques e digitação ficam num perfil. A guitarra é `GUITAR` (os números
+  abaixo não mudaram); o baixo é `BASS`/`BASS5` — ver [baixo.md](baixo.md).
+
 - **Nota mostrada × precisão**: `nota = 100 · ln(1 + 9p) / ln(10)` (logarítmica, k = 9, escolhida
   comparando com raiz, potência 0,7, seno e quadrática — as duas últimas ficam planas no topo e
   tiram o desafio de quem já é bom). Na tela: "Nota N" em destaque, "precisão nas notas P%"

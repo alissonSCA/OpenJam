@@ -74,18 +74,21 @@ def main(argv=None):
     ap.add_argument("--voz", type=int, default=None,
                     help="voz/trilha que você (ou o cantor 1) vai cantar ou tocar (1, 2, ...). "
                          "Padrão: 1 (na guitarra, a 1ª trilha de guitarra do arquivo)")
-    ap.add_argument("--instrumento", choices=["voz", "guitarra"], default="voz",
+    ap.add_argument("--instrumento", choices=["voz", "guitarra", "baixo"], default="voz",
                     help="o que você vai praticar (padrão: voz)")
-    ap.add_argument("--afinador", action="store_true", help="abre o afinador de guitarra")
+    ap.add_argument("--afinador", action="store_true",
+                    help="abre o afinador (de guitarra; com --instrumento baixo, de baixo)")
     ap.add_argument("--gravar", metavar="WAV", help="grava a entrada (canal de --canais) neste WAV e sai")
     ap.add_argument("--segundos", type=float, default=20, help="duração da gravação (padrão 20 s)")
     ap.add_argument("--analisar", metavar="WAV",
-                    help="lista as notas de guitarra que o OpenJam ouve numa gravação e sai")
+                    help="lista as notas de guitarra (ou baixo, com --instrumento baixo) que o "
+                         "OpenJam ouve numa gravação e sai")
     ap.add_argument("--dueto", action="store_true",
                     help="dois cantores, cada um num canal da interface de áudio")
     ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
-    ap.add_argument("--canais", default="1,2",
-                    help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão 1,2")
+    ap.add_argument("--canais", default=None,
+                    help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão: o "
+                         "canal escolhido no menu (F8), senão 1 (dueto: 1,2)")
     ap.add_argument("--latencia", type=float, default=None,
                     help="compensação de latência em ms (padrão: a calibrada com --calibrar, senão 60)")
     ap.add_argument("--calibrar", action="store_true",
@@ -261,20 +264,24 @@ def main(argv=None):
         return 0
 
     if a.analisar:
-        from .guitar import analyze_guitar, report
+        from .guitar import analyze_guitar, profile_for, report
         from .importers.audio import read_audio
         sig, sr = read_audio(a.analisar)
-        print(report(analyze_guitar(sig, sr)))
+        prof = profile_for("baixo" if a.instrumento == "baixo" else "guitarra")
+        print(report(analyze_guitar(sig, sr, profile=prof), prof))
         return 0
 
     if a.gravar:
         from .record import record
         try:
-            canal = int(a.canais.split(",")[0]) - 1
+            dev, chans = _input_choice(a)
+            canal = int(chans.split(",")[0]) - 1
         except ValueError:
             print("--canais deve ser algo como 1 ou 2"); return 1
+        except RuntimeError as e:
+            print(e); return 1
         try:
-            record(a.gravar, a.segundos, device=_device(a.dispositivo), channel=canal)
+            record(a.gravar, a.segundos, device=dev, channel=canal)
         except Exception as e:   # PortAudio ausente, dispositivo/canal inexistente...
             print(f"Não consegui gravar: {e}\nVeja os dispositivos com --dispositivos.")
             return 1
@@ -296,7 +303,7 @@ def main(argv=None):
             inp, _, sr, _ = _open_inputs(a, solo=True)
         except RuntimeError as e:
             print(e); return 1
-        run_tuner(inp, sr)
+        run_tuner(inp, sr, instrument="baixo" if a.instrumento == "baixo" else "guitarra")
         return 0
 
     from .importers import load_song
@@ -372,6 +379,9 @@ def _demo(instrument: str):
     if instrument == "guitarra":
         from .guitar import guitar_demo_song
         return guitar_demo_song()
+    if instrument == "baixo":
+        from .guitar import bass_demo_song
+        return bass_demo_song()
     from .demo import demo_song
     return demo_song()
 
@@ -383,14 +393,35 @@ def _device(dev):
 
 
 def _default_voice(a, song) -> int:
-    """--voz dado → ele; guitarra → a 1ª trilha marcada como guitarra; senão a 1ª."""
+    """--voz dado → ele; guitarra/baixo → a 1ª trilha marcada como esse instrumento;
+    senão a 1ª."""
     if a.voz is not None:
         return a.voz
-    if getattr(a, "instrumento", "voz") == "guitarra":
+    inst = getattr(a, "instrumento", "voz")
+    if inst in ("guitarra", "baixo"):
         for i, v in enumerate(song.voices):
-            if v.instrument == "guitarra":
+            if v.instrument == inst:
                 return i + 1
     return 1
+
+
+def _input_choice(a):
+    """(dispositivo, "canais") a usar: --dispositivo/--canais > a entrada escolhida no menu
+    (F8, salva por nome) > o padrão do sistema, canal 1 (dueto: 1,2)."""
+    from .input_screen import saved
+    dev, chans = _device(a.dispositivo), a.canais
+    if dev is None or chans is None:
+        c = saved()
+        if dev is None and c.get("name"):
+            from .audio_io import resolve_input
+            dev = resolve_input(c["name"], c.get("hostapi", ""))
+            if dev is None:
+                raise RuntimeError(f"A entrada escolhida (“{c['name']}”) não está ligada. Ligue a "
+                                   "interface ou escolha outra entrada no menu (F8).")
+        if chans is None:
+            ch = int(c.get("channel", 1)) if (c.get("name") and a.dispositivo is None) else 1
+            chans = f"{ch},{ch + 1}" if a.dueto else str(ch)
+    return dev, chans
 
 
 def _open_inputs(a, solo: bool = False):
@@ -398,8 +429,9 @@ def _open_inputs(a, solo: bool = False):
     Levanta RuntimeError com uma mensagem amigável se não conseguir."""
     sr = 44100
     inp2 = None
+    dev, chans = (None, a.canais or "1,2") if a.simular else _input_choice(a)
     try:
-        canais = [int(c) - 1 for c in a.canais.split(",") if c.strip()]
+        canais = [int(c) - 1 for c in chans.split(",") if c.strip()]
     except ValueError:
         raise RuntimeError("--canais deve ser algo como 1 ou 1,2")
     if not a.dueto or solo:
@@ -419,7 +451,7 @@ def _open_inputs(a, solo: bool = False):
         from .audio_io import MicInput
     except OSError as e:
         raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
-    mic = MicInput(sr, device=_device(a.dispositivo), channels=tuple(canais))
+    mic = MicInput(sr, device=dev, channels=tuple(canais))
     if a.dueto and not solo:
         inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
         print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
@@ -529,13 +561,23 @@ def _menu(a) -> int:
                     return 0
                 screen = pygame.display.get_surface()
                 continue
+            if entry == "entrada":
+                from .input_screen import run_input_picker, short_label
+                got = run_input_picker(screen, 44100)
+                if got == "quit":
+                    return 0
+                if isinstance(got, dict):
+                    menu.notify(f"Entrada: {short_label(got)}")
+                    if a.dispositivo or a.canais:
+                        menu.notify("Entrada salva (nesta vez vale o --dispositivo/--canais)")
+                continue
             if entry == "afinador":
                 from .tuner import run_tuner
                 try:
                     inp, _, sr, _ = _open_inputs(a, solo=True)
                 except RuntimeError as e:
                     menu.error = str(e); print(e); continue
-                if run_tuner(inp, sr, standalone=False):
+                if run_tuner(inp, sr, standalone=False, instrument=menu.instrument_id):
                     return 0
                 screen = pygame.display.get_surface()
                 continue

@@ -17,6 +17,7 @@ Teclas:
   F6           trocar de aluno (volta para "Quem vai estudar?")
   F7 / Ctrl+O  (Estudar) importar uma atividade do professor (.zip) — ou arraste o zip
                para a janela
+  F8           escolher a entrada de áudio (interface/microfone) e o canal
 
 Atividades (aba Estudar): aparecem no topo da lista. ENTER abre o roteiro da atividade:
   ENTER        toca o exercício/música; abre o PDF/vídeo fora do programa (e marca visto)
@@ -434,6 +435,8 @@ class Menu:
             if self._opt_rects.get("latencia", pygame.Rect(0, 0, 0, 0)).collidepoint(ev.pos) \
                     and self.instrument_ready:
                 return "calibrar"
+            if self._opt_rects.get("entrada", pygame.Rect(0, 0, 0, 0)).collidepoint(ev.pos):
+                return "entrada"
             for r, idx in self._row_rects:
                 if r.collidepoint(ev.pos):
                     now = time.perf_counter()
@@ -477,7 +480,7 @@ class Menu:
                 self.export_report()
                 return None
             if key in (pygame.K_UP, pygame.K_DOWN, pygame.K_PAGEUP, pygame.K_PAGEDOWN,
-                       pygame.K_HOME, pygame.K_END, pygame.K_F1, pygame.K_F4):
+                       pygame.K_HOME, pygame.K_END, pygame.K_F1, pygame.K_F4, pygame.K_F8):
                 pass                                       # seguem o caminho normal
             else:
                 return None
@@ -500,13 +503,15 @@ class Menu:
                 self.notify(f"{INSTRUMENTS[self.instrument][1]} ainda não está disponível")
                 return None
             return "play" if self.selected else None
-        if key == pygame.K_F2 and self.instrument_id == "guitarra":
+        if key == pygame.K_F2 and self.instrument_id in ("guitarra", "baixo"):
             return "afinador"
         if key == pygame.K_F3 and self.instrument_ready:
             return "calibrar"
         if key == pygame.K_F4:
             self.cycle_level()
             return None
+        if key == pygame.K_F8:
+            return "entrada"
         if key == pygame.K_F1:
             self.set_mode("tocar" if self.studying else "estudar")
             return None
@@ -664,7 +669,7 @@ class Menu:
             self._draw_details(s)
 
         # rodapé
-        guitar = self.instrument_id == "guitarra"
+        guitar = self.instrument_id in ("guitarra", "baixo")      # corda pinçada
         from .activities import Activity
         if self.confirm_remove and isinstance(self.selected, Activity):
             hint = (f"Remover “{self.selected.title}” e o progresso nela? "
@@ -682,7 +687,7 @@ class Menu:
                     + ("tocar" if guitar else "cantar")
                     + "  ·  ←→ instrumento  ·  "
                     + ("F2 afinador  ·  " if guitar else "")
-                    + "TAB ordenar  ·  F1 estudar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
+                    + "F8 entrada  ·  TAB ordenar  ·  F1 estudar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
                     + ("limpar busca" if self.query else "sair"))
         h = self.font_small.render(hint, True, MUTED)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
@@ -760,7 +765,8 @@ class Menu:
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 32))
 
     def _draw_options(self, s):
-        """Nível e latência: dois botões discretos à direita da fila de instrumentos."""
+        """Entrada, nível e latência: botões discretos à direita da fila de instrumentos."""
+        from .input_screen import short_label
         from .scoring import LEVELS
         self._opt_rects = {}
         lat = self.latency_ms()
@@ -780,6 +786,22 @@ class Menu:
             s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
             self._opt_rects[key] = r
             x = r.left - 10
+        # entrada de áudio: na linha do título, à esquerda das abas Tocar / Estudar (e do "F1")
+        lab = self.font_small.render(f"Entrada: {short_label()}", True, TEXT)
+        kk = self.font_small.render("F8", True, MUTED)
+        wdt = lab.get_width() + kk.get_width() + 34
+        tabs = [r for r, _ in getattr(self, "_mode_rects", [])]
+        right = (min(r.left for r in tabs) - 40) if tabs else W - 300
+        pr = getattr(self, "_profile_rect", None)
+        if pr is not None and right - wdt < pr.right + 12:        # cartão do aluno largo
+            lab = self.font_small.render("Entrada", True, TEXT)
+            wdt = lab.get_width() + kk.get_width() + 34
+        r = pygame.Rect(right - wdt, 32, wdt, 30)
+        pygame.draw.rect(s, (30, 33, 46), r, border_radius=15)
+        pygame.draw.rect(s, (58, 63, 84), r, 1, border_radius=15)
+        s.blit(lab, (r.left + 14, r.centery - lab.get_height() / 2))
+        s.blit(kk, (r.right - kk.get_width() - 12, r.centery - kk.get_height() / 2))
+        self._opt_rects["entrada"] = r
 
     def _draw_list(self, s):
         r = self.list_rect
@@ -787,8 +809,8 @@ class Menu:
         if not self.instrument_ready and not (self.studying and self.items):
             name = INSTRUMENTS[self.instrument][1]
             self._center_msg(s, f"{name}: ainda não disponível",
-                             "Por enquanto o OpenJam treina canto e guitarra (notas soltas). "
-                             "Baixo, teclado e bateria estão no roteiro.")
+                             "Por enquanto o OpenJam treina canto, guitarra e baixo (notas "
+                             "soltas). Teclado e bateria estão no roteiro.")
             return
         if not self.items:
             if self.studying and self.query:
@@ -1259,7 +1281,7 @@ class Menu:
                     if act == "play" and self.selected:
                         self.error = ""
                         return self.selected
-                    if act in ("afinador", "calibrar", "trocar_aluno"):
+                    if act in ("afinador", "calibrar", "trocar_aluno", "entrada"):
                         self.error = ""
                         return act          # type: ignore[return-value]
                 if self.closed:             # fecharam a janela durante uma tarefa

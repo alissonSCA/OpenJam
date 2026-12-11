@@ -3,8 +3,8 @@
 # OpenJam
 
 Programa **open source em Python** para estudar música, no estilo Yousician/SingStar.
-A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto** e
-**guitarra (notas soltas)** — veja [Guitarra](#guitarra).
+A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto**,
+**guitarra (notas soltas)** e **baixo** (em teste) — veja [Guitarra](#guitarra) e [Baixo](#baixo).
 
 Funciona como um karaokê que mostra a **nota esperada** e o **tom que você está cantando** em tempo
 real, com pontuação, **várias vozes**, **faixas separadas** (você ouve o resto do grupo e a sua voz
@@ -133,10 +133,11 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
 | `F1` | alternar **Tocar** (músicas) / **Estudar** (atividades) — abas no alto, à direita |
 | `ENTER` | cantar a música escolhida (ou começar o exercício) |
-| `← →` | trocar de instrumento (**Voz** ou **Guitarra**; os outros estão no roteiro) |
-| `F2` | (Guitarra) abrir o afinador |
+| `← →` | trocar de instrumento (**Voz**, **Guitarra** ou **Baixo**; os outros estão no roteiro) |
+| `F2` | (Guitarra / Baixo) abrir o afinador |
 | `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
 | `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
+| `F8` | **entrada de áudio**: escolher a interface (ou o microfone) e o canal, com medidor de nível e a nota que está chegando (botão "Entrada", no alto; fica salvo pelo nome do aparelho e vale para músicas, afinador e calibração — `--dispositivo`/`--canais` valem por cima) |
 | `TAB` | ordenar por título / artista |
 | `F5` | procurar músicas novas nas pastas |
 | `F6` | trocar de aluno (ou clique no nome, no alto) |
@@ -402,7 +403,31 @@ python -m openjam --info musica.gp5                            # lista as trilha
   GP3–GP5 são lidos com a [PyGuitarPro](https://pypi.org/project/PyGuitarPro/); GP6–GP8 (XML
   `score.gpif` dentro de um contêiner) com um leitor próprio.
 
-### Latência e nível (voz e guitarra)
+## Baixo
+
+**Em teste** (só com o baixista sintético; falta medir com gravações reais). O baixo usa
+exatamente o caminho da guitarra — ataques, altura logo depois do ataque, tablatura, Guitar Pro,
+nível e latência — com outra régua. Detalhes e números em [docs/baixo.md](docs/baixo.md).
+
+```bash
+python -m openjam --instrumento baixo --demo                 # cordas soltas, escala de Dó, tônica e quinta
+python -m openjam exemplos/groove_de_teste_baixo.gp5 --instrumento baixo   # música de teste (baixo + guitarra)
+python -m openjam musica.gp5 --instrumento baixo             # 1ª trilha de baixo do arquivo
+python -m openjam musica.mid --instrumento baixo             # trilha de baixo (GM 32–39); sem ela, a melodia
+python -m openjam --afinador --instrumento baixo             # afinador de baixo (também: F2 no menu)
+python -m openjam --analisar gravacao.wav --instrumento baixo
+```
+
+- **4 ou 5 cordas**: o de 5 cordas (Si grave) entra sozinho quando a afinação do Guitar Pro tem
+  5 cordas ou quando há notas abaixo do Mi1. Afinações diferentes (drop D) vêm do arquivo.
+- **Tablatura** com as cordas do baixo nas mesmas cores da guitarra (Mi vermelho, Lá amarelo,
+  Ré azul, Sol laranja; Si grave roxo).
+- **Qualquer melodia** da biblioteca também aparece no Baixo: numa música sem trilha de baixo, ela
+  desce de oitava até a região do baixo (um aviso mostra quantas oitavas).
+- A altura é julgada um pouco mais tarde que na guitarra (de 100 a 350 ms depois do ataque): a
+  nota grave precisa de um quadro maior para ser medida.
+
+### Latência e nível (voz, guitarra e baixo)
 
 - **Calibrar latência** (`F3` no menu ou `python -m openjam --calibrar --instrumento guitarra`):
   o OpenJam toca 4 cliques de contagem e 8 medidos; palhete a corda solta (ou bata palma, na voz)
