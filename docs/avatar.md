@@ -1,0 +1,126 @@
+# Avatar, meta semanal e sequência de dias
+
+![alunos](../exemplos/preview_perfis.png)
+
+## O avatar
+
+Na tela "Quem vai estudar?", `N` cria um aluno e `F2` edita. O editor tem o nome, a meta
+semanal e o avatar, parte por parte:
+
+| linha | opções |
+|---|---|
+| Fundo, Pele, Camiseta, Cor do cabelo | paletas de cores (a pele tem tons humanos e, para quem quiser, "Alienígena" e "Azul") |
+| Cabelo | careca, curto, franja, longo, coque, rabo de cavalo, cacheado, black power, moicano, espetado |
+| Olhos | normais, felizes, brilhantes, com cílios, sonolentos, piscando, estrelas, apaixonado, tonto |
+| Boca | sorriso, sorrisão, tranquila, surpresa, cantando, língua de fora, assobiando, grito de rock |
+| Rosto | bochechas, sardas, barba, cavanhaque, bigodão, raio de rock, nariz de palhaço |
+| Óculos | redondos, quadrados, escuros, estrela do rock, coração, monóculo |
+| Chapéu | boné, gorro, fone de ouvido, laço, cowboy, coroa, cartola, pirata |
+| Instrumento | guitarra, violão, microfone, baquetas, teclado, notas musicais |
+
+![editor](../exemplos/preview_editor_avatar.png)
+
+`↑ ↓` escolhem a linha. `← →` trocam a opção, e as miniaturas embaixo mostram como fica cada
+uma. `R` sorteia um avatar. `SHIFT+R` faz um **sorteio maluco**.
+
+Há os dois estilos. Uma parte dos itens é **sóbria**, para quem quer um avatar discreto. Outra
+parte é **divertida**: moicano, olhos de estrela, bigodão, óculos de coração, coroa, língua de
+fora. O `R` comum escolhe quase sempre itens sóbrios. O `SHIFT+R` vai quase todo no divertido.
+
+O avatar aparece nos cartões da tela inicial e no nome do aluno no alto do menu. Aluno sem
+avatar continua com as iniciais.
+
+## Meta semanal e sequência (inspiradas no Duolingo)
+
+- **Meta semanal de prática:** sem meta, Tranquila (30 min), Regular (60), Firme (90), Puxada (150) ou
+  Intensa (210). O avatar ganha um **anel** que vai enchendo com os minutos da semana (de segunda
+  a domingo) e fica verde quando a meta é batida.
+- **Sequência de dias:** a chaminha mostra quantos dias seguidos o aluno praticou pelo menos
+  1 minuto. Como na "ofensiva" do Duolingo, a sequência só quebra se passar um dia inteiro sem
+  praticar: enquanto o aluno ainda não praticou hoje, ela aparece apagada, esperando por ele.
+- **Na tela de resultado:** "Meta da semana: 45 de 60 min" e "4 dias seguidos praticando".
+  Se a meta for batida naquela música, aparece **"META DA SEMANA!"** com confete e fanfarra.
+
+Conta como prática o tempo com a música tocando, em qualquer música ou exercício, terminando ou
+não.
+
+### Outras ideias no estilo Duolingo (ainda não feitas)
+
+- **Proteção de sequência:** um dia de folga por semana sem quebrar a sequência. Ajuda quem
+  estuda 5–6 dias e desanima ao perder 30 dias seguidos por causa de um domingo.
+- **Itens desbloqueados por prática:** um item de avatar novo a cada X horas praticadas, ou
+  pela sequência (7 dias → óculos de estrela). Isso liga o avatar ao estudo.
+- **Conquistas (medalhas):** primeira música até o fim, 10 recordes, nota 90 no Avançado,
+  primeira atividade completa, 100 dias de prática.
+- **Lembrete:** um aviso do sistema no horário escolhido, se ainda não praticou hoje.
+- **Liga entre os alunos da máquina:** um ranking semanal de minutos praticados (não de nota),
+  que valoriza o esforço. Fica opcional, porque competição não motiva todo mundo.
+- **Revisão:** "suas notas mais desafinadas desta semana" virando um exercício curto.
+
+## Itens novos e da época (pacotes)
+
+Os itens não são código: são descritos num `avatar.toml`. Os que vêm com o programa estão em
+`openjam/assets/avatar/avatar.toml`. Pacotes extras são um **.zip** com um `avatar.toml` e,
+se quiser, imagens PNG. Para instalar, use uma destas formas:
+
+- arraste o zip para a janela do OpenJam (na tela de alunos ou no menu);
+- `python -m openjam --instalar-itens natal.zip`.
+
+O pacote fica em `~/.local/share/openjam/avatar_itens/<id>/` e vale para todos os alunos da
+máquina. Instalar de novo um pacote com o mesmo `id` o atualiza.
+
+**Itens da época:** com `periodo = { de = "12-01", ate = "01-06" }` (no pacote ou num item), o
+item só aparece para escolher nesse período, e o período pode virar o ano. Quem já está usando o
+item continua com ele depois. Durante o período, a tela de alunos avisa "Itens de avatar da
+época: Natal (F2)", e o editor marca o item com uma etiqueta ("Natal · até 06/01").
+
+Há um exemplo pronto: [`exemplos/itens_avatar/natal.zip`](../exemplos/itens_avatar/) traz gorro de
+Papai Noel, chifres e nariz de rena, barba de Papai Noel e sininho.
+
+### Formato do `avatar.toml`
+
+```toml
+id = "natal"                                  # letras minúsculas, números e -
+nome = "Natal"
+periodo = { de = "12-01", ate = "01-06" }     # opcional
+
+[[item]]
+id = "gorro-noel"
+categoria = "chapeu"       # cabelo | olhos | boca | rosto | oculos | chapeu | instrumento
+nome = "Gorro de Papai Noel"
+divertido = false          # true = entra no "sorteio maluco"
+formas = [
+  { tipo = "poligono", pontos = [[25,28],[46,6],[62,4],[80,18],[75,28]], cor = "#d62d3a" },
+  { tipo = "circulo", x = 82, y = 20, r = 5, cor = "#f5f5f5" },
+  { tipo = "retangulo", x = 22, y = 24, w = 56, h = 9, raio = 4, cor = "#f5f5f5" },
+]
+# atras = [ ... ]          # formas desenhadas ATRÁS da cabeça (ex.: cabelo comprido)
+# imagem = "gorro.png"     # ou uma imagem PNG transparente, quadrada, cobrindo a caixa toda
+```
+
+A caixa vai de **0 a 100** nos dois eixos, de cima para baixo. Referências: a cabeça é uma
+elipse centrada em (50, 47), com largura 50 e altura 54. Os olhos ficam em (41, 46) e (59, 46),
+a boca em y ≈ 60, as orelhas em x = 25 e 75. Os ombros começam em y ≈ 80. O avatar é recortado
+num círculo.
+
+| tipo | campos |
+|---|---|
+| `circulo` | `x`, `y` (centro), `r` |
+| `elipse` | `x`, `y` (centro), `w`, `h` |
+| `retangulo` | `x`, `y` (canto de cima à esquerda), `w`, `h`, `raio` (cantos, opcional) |
+| `poligono` | `pontos = [[x, y], …]` |
+| `linha` | `pontos = [[x, y], …]`, `largura` |
+| `arco` | `x`, `y`, `w`, `h` (como a elipse), `de`, `ate` (graus, 0 = direita, anti-horário), `largura` |
+
+Todas aceitam `cor` e, as fechadas, `borda` (espessura; sem `borda`, a forma é preenchida).
+Uma cor pode ser `"#rrggbb"` ou acompanhar as escolhas do aluno: `"$pele"`, `"$pele_sombra"`,
+`"$cabelo"` ou `"$camiseta"`. Assim uma barba ou um bigode ficam da cor do cabelo dele.
+
+A ordem de desenho, de trás para a frente, é:
+1. fundo;
+2. as formas `atras` de cada item;
+3. ombros e cabeça;
+4. rosto, olhos, boca, cabelo, óculos, chapéu e instrumento.
+
+Segurança: do zip só entram o `avatar.toml` e arquivos `.png`. Nada sai da pasta do pacote, e o
+pacote inteiro é conferido antes de ser instalado (categoria, tipos de forma, cores, imagens).

@@ -136,7 +136,8 @@ def _candidates(root: str):
                 kind = "musicxml" if _is_musicxml(p) else None
             elif low.endswith(".zip"):
                 from .activities import is_activity_zip     # atividade do professor ≠ música
-                kind = None if is_activity_zip(p) else "faixas"
+                from .avatar import is_pack_zip               # itens de avatar ≠ música
+                kind = None if (is_activity_zip(p) or is_pack_zip(p)) else "faixas"
             elif low.endswith(GP_EXT):
                 kind = "guitarpro"
             if kind:

@@ -394,14 +394,34 @@ def test_tela_de_perfis(st):
     ps = ProfileScreen(st)
     ps.init_fonts()
     ps.draw(screen)
-    assert ps.handle_key(pygame.K_n) is None and ps.editing == "novo"
+    assert ps.handle_key(pygame.K_n) is None and ps.editor is not None
     ps.handle_event(pygame.event.Event(pygame.TEXTINPUT, text="n"))      # o N que abriu
     for ch in "Bia":
         ps.handle_event(pygame.event.Event(pygame.TEXTINPUT, text=ch))
     ps.draw(screen)
-    got = ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    key = lambda k, mod=0: ps.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=mod))
+    assert key(pygame.K_RETURN) is None and not ps.editor.editing_name   # nome digitado
+    assert ps.editor.key == "meta"
+    key(pygame.K_RIGHT)                                                  # meta: 60 → 90
+    assert ps.editor.goal == 90
+    key(pygame.K_DOWN); key(pygame.K_RIGHT)                              # fundo
+    for _ in range(3):
+        key(pygame.K_DOWN)
+    assert ps.editor.key == "cabelo"
+    before = ps.editor.avatar["cabelo"]
+    key(pygame.K_RIGHT)
+    assert ps.editor.avatar["cabelo"] != before
+    key(pygame.K_r, pygame.KMOD_SHIFT)                                   # sorteio maluco
+    ps.draw(screen)
+    got = key(pygame.K_RETURN)                                           # salva e entra
     assert isinstance(got, S.Profile) and got.name == "Bia" and st.current.name == "Bia"
+    assert got.weekly_goal == 90 and got.avatar["olhos"]
+    # editar (F2): trocar nome; ESC cancela sem mudar nada
     ps.reload(got.id)
+    ps.handle_key(pygame.K_F2)
+    assert ps.editor.name == "Bia"
+    key(pygame.K_ESCAPE)
+    assert ps.editor is None
     ps.handle_key(pygame.K_DELETE)
     assert ps.confirm_delete
     ps.draw(screen)
@@ -410,8 +430,20 @@ def test_tela_de_perfis(st):
     assert ps.handle_key(pygame.K_ESCAPE) == "quit"
     out = os.environ.get("OPENJAM_PERFIS_PNG")
     if out:
-        st.create_profile("Ana Clara"); st.create_profile("João"); ps.reload()
+        import random
+        from openjam import avatar as AV
+        rnd = random.Random(7)
+        for name, goal, mins in (("Ana Clara", 60, [30, 25, 10]), ("João", 90, [20]),
+                                 ("Lia", 0, [])):
+            p = st.create_profile(name)
+            st.update_prefs(p.id, avatar=AV.random_avatar(rnd=rnd), meta_semanal=goal)
+            for k, m in enumerate(mins):
+                st.add_practice("x", "voz", m * 60, profile=p.id,
+                                day=datetime.date.today() - datetime.timedelta(days=k))
+        ps.reload(); ps.sel = 1
         ps.draw(screen); pygame.image.save(screen, out)
+        ps.handle_key(pygame.K_F2); ps.editor.row = 5
+        ps.draw(screen); pygame.image.save(screen, out.replace(".png", "_editor.png"))
 
 
 def test_menu_com_atividade(st):
@@ -465,3 +497,104 @@ def test_menu_com_atividade(st):
     it = m.activities[0].items[5]
     play = prepare(it, "guitarra", "iniciante", st)
     assert play.voice == 0 and play.base.startswith("sha1:") and play.variant == "andamento=0.5"
+
+
+# ------------------------------------------------------- avatar e meta semanal
+def test_itens_de_avatar_renderizam_e_sorteio(st):
+    import random
+    from openjam import avatar as AV
+    pygame.init()
+    cat = AV.Catalog(extra_dirs=[os.path.join(EX, "itens_avatar", "natal")])
+    assert not cat.errors and len(cat.items) > 50
+    for it in cat.items.values():                       # todo item desenha sem erro
+        a = AV.default_avatar(); a[it.category] = it.id
+        img = AV.render(a, 48, cat)
+        assert img.get_size() == (48, 48)
+        assert img.get_at((0, 0)).a == 0 and img.get_at((24, 24)).a == 255   # redondo
+    assert AV.render(AV.default_avatar(), 40, cat, ring=(0.5, (0, 255, 0), (40, 40, 40))) \
+        .get_width() > 40
+    rnd = random.Random(1)
+    sober = [AV.random_avatar(cat, rnd, fun_chance=0) for _ in range(30)]
+    assert not any(cat.get(a[c]) and cat.get(a[c]).fun for a in sober for c in AV.CATEGORY_IDS)
+    crazy = [AV.random_avatar(cat, rnd, fun_chance=1) for _ in range(10)]
+    assert all(cat.get(a["olhos"]).fun for a in crazy)
+    assert AV.normalize({"pele": 99, "lixo": 1})["pele"] == 0          # dado ruim não quebra
+
+
+def test_itens_da_epoca_e_instalacao(st):
+    from openjam import avatar as AV
+    natal = os.path.join(EX, "itens_avatar", "natal")
+    cat = AV.Catalog(extra_dirs=[natal])
+    gorro = cat.get("natal/gorro-noel")
+    assert gorro.available(datetime.date(2026, 12, 20)) and gorro.available(datetime.date(2027, 1, 3))
+    assert not gorro.available(datetime.date(2027, 3, 1))
+    assert "natal/gorro-noel" in cat.options("chapeu", datetime.date(2026, 12, 20))
+    março = cat.options("chapeu", datetime.date(2027, 3, 1))
+    assert "natal/gorro-noel" not in março
+    assert "natal/gorro-noel" in cat.options("chapeu", datetime.date(2027, 3, 1),
+                                             keep="natal/gorro-noel")   # quem usa, continua
+    # instalar o zip (sem nada estranho dentro)
+    d = tempfile.mkdtemp()
+    z = os.path.join(d, "natal.zip")
+    with zipfile.ZipFile(z, "w") as f:
+        f.write(os.path.join(natal, "avatar.toml"), "natal/avatar.toml")
+        f.writestr("natal/script.py", "import os")
+    assert AV.is_pack_zip(z)
+    name, n = AV.install_pack(z)
+    assert name == "Natal" and n == 5
+    inst = os.path.join(AV.packs_dir(), "natal")
+    assert os.listdir(inst) == ["avatar.toml"]
+    assert "natal/sino" in AV.catalog().items
+    bad = os.path.join(d, "ruim.zip")
+    with zipfile.ZipFile(bad, "w") as f:
+        f.writestr("avatar.toml", 'id = "x"\n[[item]]\nid = "a"\ncategoria = "sapato"\n')
+    with pytest.raises(AV.AvatarError, match="categoria"):
+        AV.install_pack(bad)
+    with zipfile.ZipFile(bad, "w") as f:
+        f.writestr("avatar.toml", 'id = "x"\n[[item]]\nid = "a"\ncategoria = "chapeu"\n'
+                   'formas = [{ tipo = "estrela", x = 1 }]\n')
+    with pytest.raises(AV.AvatarError, match="tipo desconhecido"):
+        AV.install_pack(bad)
+
+
+def test_meta_semanal_e_sequencia(st):
+    ana = st.create_profile("Ana")
+    hoje = datetime.date(2026, 12, 10)                 # quinta-feira
+    dia = lambda n: hoje - datetime.timedelta(days=n)
+    for n, mins in ((0, 20), (1, 15), (2, 10), (4, 30), (7, 40)):
+        st.add_practice("x", "voz", mins * 60, profile=ana.id, day=dia(n))
+    assert st.week_seconds(ana.id, hoje) == (20 + 15 + 10) * 60     # semana desde segunda (7/12)
+    assert st.streak(ana.id, hoje) == (3, True)
+    assert st.streak(ana.id, dia(-1)) == (3, False)    # amanhã: ainda dá tempo
+    assert st.streak(ana.id, dia(-2)) == (0, False)    # depois de amanhã: quebrou
+    st.add_practice("x", "voz", 30, profile=ana.id, day=dia(3))       # 30 s não contam
+    assert st.streak(ana.id, hoje) == (3, True)
+    st.update_prefs(ana.id, meta_semanal=60)
+    assert st.profile(ana.id).weekly_goal == 60
+
+
+def test_comemora_meta_da_semana(st):
+    from openjam.celebrate import Celebration
+    o = S.Outcome(70, False, False, S.Best(80, 85, 0, 1, "Ana"), S.Best(80, 85, 0, 1, "Ana"),
+                  goal_min=60, week_before=50 * 60, week_after=62 * 60, streak_days=4)
+    o._me = 1
+    c = Celebration(o, 0.0)
+    assert c.cheers and not c.is_record and c.parts
+    texts = [t for t, _c, _s in c.lines()]
+    assert "Meta da semana batida: 62 de 60 min!" in texts
+    assert "4 dias seguidos praticando" in texts
+    o.week_before = 63 * 60                             # já tinha batido: não comemora de novo
+    assert not Celebration(o, 0.0).cheers
+
+
+def test_pacote_de_exercicios_pela_linha_de_comando(st, capsys):
+    from openjam.__main__ import main
+    assert main(["--pacotes"]) == 0
+    assert "openjam:voz-iniciante" in capsys.readouterr().out
+    assert main(["--importar", "openjam:voz-iniciante", "--perfil", "Ana"]) == 0
+    S.reset_for_tests()
+    s2 = S.get(); s2.use(s2.find_profile("Ana").id)
+    acts = A.load_all(s2)
+    assert [a.title for a in acts] == ["Exercícios de canto — Iniciante"]
+    assert acts[0].for_instrument("voz") and not acts[0].for_instrument("guitarra")
+    assert main(["--instalar-itens", os.path.join(EX, "ode_alegria.mid")]) == 1

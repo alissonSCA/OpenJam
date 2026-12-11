@@ -1,0 +1,578 @@
+# Itens de avatar que vêm com o OpenJam (o mesmo formato dos pacotes extras).
+# Caixa de 0 a 100: cabeça centrada em (50, 47), olhos em (41, 46) e (59, 46), boca em y ≈ 60.
+# Gerado por um script; para criar itens novos, veja docs/avatar.md.
+id = "base"
+nome = "OpenJam"
+
+[[item]]
+id = "curto"
+categoria = "cabelo"
+nome = "Curto"
+formas = [
+  { tipo = "elipse", x = 50, y = 28, w = 54, h = 24, cor = "$cabelo" },
+  { tipo = "retangulo", x = 25, y = 27, w = 7, h = 17, raio = 3, cor = "$cabelo" },
+  { tipo = "retangulo", x = 68, y = 27, w = 7, h = 17, raio = 3, cor = "$cabelo" },
+]
+
+[[item]]
+id = "franja"
+categoria = "cabelo"
+nome = "Franja"
+formas = [
+  { tipo = "elipse", x = 50, y = 29, w = 56, h = 26, cor = "$cabelo" },
+  { tipo = "poligono", pontos = [[25, 30], [75, 30], [73, 40], [60, 35], [50, 41], [38, 35], [27, 41]], cor = "$cabelo" },
+]
+atras = [
+  { tipo = "retangulo", x = 23, y = 28, w = 54, h = 36, raio = 10, cor = "$cabelo" },
+]
+
+[[item]]
+id = "longo"
+categoria = "cabelo"
+nome = "Longo"
+formas = [
+  { tipo = "elipse", x = 50, y = 29, w = 56, h = 26, cor = "$cabelo" },
+  { tipo = "retangulo", x = 23, y = 30, w = 8, h = 34, raio = 4, cor = "$cabelo" },
+  { tipo = "retangulo", x = 69, y = 30, w = 8, h = 34, raio = 4, cor = "$cabelo" },
+]
+atras = [
+  { tipo = "retangulo", x = 21, y = 26, w = 58, h = 60, raio = 16, cor = "$cabelo" },
+]
+
+[[item]]
+id = "coque"
+categoria = "cabelo"
+nome = "Coque"
+formas = [
+  { tipo = "elipse", x = 50, y = 28, w = 54, h = 22, cor = "$cabelo" },
+  { tipo = "circulo", x = 50, y = 13, r = 9, cor = "$cabelo" },
+]
+
+[[item]]
+id = "rabo"
+categoria = "cabelo"
+nome = "Rabo de cavalo"
+formas = [
+  { tipo = "elipse", x = 50, y = 28, w = 55, h = 23, cor = "$cabelo" },
+]
+atras = [
+  { tipo = "elipse", x = 79, y = 48, w = 14, h = 34, cor = "$cabelo" },
+]
+
+[[item]]
+id = "cacheado"
+categoria = "cabelo"
+nome = "Cacheado"
+formas = [
+  { tipo = "circulo", x = 27, y = 38, r = 7, cor = "$cabelo" },
+  { tipo = "circulo", x = 29, y = 28, r = 8, cor = "$cabelo" },
+  { tipo = "circulo", x = 36, y = 20, r = 9, cor = "$cabelo" },
+  { tipo = "circulo", x = 45, y = 16, r = 9, cor = "$cabelo" },
+  { tipo = "circulo", x = 55, y = 16, r = 9, cor = "$cabelo" },
+  { tipo = "circulo", x = 64, y = 20, r = 9, cor = "$cabelo" },
+  { tipo = "circulo", x = 71, y = 28, r = 8, cor = "$cabelo" },
+  { tipo = "circulo", x = 73, y = 38, r = 7, cor = "$cabelo" },
+  { tipo = "circulo", x = 50, y = 24, r = 10, cor = "$cabelo" },
+]
+
+[[item]]
+id = "black"
+categoria = "cabelo"
+nome = "Black power"
+formas = [
+  { tipo = "elipse", x = 50, y = 27, w = 54, h = 22, cor = "$cabelo" },
+]
+atras = [
+  { tipo = "circulo", x = 50, y = 36, r = 34, cor = "$cabelo" },
+]
+
+[[item]]
+id = "moicano"
+categoria = "cabelo"
+nome = "Moicano"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[42, 32], [44, 14], [47, 4], [50, 12], [53, 2], [56, 12], [58, 32]], cor = "$cabelo" },
+]
+
+[[item]]
+id = "espetado"
+categoria = "cabelo"
+nome = "Espetado"
+divertido = true
+formas = [
+  { tipo = "elipse", x = 50, y = 30, w = 52, h = 20, cor = "$cabelo" },
+  { tipo = "poligono", pontos = [[26, 36], [22, 18], [33, 25], [34, 7], [43, 21], [50, 2], [57, 21], [66, 7], [67, 25], [78, 18], [74, 36]], cor = "$cabelo" },
+]
+
+[[item]]
+id = "normais"
+categoria = "olhos"
+nome = "Normais"
+formas = [
+  { tipo = "circulo", x = 41, y = 46, r = 3.6, cor = "#2b2b33" },
+  { tipo = "circulo", x = 59, y = 46, r = 3.6, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "felizes"
+categoria = "olhos"
+nome = "Felizes"
+formas = [
+  { tipo = "arco", x = 41, y = 48, w = 10, h = 9, de = 20, ate = 160, largura = 2.6, cor = "#2b2b33" },
+  { tipo = "arco", x = 59, y = 48, w = 10, h = 9, de = 20, ate = 160, largura = 2.6, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "grandes"
+categoria = "olhos"
+nome = "Brilhantes"
+formas = [
+  { tipo = "circulo", x = 41, y = 46, r = 6, cor = "#ffffff" },
+  { tipo = "circulo", x = 59, y = 46, r = 6, cor = "#ffffff" },
+  { tipo = "circulo", x = 41, y = 46.5, r = 3.8, cor = "#2b2b33" },
+  { tipo = "circulo", x = 59, y = 46.5, r = 3.8, cor = "#2b2b33" },
+  { tipo = "circulo", x = 42.3, y = 45, r = 1.3, cor = "#ffffff" },
+  { tipo = "circulo", x = 60.3, y = 45, r = 1.3, cor = "#ffffff" },
+]
+
+[[item]]
+id = "cilios"
+categoria = "olhos"
+nome = "Com cílios"
+formas = [
+  { tipo = "circulo", x = 41, y = 46, r = 3.6, cor = "#2b2b33" },
+  { tipo = "circulo", x = 59, y = 46, r = 3.6, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[38.5, 42.5], [37.0, 39.5]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[41.01, 42.5], [41.016, 39.5]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[43.5, 42.5], [45.0, 39.5]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[56.5, 42.5], [55.0, 39.5]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[59.01, 42.5], [59.016, 39.5]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[61.5, 42.5], [63.0, 39.5]], largura = 1.4, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "sonolentos"
+categoria = "olhos"
+nome = "Sonolentos"
+formas = [
+  { tipo = "elipse", x = 41, y = 47, w = 8, h = 4, cor = "#2b2b33" },
+  { tipo = "elipse", x = 59, y = 47, w = 8, h = 4, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[36, 45], [46, 45]], largura = 1.6, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[54, 45], [64, 45]], largura = 1.6, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "piscando"
+categoria = "olhos"
+nome = "Piscando"
+divertido = true
+formas = [
+  { tipo = "circulo", x = 41, y = 46, r = 3.6, cor = "#2b2b33" },
+  { tipo = "arco", x = 59, y = 48, w = 10, h = 8, de = 20, ate = 160, largura = 2.6, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "estrelas"
+categoria = "olhos"
+nome = "Estrelas"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[41.0, 40.5], [42.5, 44.0], [46.2, 44.3], [43.4, 46.8], [44.2, 50.4], [41.0, 48.5], [37.8, 50.4], [38.6, 46.8], [35.8, 44.3], [39.5, 44.0]], cor = "#f5c518" },
+  { tipo = "poligono", pontos = [[59.0, 40.5], [60.5, 44.0], [64.2, 44.3], [61.4, 46.8], [62.2, 50.4], [59.0, 48.5], [55.8, 50.4], [56.6, 46.8], [53.8, 44.3], [57.5, 44.0]], cor = "#f5c518" },
+]
+
+[[item]]
+id = "coracoes"
+categoria = "olhos"
+nome = "Apaixonado"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[41.0, 44.3], [41.1, 43.8], [41.7, 42.8], [42.9, 42.0], [44.6, 42.0], [46.0, 43.0], [46.5, 44.6], [46.0, 46.3], [44.6, 47.9], [42.9, 49.3], [41.7, 50.6], [41.1, 51.5], [41.0, 51.8], [40.9, 51.5], [40.3, 50.6], [39.1, 49.3], [37.4, 47.9], [36.0, 46.3], [35.5, 44.6], [36.0, 43.0], [37.4, 42.0], [39.1, 42.0], [40.3, 42.8], [40.9, 43.8]], cor = "#e04a4a" },
+  { tipo = "poligono", pontos = [[59.0, 44.3], [59.1, 43.8], [59.7, 42.8], [60.9, 42.0], [62.6, 42.0], [64.0, 43.0], [64.5, 44.6], [64.0, 46.3], [62.6, 47.9], [60.9, 49.3], [59.7, 50.6], [59.1, 51.5], [59.0, 51.8], [58.9, 51.5], [58.3, 50.6], [57.1, 49.3], [55.4, 47.9], [54.0, 46.3], [53.5, 44.6], [54.0, 43.0], [55.4, 42.0], [57.1, 42.0], [58.3, 42.8], [58.9, 43.8]], cor = "#e04a4a" },
+]
+
+[[item]]
+id = "tontos"
+categoria = "olhos"
+nome = "Tonto"
+divertido = true
+formas = [
+  { tipo = "linha", pontos = [[37.5, 42.5], [44.5, 49.5]], largura = 2, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[55.5, 42.5], [62.5, 49.5]], largura = 2, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[37.5, 49.5], [44.5, 42.5]], largura = 2, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[55.5, 49.5], [62.5, 42.5]], largura = 2, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "sorriso"
+categoria = "boca"
+nome = "Sorriso"
+formas = [
+  { tipo = "arco", x = 50, y = 57, w = 16, h = 10, de = 200, ate = 340, largura = 2.6, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "sorrisao"
+categoria = "boca"
+nome = "Sorrisão"
+formas = [
+  { tipo = "poligono", pontos = [[41.0, 58], [41.2, 60.0], [41.9, 61.9], [43.0, 63.6], [44.4, 65.0], [46.1, 66.1], [48.0, 66.8], [50.0, 67.0], [52.0, 66.8], [53.9, 66.1], [55.6, 65.0], [57.0, 63.6], [58.1, 61.9], [58.8, 60.0], [59.0, 58]], cor = "#8a2b3a" },
+  { tipo = "retangulo", x = 43, y = 58, w = 14, h = 3, raio = 1, cor = "#ffffff" },
+]
+
+[[item]]
+id = "neutra"
+categoria = "boca"
+nome = "Tranquila"
+formas = [
+  { tipo = "linha", pontos = [[45, 60], [55, 60]], largura = 2.4, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "surpresa"
+categoria = "boca"
+nome = "Surpresa"
+formas = [
+  { tipo = "elipse", x = 50, y = 61, w = 7, h = 9, cor = "#8a2b3a" },
+]
+
+[[item]]
+id = "cantando"
+categoria = "boca"
+nome = "Cantando"
+formas = [
+  { tipo = "elipse", x = 50, y = 61, w = 10, h = 8, cor = "#8a2b3a" },
+  { tipo = "elipse", x = 50, y = 63.5, w = 6, h = 3, cor = "#ff8fb1" },
+]
+
+[[item]]
+id = "lingua"
+categoria = "boca"
+nome = "Língua de fora"
+divertido = true
+formas = [
+  { tipo = "arco", x = 50, y = 57, w = 16, h = 10, de = 200, ate = 340, largura = 2.6, cor = "#2b2b33" },
+  { tipo = "elipse", x = 53, y = 64, w = 7, h = 8, cor = "#ff8fb1" },
+  { tipo = "linha", pontos = [[53, 62], [53, 66]], largura = 1, cor = "#d9667f" },
+]
+
+[[item]]
+id = "assobio"
+categoria = "boca"
+nome = "Assobiando"
+divertido = true
+formas = [
+  { tipo = "circulo", x = 52, y = 61, r = 2.6, cor = "#8a2b3a" },
+  { tipo = "linha", pontos = [[62, 58], [62, 50]], largura = 1.4, cor = "#2b2b33" },
+  { tipo = "elipse", x = 60.5, y = 58.5, w = 4, h = 3, cor = "#2b2b33" },
+  { tipo = "linha", pontos = [[62, 50], [65, 52]], largura = 1.4, cor = "#2b2b33" },
+]
+
+[[item]]
+id = "rock"
+categoria = "boca"
+nome = "Grito de rock"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[40.0, 57], [40.3, 59.9], [41.0, 62.6], [42.2, 65.1], [43.8, 67.2], [45.7, 68.7], [47.8, 69.7], [50.0, 70.0], [52.2, 69.7], [54.3, 68.7], [56.2, 67.2], [57.8, 65.1], [59.0, 62.6], [59.7, 59.9], [60.0, 57]], cor = "#8a2b3a" },
+  { tipo = "elipse", x = 50, y = 66, w = 10, h = 5, cor = "#ff8fb1" },
+  { tipo = "retangulo", x = 42, y = 57, w = 16, h = 2.5, cor = "#ffffff" },
+]
+
+[[item]]
+id = "bochechas"
+categoria = "rosto"
+nome = "Bochechas"
+formas = [
+  { tipo = "elipse", x = 35, y = 55, w = 8, h = 5, cor = "#ff9ea8" },
+  { tipo = "elipse", x = 65, y = 55, w = 8, h = 5, cor = "#ff9ea8" },
+]
+
+[[item]]
+id = "sardas"
+categoria = "rosto"
+nome = "Sardas"
+formas = [
+  { tipo = "circulo", x = 34, y = 53, r = 0.9, cor = "#b06a3b" },
+  { tipo = "circulo", x = 37, y = 55, r = 0.9, cor = "#b06a3b" },
+  { tipo = "circulo", x = 36, y = 51, r = 0.9, cor = "#b06a3b" },
+  { tipo = "circulo", x = 66, y = 53, r = 0.9, cor = "#b06a3b" },
+  { tipo = "circulo", x = 63, y = 55, r = 0.9, cor = "#b06a3b" },
+  { tipo = "circulo", x = 64, y = 51, r = 0.9, cor = "#b06a3b" },
+]
+
+[[item]]
+id = "barba"
+categoria = "rosto"
+nome = "Barba"
+formas = [
+  { tipo = "poligono", pontos = [[27, 52], [33, 64], [42, 72], [50, 74], [58, 72], [67, 64], [73, 52], [70, 62], [62, 67], [56, 64], [44, 64], [38, 67], [30, 62]], cor = "$cabelo" },
+]
+
+[[item]]
+id = "cavanhaque"
+categoria = "rosto"
+nome = "Cavanhaque"
+formas = [
+  { tipo = "poligono", pontos = [[45, 66], [55, 66], [53, 73], [50, 75], [47, 73]], cor = "$cabelo" },
+  { tipo = "poligono", pontos = [[43, 56], [57, 56], [56, 58], [44, 58]], cor = "$cabelo" },
+]
+
+[[item]]
+id = "bigode"
+categoria = "rosto"
+nome = "Bigodão"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[50, 55], [56, 54], [63, 56], [67, 53], [66, 58], [58, 60], [50, 58], [42, 60], [34, 58], [33, 53], [37, 56], [44, 54]], cor = "$cabelo" },
+]
+
+[[item]]
+id = "raio"
+categoria = "rosto"
+nome = "Raio de rock"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[60, 36], [56, 46], [60, 46], [56, 57], [66, 44], [61, 44], [65, 36]], cor = "#3d7bff" },
+]
+
+[[item]]
+id = "palhaco"
+categoria = "rosto"
+nome = "Nariz de palhaço"
+divertido = true
+formas = [
+  { tipo = "circulo", x = 50, y = 53, r = 4.5, cor = "#ff3b3b" },
+  { tipo = "circulo", x = 48.5, y = 51.5, r = 1.2, cor = "#ffb3b3" },
+]
+
+[[item]]
+id = "redondos"
+categoria = "oculos"
+nome = "Redondos"
+formas = [
+  { tipo = "circulo", x = 41, y = 46, r = 7, cor = "#22222a", borda = 1.8 },
+  { tipo = "circulo", x = 59, y = 46, r = 7, cor = "#22222a", borda = 1.8 },
+  { tipo = "linha", pontos = [[48, 46], [52, 46]], largura = 1.8, cor = "#22222a" },
+]
+
+[[item]]
+id = "quadrados"
+categoria = "oculos"
+nome = "Quadrados"
+formas = [
+  { tipo = "retangulo", x = 33, y = 40, w = 16, h = 12, raio = 3, cor = "#22222a", borda = 1.8 },
+  { tipo = "retangulo", x = 51, y = 40, w = 16, h = 12, raio = 3, cor = "#22222a", borda = 1.8 },
+  { tipo = "linha", pontos = [[49, 45], [51, 45]], largura = 1.8, cor = "#22222a" },
+]
+
+[[item]]
+id = "escuros"
+categoria = "oculos"
+nome = "Escuros"
+formas = [
+  { tipo = "elipse", x = 41, y = 46, w = 17, h = 12, cor = "#22222a" },
+  { tipo = "elipse", x = 59, y = 46, w = 17, h = 12, cor = "#22222a" },
+  { tipo = "linha", pontos = [[33, 44], [67, 44]], largura = 2, cor = "#22222a" },
+]
+
+[[item]]
+id = "estrela"
+categoria = "oculos"
+nome = "Estrela do rock"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[41.0, 36.0], [43.6, 42.4], [50.5, 42.9], [45.3, 47.4], [46.9, 54.1], [41.0, 50.5], [35.1, 54.1], [36.7, 47.4], [31.5, 42.9], [38.4, 42.4]], cor = "#ff5ab4" },
+  { tipo = "poligono", pontos = [[59.0, 36.0], [61.6, 42.4], [68.5, 42.9], [63.3, 47.4], [64.9, 54.1], [59.0, 50.5], [53.1, 54.1], [54.7, 47.4], [49.5, 42.9], [56.4, 42.4]], cor = "#ff5ab4" },
+  { tipo = "poligono", pontos = [[41.0, 40.0], [42.6, 43.8], [46.7, 44.1], [43.6, 46.8], [44.5, 50.9], [41.0, 48.7], [37.5, 50.9], [38.4, 46.8], [35.3, 44.1], [39.4, 43.8]], cor = "#ffd84a" },
+  { tipo = "poligono", pontos = [[59.0, 40.0], [60.6, 43.8], [64.7, 44.1], [61.6, 46.8], [62.5, 50.9], [59.0, 48.7], [55.5, 50.9], [56.4, 46.8], [53.3, 44.1], [57.4, 43.8]], cor = "#ffd84a" },
+]
+
+[[item]]
+id = "coracao"
+categoria = "oculos"
+nome = "Coração"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[41.0, 44.2], [41.2, 43.4], [42.1, 41.8], [44.2, 40.5], [46.8, 40.5], [49.1, 42.2], [50.0, 44.8], [49.1, 47.5], [46.8, 50.1], [44.2, 52.4], [42.1, 54.5], [41.2, 56.0], [41.0, 56.6], [40.8, 56.0], [39.9, 54.5], [37.8, 52.4], [35.2, 50.1], [32.9, 47.5], [32.0, 44.8], [32.9, 42.2], [35.2, 40.5], [37.8, 40.5], [39.9, 41.8], [40.8, 43.4]], cor = "#ff3b6b" },
+  { tipo = "poligono", pontos = [[59.0, 44.2], [59.2, 43.4], [60.1, 41.8], [62.2, 40.5], [64.8, 40.5], [67.1, 42.2], [68.0, 44.8], [67.1, 47.5], [64.8, 50.1], [62.2, 52.4], [60.1, 54.5], [59.2, 56.0], [59.0, 56.6], [58.8, 56.0], [57.9, 54.5], [55.8, 52.4], [53.2, 50.1], [50.9, 47.5], [50.0, 44.8], [50.9, 42.2], [53.2, 40.5], [55.8, 40.5], [57.9, 41.8], [58.8, 43.4]], cor = "#ff3b6b" },
+  { tipo = "linha", pontos = [[48, 45], [52, 45]], largura = 1.8, cor = "#ff3b6b" },
+]
+
+[[item]]
+id = "monoculo"
+categoria = "oculos"
+nome = "Monóculo"
+divertido = true
+formas = [
+  { tipo = "circulo", x = 59, y = 46, r = 7, cor = "#f5c518", borda = 1.8 },
+  { tipo = "linha", pontos = [[65, 50], [70, 62], [68, 74]], largura = 0.9, cor = "#f5c518" },
+]
+
+[[item]]
+id = "bone"
+categoria = "chapeu"
+nome = "Boné"
+formas = [
+  { tipo = "elipse", x = 50, y = 24, w = 56, h = 26, cor = "#e04a4a" },
+  { tipo = "retangulo", x = 22, y = 24, w = 56, h = 8, cor = "#e04a4a" },
+  { tipo = "elipse", x = 66, y = 31, w = 34, h = 8, cor = "#b83434" },
+  { tipo = "circulo", x = 50, y = 11.5, r = 2.2, cor = "#b83434" },
+]
+
+[[item]]
+id = "gorro"
+categoria = "chapeu"
+nome = "Gorro"
+formas = [
+  { tipo = "retangulo", x = 24, y = 12, w = 52, h = 22, raio = 11, cor = "#2f8f9d" },
+  { tipo = "retangulo", x = 22, y = 26, w = 56, h = 9, raio = 4, cor = "#25717c" },
+  { tipo = "circulo", x = 50, y = 9, r = 6, cor = "#f0f0f5" },
+]
+
+[[item]]
+id = "fone"
+categoria = "chapeu"
+nome = "Fone de ouvido"
+formas = [
+  { tipo = "arco", x = 50, y = 46, w = 60, h = 64, de = 10, ate = 170, largura = 4, cor = "#22222a" },
+  { tipo = "retangulo", x = 19, y = 42, w = 10, h = 17, raio = 4, cor = "#22222a" },
+  { tipo = "retangulo", x = 71, y = 42, w = 10, h = 17, raio = 4, cor = "#22222a" },
+  { tipo = "retangulo", x = 21, y = 45, w = 4, h = 11, raio = 2, cor = "#5aaaff" },
+  { tipo = "retangulo", x = 75, y = 45, w = 4, h = 11, raio = 2, cor = "#5aaaff" },
+]
+
+[[item]]
+id = "laco"
+categoria = "chapeu"
+nome = "Laço"
+formas = [
+  { tipo = "poligono", pontos = [[62, 20], [52, 12], [52, 28]], cor = "#ff5a9a" },
+  { tipo = "poligono", pontos = [[62, 20], [72, 12], [72, 28]], cor = "#ff5a9a" },
+  { tipo = "circulo", x = 62, y = 20, r = 3, cor = "#e0407e" },
+]
+
+[[item]]
+id = "cowboy"
+categoria = "chapeu"
+nome = "Cowboy"
+formas = [
+  { tipo = "elipse", x = 50, y = 26, w = 78, h = 12, cor = "#8b5a2b" },
+  { tipo = "retangulo", x = 33, y = 8, w = 34, h = 19, raio = 7, cor = "#8b5a2b" },
+  { tipo = "retangulo", x = 33, y = 20, w = 34, h = 4, cor = "#5e3b1a" },
+]
+
+[[item]]
+id = "coroa"
+categoria = "chapeu"
+nome = "Coroa"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[30, 26], [30, 10], [38, 18], [44, 6], [50, 16], [56, 6], [62, 18], [70, 10], [70, 26]], cor = "#f5c518" },
+  { tipo = "circulo", x = 50, y = 21, r = 2.5, cor = "#e0407e" },
+  { tipo = "circulo", x = 38, y = 22, r = 1.8, cor = "#3d7bff" },
+  { tipo = "circulo", x = 62, y = 22, r = 1.8, cor = "#3ccf7a" },
+]
+
+[[item]]
+id = "cartola"
+categoria = "chapeu"
+nome = "Cartola"
+divertido = true
+formas = [
+  { tipo = "elipse", x = 50, y = 25, w = 62, h = 10, cor = "#22222a" },
+  { tipo = "retangulo", x = 35, y = 2, w = 30, h = 23, cor = "#22222a" },
+  { tipo = "retangulo", x = 35, y = 18, w = 30, h = 4, cor = "#e04a4a" },
+]
+
+[[item]]
+id = "pirata"
+categoria = "chapeu"
+nome = "Pirata"
+divertido = true
+formas = [
+  { tipo = "poligono", pontos = [[20, 28], [50, 6], [80, 28], [50, 22]], cor = "#22222a" },
+  { tipo = "circulo", x = 50, y = 17, r = 3, cor = "#ffffff" },
+]
+
+[[item]]
+id = "guitarra"
+categoria = "instrumento"
+nome = "Guitarra"
+formas = [
+  { tipo = "linha", pontos = [[70, 84], [97, 58]], largura = 4, cor = "#6b4226" },
+  { tipo = "retangulo", x = 94, y = 52, w = 6, h = 8, raio = 2, cor = "#2b2b33" },
+  { tipo = "circulo", x = 72, y = 80, r = 8, cor = "#e04a4a" },
+  { tipo = "circulo", x = 79, y = 90, r = 11, cor = "#e04a4a" },
+  { tipo = "retangulo", x = 72, y = 84, w = 9, h = 3, cor = "#22222a" },
+  { tipo = "circulo", x = 79, y = 90, r = 3, cor = "#22222a" },
+]
+
+[[item]]
+id = "violao"
+categoria = "instrumento"
+nome = "Violão"
+formas = [
+  { tipo = "linha", pontos = [[70, 84], [97, 58]], largura = 4, cor = "#3b2a1a" },
+  { tipo = "circulo", x = 72, y = 80, r = 8, cor = "#d19a5b" },
+  { tipo = "circulo", x = 80, y = 91, r = 11, cor = "#d19a5b" },
+  { tipo = "circulo", x = 76, y = 85, r = 3.5, cor = "#3b2a1a" },
+]
+
+[[item]]
+id = "microfone"
+categoria = "instrumento"
+nome = "Microfone"
+formas = [
+  { tipo = "linha", pontos = [[20, 98], [27, 79]], largura = 5, cor = "#22222a" },
+  { tipo = "circulo", x = 28, y = 75, r = 6, cor = "#9aa0b4" },
+  { tipo = "arco", x = 28, y = 75, w = 12, h = 12, de = 200, ate = 340, largura = 1.2, cor = "#6a6f80" },
+]
+
+[[item]]
+id = "baquetas"
+categoria = "instrumento"
+nome = "Baquetas"
+formas = [
+  { tipo = "linha", pontos = [[62, 98], [86, 70]], largura = 2.6, cor = "#e8c99a" },
+  { tipo = "linha", pontos = [[90, 98], [66, 70]], largura = 2.6, cor = "#d9b680" },
+  { tipo = "circulo", x = 86, y = 70, r = 2, cor = "#e8c99a" },
+  { tipo = "circulo", x = 66, y = 70, r = 2, cor = "#d9b680" },
+]
+
+[[item]]
+id = "teclado"
+categoria = "instrumento"
+nome = "Teclado"
+formas = [
+  { tipo = "retangulo", x = 14, y = 84, w = 72, h = 16, raio = 2, cor = "#f0f0f5" },
+  { tipo = "linha", pontos = [[22, 84], [22, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[30, 84], [30, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[38, 84], [38, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[46, 84], [46, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[54, 84], [54, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[62, 84], [62, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[70, 84], [70, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "linha", pontos = [[78, 84], [78, 100]], largura = 0.6, cor = "#9aa0b4" },
+  { tipo = "retangulo", x = 19.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+  { tipo = "retangulo", x = 27.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+  { tipo = "retangulo", x = 43.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+  { tipo = "retangulo", x = 51.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+  { tipo = "retangulo", x = 59.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+  { tipo = "retangulo", x = 75.8, y = 84, w = 4.4, h = 9, cor = "#22222a" },
+]
+
+[[item]]
+id = "notas"
+categoria = "instrumento"
+nome = "Notas musicais"
+divertido = true
+formas = [
+  { tipo = "circulo", x = 16, y = 30, r = 3, cor = "#f5c518" },
+  { tipo = "linha", pontos = [[18.6, 30], [18.6, 18], [23, 21]], largura = 1.4, cor = "#f5c518" },
+  { tipo = "circulo", x = 84, y = 22, r = 3, cor = "#ff6fb5" },
+  { tipo = "linha", pontos = [[86.6, 22], [86.6, 10], [91, 13]], largura = 1.4, cor = "#ff6fb5" },
+  { tipo = "circulo", x = 88, y = 40, r = 2.4, cor = "#5aaaff" },
+  { tipo = "linha", pontos = [[90.4, 40], [90.4, 31]], largura = 1.2, cor = "#5aaaff" },
+]

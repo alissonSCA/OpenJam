@@ -581,7 +581,7 @@ class App:
             return
         from .celebrate import Celebration, fanfare
         self.celebration = Celebration(outcome, time.perf_counter())
-        if outcome.personal:
+        if self.celebration.cheers:
             self.engine.play_sfx(fanfare(self.sr, self.celebration.big))
 
     # ---------------------------------------------------------------- desenho

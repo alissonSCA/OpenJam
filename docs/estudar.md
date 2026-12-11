@@ -1,7 +1,9 @@
 # Modo Estudar — exercícios com nível e backing track
 
-O menu tem duas abas: **Tocar** (a biblioteca de músicas) e **Estudar** (exercícios gerados pelo
-OpenJam). `F1` alterna; a escolha fica salva no perfil do aluno (ver [`atividades.md`](atividades.md)).
+O menu tem duas abas: **Tocar** (a biblioteca de músicas) e **Estudar** (as atividades do aluno).
+Os exercícios gerados pelo OpenJam, descritos aqui, chegam à aba Estudar como **pacotes por
+instrumento e nível** que o aluno importa com `F7` (`activities.builtin_packs()`), do mesmo jeito
+que uma atividade do professor. `F1` alterna; a escolha fica salva no perfil do aluno (ver [`atividades.md`](atividades.md)).
 
 ## Princípios
 
@@ -105,13 +107,14 @@ _vx("v-meu", "iniciante", "Título", "resumo", "objetivo", ["dica"], 80, "Dó Mi
 
 ## Atividades do professor
 
-Na mesma aba ficam as **atividades** que o professor envia em `.zip`, no topo da lista. Um
+Na mesma aba ficam as **atividades** que o professor envia em `.zip`. Um
 exercício de atividade pode ser um destes daqui, com ajustes (`id = "g-penta-la"`, `bpm = 70`),
 ou um exercício **novo**, descrito com os mesmos parâmetros de `_gx`/`_vx` (forma, tônica,
 acordes, estilo, figura, grupos; graus, durações, escala, tonalidades). Formato completo em
 [`atividades.md`](atividades.md).
 
-As listas mostram **★** com o recorde do aluno em cada exercício, na exigência atual.
+O recorde de um exercício é o mesmo no pacote do OpenJam e numa atividade que use o mesmo `id`
+(sem mudar o `bpm`).
 
 ## Ideias para depois
 

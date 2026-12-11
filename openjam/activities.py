@@ -323,6 +323,16 @@ class Activity:
         from .library import fold
         return all(w in fold(self.title + " " + self.teacher) for w in fold(query).split())
 
+    @property
+    def instruments(self) -> set[str]:
+        """Instrumentos dos itens tocáveis (a atividade aparece na aba desses instrumentos)."""
+        got = {i.instrument for i in self.items if i.playable}
+        return got or ({self.instrument} if self.instrument else set())
+
+    def for_instrument(self, instrument: str) -> bool:
+        ins = self.instruments
+        return not ins or instrument in ins
+
     def progress(self, store, profile: Optional[int] = None) -> tuple[int, int]:
         todo = [i for i in self.items if i.kind != "texto"]
         done = sum(1 for i in todo if i.status(store, profile)["done"])
@@ -787,13 +797,27 @@ def safe_extract(zip_path: str, dest: str) -> str:
 
 def import_zip(zip_path: str, store) -> Activity:
     """Importa a atividade para o aluno atual. Reimportar (mesmo id) atualiza os arquivos e
-    mantém o progresso."""
-    from .store import data_dir
+    mantém o progresso. `openjam:<id>` importa um pacote de exercícios do OpenJam."""
+    if zip_path.startswith(BUILTIN_PREFIX):
+        return import_builtin(zip_path[len(BUILTIN_PREFIX):], store)
     if store.current is None:
         raise ActivityError("escolha um aluno antes de importar")
     tmp = tempfile.mkdtemp(prefix="openjam-atividade-")
     try:
         safe_extract(zip_path, tmp)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return _install(tmp, store)
+
+
+def _install(tmp: str, store) -> Activity:
+    """Move uma atividade já extraída (pasta temporária) para os dados do aluno."""
+    from .store import data_dir
+    if store.current is None:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise ActivityError("escolha um aluno antes de importar")
+    try:
         act = load(tmp)
         dest = os.path.join(data_dir(), "atividades", str(store.current.id), act.id)
         old = {a for a, _p, _t in store.activities()}
@@ -814,6 +838,53 @@ def import_zip(zip_path: str, store) -> Activity:
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------- pacotes de exercícios do OpenJam
+BUILTIN_PREFIX = "openjam:"
+_BUILTIN_TEXT = {
+    "guitarra": {"iniciante": "Primeiras escalas: pentatônicas, maior aberta e palhetada "
+                              "alternada, em semínimas.",
+                 "intermediario": "Sequências, escala blues, menor natural e modo dórico, em "
+                                  "colcheias.",
+                 "avancado": "Grupos de 4, 3 notas por corda, arpejos e menor harmônica."},
+    "voz": {"iniciante": "Notas longas, escala de 5 notas e terças.",
+            "intermediario": "Arpejos, escala maior e menor, quintas e oitavas.",
+            "avancado": "Agilidade (9 notas), salto de oitava e escala cromática."},
+}
+
+
+def builtin_packs() -> list[dict]:
+    """Os exercícios do OpenJam, agrupados por instrumento e nível, como atividades que o
+    aluno importa se quiser (a aba Estudar mostra só o que foi importado)."""
+    from .exercises import exercises_for
+    out = []
+    for inst, iname in (("guitarra", "guitarra"), ("voz", "canto")):
+        for lvl in LEVEL_ORDER:
+            exs = exercises_for(inst, lvl)
+            out.append({"key": f"{inst}-{lvl}", "path": BUILTIN_PREFIX + f"{inst}-{lvl}",
+                        "id": f"openjam-{inst}-{lvl}",
+                        "titulo": f"Exercícios de {iname} — {LEVEL_NAMES[lvl]}",
+                        "professor": "OpenJam", "instrumento": inst, "nivel": lvl,
+                        "descricao": _BUILTIN_TEXT[inst][lvl], "ids": [e.id for e in exs]})
+    return out
+
+
+def builtin_manifest(pack: dict) -> str:
+    head = {"id": pack["id"], "titulo": pack["titulo"], "professor": pack["professor"],
+            "instrumento": pack["instrumento"], "descricao": pack["descricao"], "meta": 70}
+    return dump_manifest(head, [{"tipo": "exercicio", "id": i} for i in pack["ids"]])
+
+
+def import_builtin(key: str, store) -> Activity:
+    pack = next((p for p in builtin_packs() if p["key"] == key), None)
+    if pack is None:
+        raise ActivityError(f"não existe o pacote {key} "
+                            f"({', '.join(p['key'] for p in builtin_packs())})")
+    tmp = tempfile.mkdtemp(prefix="openjam-atividade-")
+    with open(os.path.join(tmp, MANIFEST), "w", encoding="utf-8") as f:
+        f.write(builtin_manifest(pack))
+    return _install(tmp, store)
 
 
 def load_all(store) -> list[Activity]:

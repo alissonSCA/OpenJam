@@ -175,35 +175,52 @@ def test_transpor_exercicio_refaz_o_acompanhamento():
     app.draw(5.0)                                            # mostra o acorde (Si)
 
 
-def test_menu_estudar_lista_exercicios_por_instrumento_e_nivel():
-    from openjam.menu import Menu
-    pygame.init()
-    m = Menu([], [])
-    m.set_mode("estudar")
-    m.set_instrument(1)                                      # guitarra
-    assert m.items and all(e.instrument == "guitarra" for e in m.items)
-    n_all = len(m.items)
-    m.handle_key(pygame.K_TAB)                               # TAB: só Iniciante
-    assert m.items and all(e.level == "iniciante" for e in m.items) and len(m.items) < n_all
-    m.handle_key(pygame.K_TAB); m.handle_key(pygame.K_TAB); m.handle_key(pygame.K_TAB)
-    assert len(m.items) == n_all                             # volta para "todos"
-    m.type_text("12 compassos")
-    assert [e.id for e in m.items] == ["g-blues-la"]
-    assert m.handle_key(pygame.K_RETURN) == "play" and m.selected.build().voices
-    m.handle_key(pygame.K_ESCAPE)
-    m.set_instrument(0)                                      # voz
-    assert m.items and all(e.instrument == "voz" for e in m.items)
-    # desenha o painel (guitarra com braço; voz com as notas) sem erro
-    m.init_fonts()
-    screen = pygame.Surface((1280, 720))
-    m.draw(screen)
-    m.set_instrument(1); m.draw(screen)
-    # F1 volta para as músicas, e o modo fica salvo
-    m.handle_key(pygame.K_F1)
-    assert m.mode == "tocar"
+def test_menu_estudar_mostra_so_atividades_e_pacotes_do_openjam(tmp_path, monkeypatch):
+    """A aba Estudar mostra só as atividades importadas; os exercícios do OpenJam viram
+    pacotes (por instrumento e nível) que o aluno importa se quiser."""
+    from openjam import activities as A
     from openjam import settings
-    assert settings.get("modo") == "tocar"
-    assert Menu([], []).mode == "tocar"
+    from openjam import store as S
+    from openjam.menu import Menu
+    monkeypatch.setenv("OPENJAM_DATA", str(tmp_path))
+    monkeypatch.setenv("OPENJAM_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    S.reset_for_tests()
+    try:
+        st = S.get()
+        st.use(st.create_profile("Ana").id)
+        pygame.init()
+        screen = pygame.Surface((1280, 720))
+        m = Menu([], [], store=st)
+        m.init_fonts()
+        m.set_mode("estudar")
+        m.set_instrument(1)                                  # guitarra
+        assert m.items == []                                 # nada importado: lista limpa
+        m.draw(screen)
+        packs = A.builtin_packs()
+        assert len(packs) == 6 and sum(len(p["ids"]) for p in packs) == 22
+        m.handle_key(pygame.K_F7)                            # importar: pacotes no fim
+        keys = [i["path"] for i in m.picker]
+        assert keys[0] == "openjam:guitarra-iniciante"       # do instrumento atual primeiro
+        m.draw(screen)
+        m.picker_sel = keys.index("openjam:guitarra-intermediario")
+        m.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert m.picker is None and [a.title for a in m.items] == \
+            ["Exercícios de guitarra — Intermediário"]
+        m.set_instrument(0)                                  # voz: a de guitarra não aparece
+        assert m.items == []
+        m.set_instrument(1)
+        m.handle_key(pygame.K_RETURN)                        # abre o roteiro
+        assert [it.exercise.id for it in m.items] == \
+            ["g-penta-la-3", "g-blues-la", "g-menor-la", "g-dorico-mi"]
+        assert m.handle_key(pygame.K_RETURN) == "play" and m.selected.build().voices
+        m.draw(screen)                                       # painel com o braço
+        assert m.selected.record_key() == ("ex:g-penta-la-3", "")   # mesmo recorde de sempre
+        m.handle_key(pygame.K_ESCAPE)
+        m.handle_key(pygame.K_F1)
+        assert m.mode == "tocar" and settings.get("modo") == "tocar"
+    finally:
+        S.reset_for_tests()
 
 
 def test_linha_de_comando_lista_exercicios(capsys):

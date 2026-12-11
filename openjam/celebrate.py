@@ -54,6 +54,8 @@ class Celebration:
         n = 0
         if outcome.personal:
             n = 260 if self.big else 150
+        elif outcome.goal_reached_now:
+            n = 150
         # partícula: x (0..1), atraso, velocidade, deriva, tamanho, cor, giro
         self.parts = [(rnd.random(), rnd.random() * (1.2 if self.big else 0.6),
                        rnd.uniform(160, 330), rnd.uniform(-60, 60), rnd.uniform(5, 11),
@@ -62,6 +64,11 @@ class Celebration:
     @property
     def is_record(self) -> bool:
         return self.o.personal
+
+    @property
+    def cheers(self) -> bool:
+        """Tem comemoração (recorde ou meta da semana batida agora)?"""
+        return self.o.personal or self.o.goal_reached_now
 
     def lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         """(texto, cor, destaque) — as linhas sob as notas, na tela de resultado."""
@@ -100,14 +107,24 @@ class Celebration:
         if o.practice_seconds >= 60:
             out.append((f"Você já praticou isto por {fmt_minutes(o.practice_seconds)}",
                         (150, 210, 160), False))
+        if o.goal_min:
+            wk = int(o.week_after // 60)
+            if o.goal_reached_now:
+                out.append((f"Meta da semana batida: {wk} de {o.goal_min} min!",
+                            (90, 210, 120), True))
+            elif wk < o.goal_min:
+                out.append((f"Meta da semana: {wk} de {o.goal_min} min", (150, 210, 160), False))
+        if o.streak_days >= 2:
+            out.append((f"{o.streak_days} dias seguidos praticando", (255, 170, 70), False))
         return out
 
     def draw_banner(self, s: pygame.Surface, font, center_x: float, y: float, now: float):
-        if not self.o.personal:
+        if not self.cheers:
             return
         dt = now - self.t0
         scale = 1.0 + 0.06 * math.sin(dt * 5.0) if dt < 6 else 1.0
-        text = "NOVO RECORDE DA MÁQUINA!" if self.big else "NOVO RECORDE!"
+        text = ("NOVO RECORDE DA MÁQUINA!" if self.big else "NOVO RECORDE!" if self.o.personal
+                else "META DA SEMANA!")
         surf = font.render(text, True, GOLD)
         if scale != 1.0:
             surf = pygame.transform.smoothscale(
