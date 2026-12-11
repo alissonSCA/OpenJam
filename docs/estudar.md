@@ -1,7 +1,7 @@
 # Modo Estudar — exercícios com nível e backing track
 
 O menu tem duas abas: **Tocar** (a biblioteca de músicas) e **Estudar** (exercícios gerados pelo
-OpenJam). `F1` alterna; a escolha fica salva (`"modo"` em `~/.config/openjam/config.json`).
+OpenJam). `F1` alterna; a escolha fica salva no perfil do aluno (ver [`atividades.md`](atividades.md)).
 
 ## Princípios
 
