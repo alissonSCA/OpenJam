@@ -4,8 +4,31 @@
 
 ## O avatar
 
-Na tela "Quem vai estudar?", `N` cria um aluno e `F2` edita. O editor tem o nome, a meta
-semanal e o avatar, parte por parte:
+Na tela "Quem vai estudar?", `N` cria um aluno e `F2` edita. O editor tem o nome, o código, a
+meta semanal e o avatar, parte por parte.
+
+### Traços
+
+A linha **Traço** escolhe quem desenha o avatar. Cada aluno escolhe o seu:
+
+| traço | peças | licença |
+|---|---|---|
+| **OpenJam** | o desenho do próprio OpenJam (tabela abaixo) | MIT |
+| **Open Peeps** | 48 cabeças/cabelos, 30 expressões, 16 barbas, 8 acessórios, 2 máscaras; cores de pele, roupa e cabelo | CC0, de Pablo Stanley |
+| **Adventurer** | 45 cabelos, 26 olhos, 30 bocas, 15 sobrancelhas, 5 óculos, 6 brincos, 4 detalhes; cores de cabelo e pele | CC BY 4.0, de Lisa Wischofsky |
+| **Micah** | 8 cabelos, 5 olhos, 8 bocas, 4 sobrancelhas, 3 narizes, 3 roupas, barbas, óculos, brincos; 13 cores de cabelo, roupa, óculos… | CC BY 4.0, de Micah Lanier |
+
+![traços](../exemplos/preview_tracos.png)
+
+- Os traços Open Peeps, Adventurer e Micah vêm do [DiceBear](https://www.dicebear.com) e são
+  desenhados pelos pacotes `dicebear-core`, `dicebear-styles` e `resvg-py` (estão no
+  `requirements.txt` e instalam só com pip, em Linux, Windows e macOS). Sem eles, só o traço
+  OpenJam aparece, e quem já tinha escolhido outro traço é desenhado no do OpenJam.
+- As linhas de peças e de cores mudam com o traço. **Fundo** e **Instrumento** valem para todos.
+- As escolhas de cada traço ficam guardadas: dá para experimentar outro traço e voltar sem perder
+  nada.
+- O editor mostra o crédito do traço ("Traço: Adventurer, de Lisa Wischofsky (CC BY 4.0)").
+- No traço OpenJam, as peças são estas:
 
 | linha | opções |
 |---|---|
@@ -23,7 +46,8 @@ semanal e o avatar, parte por parte:
 ![editor](../exemplos/preview_editor_avatar.png)
 
 `↑ ↓` escolhem a linha. `← →` trocam a opção, e as miniaturas embaixo mostram como fica cada
-uma. `R` sorteia um avatar. `SHIFT+R` faz um **sorteio maluco**.
+uma. `R` sorteia um avatar no traço escolhido. No traço OpenJam, `SHIFT+R` faz um **sorteio
+maluco**.
 
 Há os dois estilos. Uma parte dos itens é **sóbria**, para quem quer um avatar discreto. Outra
 parte é **divertida**: moicano, olhos de estrela, bigodão, óculos de coração, coroa, língua de
@@ -67,6 +91,10 @@ se quiser, imagens PNG. Para instalar, use uma destas formas:
 
 O pacote fica em `~/.local/share/openjam/avatar_itens/<id>/` e vale para todos os alunos da
 máquina. Instalar de novo um pacote com o mesmo `id` o atualiza.
+
+Os pacotes de itens valem para o traço OpenJam. Os **instrumentos** (adesivos no canto) valem
+para todos os traços. Um item de época para um traço do DiceBear (um gorro no Open Peeps, por
+exemplo) é uma imagem com `caixa`, posicionada para aquele traço.
 
 **Itens da época:** com `periodo = { de = "12-01", ate = "01-06" }` (no pacote ou num item), o
 item só aparece para escolher nesse período, e o período pode virar o ano. Quem já está usando o

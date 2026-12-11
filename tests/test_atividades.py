@@ -406,6 +406,8 @@ def test_tela_de_perfis(st):
     assert ps.editor.key == "meta"
     key(pygame.K_RIGHT)                                                  # meta: 60 → 90
     assert ps.editor.goal == 90
+    key(pygame.K_DOWN)                                                   # traço
+    assert ps.editor.key == "traco"
     key(pygame.K_DOWN); key(pygame.K_RIGHT)                              # fundo
     for _ in range(3):
         key(pygame.K_DOWN)
@@ -817,3 +819,50 @@ def test_turma_pela_linha_de_comando(tmp_path, st, capsys):
     out = capsys.readouterr().out
     assert "Esta semana" in out and "Este mês" in out and "15 min" in out
     casa.close()
+
+
+def test_tracos_do_dicebear(st):
+    import copy
+    import random
+    from openjam import avatar as AV
+    from openjam import tracos as T
+    from openjam.avatar_editor import ProfileEditor
+    pygame.init()
+    assert T.available()
+    assert [t for t, _n in AV.tracos()] == ["openjam", "open-peeps", "adventurer", "micah"]
+    assert "Pablo Stanley" in T.credit("open-peeps") and "CC BY 4.0" in T.credit("micah")
+    for tr, _n in T.STYLES:
+        a = AV.random_avatar(rnd=random.Random(1), traco=tr)
+        a["instrumento"] = "base/guitarra"
+        img = AV.render(a, 64)
+        assert img.get_size() == (64, 64) and img.get_at((32, 32)).a == 255
+        c = T.normalize(tr, {"partes": {"naoexiste": "x"}, "cores": {"skin": "zzzzzz"}})
+        assert set(c["partes"]) == {p for p, _l, _o, _v in T.parts(tr)}
+    # editor: trocar de traço, mexer, voltar — cada traço guarda as próprias escolhas
+    p = st.create_profile("Ana")
+    ed = ProfileEditor(st, p, random.Random(3))
+    K = lambda k, m=0: ed.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=m))
+    ed.row = [k for k, _n in ed.rows].index("traco")
+    K(pygame.K_RIGHT)
+    assert ed.traco == "open-peeps" and "db:head" in [k for k, _n in ed.rows]
+    ed.row = [k for k, _n in ed.rows].index("db:head")
+    before = ed.value()
+    K(pygame.K_RIGHT)
+    head = ed.value()
+    assert head != before and ed.label("db:head", head).startswith("Opção")
+    ed.row = [k for k, _n in ed.rows].index("traco")
+    K(pygame.K_LEFT)                                    # volta ao OpenJam
+    assert ed.traco == "openjam" and "cabelo" in [k for k, _n in ed.rows]
+    K(pygame.K_RIGHT)
+    assert ed.traco == "open-peeps" and ed._db()["partes"]["head"] == head
+    saved = K(pygame.K_RETURN) if False else ed.save()
+    assert saved.avatar["traco"] == "open-peeps"
+    # sem os pacotes do DiceBear: desenha no traço do OpenJam, sem quebrar
+    T._ok = False
+    try:
+        assert AV.tracos() == [AV.TRACO_OPENJAM]
+        AV._cache.clear()
+        assert AV.render(saved.avatar, 48).get_size() == (48, 48)
+    finally:
+        T._ok = None
+        AV._cache.clear()

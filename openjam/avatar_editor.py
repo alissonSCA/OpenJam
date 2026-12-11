@@ -1,7 +1,11 @@
 """Editor do aluno: nome, avatar (parte por parte) e meta semanal de prática.
 
+O avatar tem um TRAÇO: o do OpenJam ou um do DiceBear (Open Peeps, Adventurer, Micah — ver
+tracos.py). As linhas de peças e cores mudam conforme o traço; o fundo e o instrumento valem
+para todos. As escolhas de cada traço ficam guardadas: voltar a um traço recupera o que era.
+
 Teclas:
-  ↑ ↓          escolher a linha (nome, código, meta, fundo, pele, cabelo…)
+  ↑ ↓          escolher a linha (nome, código, meta, traço, fundo, cabelo…)
   ← →          trocar a opção da linha (ou clique nas miniaturas)
   ENTER        no nome/código: editar; nas outras linhas: salvar
 
@@ -13,6 +17,7 @@ digita aqui o código que o professor passou, para a entrega atualizar o perfil 
 """
 from __future__ import annotations
 
+import copy
 import random
 import time
 from typing import Optional
@@ -25,9 +30,14 @@ from .store import WEEKLY_GOALS, Profile, Store
 
 JAM = (240, 192, 32)
 
-ROWS = ([("nome", "Nome"), ("codigo", "Código do aluno"), ("meta", "Meta semanal"), ("fundo", "Fundo"), ("pele", "Pele"),
-         ("camiseta", "Camiseta"), ("cabelo", "Cabelo"), ("cor_cabelo", "Cor do cabelo")]
-        + [(c, n) for c, n, _o in AV.CATEGORIES if c != "cabelo"])
+TOP_ROWS = [("nome", "Nome"), ("codigo", "Código do aluno"), ("meta", "Meta semanal"),
+            ("traco", "Traço"), ("fundo", "Fundo")]
+OPENJAM_ROWS = ([("pele", "Pele"), ("camiseta", "Camiseta"), ("cabelo", "Cabelo"),
+                 ("cor_cabelo", "Cor do cabelo")]
+                + [(c, n) for c, n, _o in AV.CATEGORIES if c not in ("cabelo", "instrumento")])
+END_ROWS = [("instrumento", "Instrumento")]
+ROWS = TOP_ROWS + OPENJAM_ROWS + END_ROWS          # as linhas do traço OpenJam
+VISIBLE_ROWS = 15
 
 
 class ProfileEditor:
@@ -49,6 +59,7 @@ class ProfileEditor:
             self.goal = 60
             self.code = ""                            # gerado ao salvar (ou o do professor)
         self.row = 0
+        self.scroll = 0
         self.editing = "nome" if profile is None else None   # campo de texto sendo editado
         self.error = ""
         self._thumb_rects: list = []
@@ -56,13 +67,47 @@ class ProfileEditor:
 
     # -------------------------------------------------------------- opções
     @property
+    def traco(self) -> str:
+        t = self.avatar.get("traco") or "openjam"
+        return t if t in dict(AV.tracos()) else "openjam"
+
+    @property
+    def rows(self) -> list[tuple[str, str]]:
+        if self.traco == "openjam":
+            return ROWS
+        from . import tracos as T
+        mid = ([("db:" + c, n) for c, n, _o, _v in T.parts(self.traco)]
+               + [("dbc:" + k, n) for k, n, _v in T.colors(self.traco)])
+        return TOP_ROWS + mid + END_ROWS
+
+    @property
     def key(self) -> str:
-        return ROWS[self.row][0]
+        rows = self.rows
+        self.row = min(self.row, len(rows) - 1)
+        return rows[self.row][0]
+
+    def _db(self) -> dict:
+        """Escolhas do aluno no traço atual do DiceBear."""
+        from . import tracos as T
+        d = self.avatar.setdefault("dicebear", {})
+        d[self.traco] = T.normalize(self.traco, d.get(self.traco))
+        return d[self.traco]
 
     def options(self, key: Optional[str] = None) -> list:
         key = key or self.key
         if key == "meta":
             return [g for g, _n in WEEKLY_GOALS]
+        if key == "traco":
+            return [t for t, _n in AV.tracos()]
+        if key.startswith("db:"):
+            from . import tracos as T
+            for c, _n, opt, variants in T.parts(self.traco):
+                if c == key[3:]:
+                    return ([None] if opt else []) + variants
+            return []
+        if key.startswith("dbc:"):
+            from . import tracos as T
+            return next((v for k, _n, v in T.colors(self.traco) if k == key[4:]), [])
         if key in AV.PALETTES:
             return list(range(len(AV.PALETTES[key])))
         if key in AV.CATEGORY_IDS:
@@ -81,14 +126,36 @@ class ProfileEditor:
             return self.name
         if key == "codigo":
             return self.code
+        if key == "traco":
+            return self.traco
+        if key.startswith("db:"):
+            return self._db()["partes"].get(key[3:])
+        if key.startswith("dbc:"):
+            return self._db()["cores"].get(key[4:])
         return self.avatar.get(key)
 
-    def set_value(self, v, key: Optional[str] = None):
+    def set_value(self, v, key: Optional[str] = None, avatar: Optional[dict] = None):
+        """Muda uma opção (no avatar do editor ou numa cópia, para as miniaturas)."""
         key = key or self.key
+        a = self.avatar if avatar is None else avatar
         if key == "meta":
             self.goal = v
+        elif key == "traco":
+            a["traco"] = v
+            if v != "openjam":
+                from . import tracos as T
+                a.setdefault("dicebear", {})[v] = T.normalize(v, a.get("dicebear", {}).get(v))
+        elif key.startswith("db:") or key.startswith("dbc:"):
+            from . import tracos as T
+            tr = a.get("traco")
+            d = a.setdefault("dicebear", {})
+            d[tr] = T.normalize(tr, d.get(tr))
+            if key.startswith("db:"):
+                d[tr]["partes"][key[3:]] = v
+            else:
+                d[tr]["cores"][key[4:]] = v
         else:
-            self.avatar[key] = v
+            a[key] = v
 
     def step(self, d: int):
         opts = self.options()
@@ -108,13 +175,23 @@ class ProfileEditor:
         if key == "meta":
             name = dict(WEEKLY_GOALS)[v]
             return name if not v else f"{name}: {v} min por semana"
+        if key == "traco":
+            return dict(AV.tracos()).get(v, v)
+        if key.startswith("db:") or key.startswith("dbc:"):
+            opts = self.options(key)
+            if v is None:
+                return "Nenhum"
+            i = opts.index(v) + (0 if None in opts else 1) if v in opts else 1
+            n = len([o for o in opts if o is not None])
+            return f"{'Opção' if key.startswith('db:') else 'Cor'} {i} de {n}"
         if key in AV.PALETTES:
             return AV.PALETTES[key][v][1]
         it = self.cat.get(v)
         return it.name if it else "Nenhum"
 
     def randomize(self, crazy: bool = False):
-        self.avatar = AV.random_avatar(self.cat, self.rnd, fun_chance=0.9 if crazy else 0.25)
+        self.avatar = AV.random_avatar(self.cat, self.rnd, fun_chance=0.9 if crazy else 0.25,
+                                       traco=self.traco, keep=self.avatar)
 
     # -------------------------------------------------------------- salvar
     def save(self) -> Optional[Profile]:
@@ -164,7 +241,7 @@ class ProfileEditor:
                         self.error = "Digite um nome"
                     else:
                         self.editing = None
-                        self.row = ROWS.index((field, dict(ROWS)[field])) + 1
+                        self.row = [k for k, _n in self.rows].index(field) + 1
                 elif ev.key == pygame.K_ESCAPE:
                     if field == "nome" and self.profile is None and not self.name.strip():
                         return "cancelar"
@@ -184,9 +261,9 @@ class ProfileEditor:
                     return None
                 return self.save()
             if k == pygame.K_UP:
-                self.row = (self.row - 1) % len(ROWS)
+                self.row = (self.row - 1) % len(self.rows)
             elif k == pygame.K_DOWN:
-                self.row = (self.row + 1) % len(ROWS)
+                self.row = (self.row + 1) % len(self.rows)
             elif k == pygame.K_LEFT:
                 self.step(-1)
             elif k == pygame.K_RIGHT:
@@ -197,8 +274,8 @@ class ProfileEditor:
             for r, i in self._row_rects:
                 if r.collidepoint(ev.pos):
                     self.row = i
-                    if ROWS[i][0] in ("nome", "codigo"):
-                        self.editing = ROWS[i][0]
+                    if self.rows[i][0] in ("nome", "codigo"):
+                        self.editing = self.rows[i][0]
                     return None
             for r, v in self._thumb_rects:
                 if r.collidepoint(ev.pos):
@@ -224,15 +301,30 @@ class ProfileEditor:
         s.blit(big, (ax, ay))
         nm = fonts["name"].render(self.name or "…", True, TEXT)
         s.blit(nm, (ax + 130 - nm.get_width() / 2, ay + 272))
-        tip = fonts["small"].render("R sortear  ·  SHIFT+R sortear maluco", True, MUTED)
+        tip = fonts["small"].render("R sortear" + ("  ·  SHIFT+R sortear maluco"
+                                                   if self.traco == "openjam" else ""),
+                                    True, MUTED)
         s.blit(tip, (ax + 130 - tip.get_width() / 2, ay + 306))
+        if self.traco != "openjam":
+            from . import tracos as T
+            cr = fonts["tiny"].render("Traço: " + T.credit(self.traco), True, MUTED)
+            s.blit(cr, (ax + 130 - cr.get_width() / 2, ay + 330))
 
         # linhas
         x0, y0 = box.left + 380, box.top + 74
         rw, rh = box.right - 30 - x0, 31
         self._row_rects = []
-        for i, (key, name) in enumerate(ROWS):
-            r = pygame.Rect(x0, y0 + i * rh, rw, rh - 4)
+        rows = self.rows
+        self.row = min(self.row, len(rows) - 1)
+        if self.row < self.scroll:
+            self.scroll = self.row
+        elif self.row >= self.scroll + VISIBLE_ROWS:
+            self.scroll = self.row - VISIBLE_ROWS + 1
+        self.scroll = max(0, min(self.scroll, len(rows) - VISIBLE_ROWS))
+        for i, (key, name) in enumerate(rows):
+            if not self.scroll <= i < self.scroll + VISIBLE_ROWS:
+                continue
+            r = pygame.Rect(x0, y0 + (i - self.scroll) * rh, rw, rh - 4)
             sel = i == self.row
             if sel:
                 pygame.draw.rect(s, (40, 46, 68), r, border_radius=8)
@@ -263,16 +355,25 @@ class ProfileEditor:
                 tr.midright = (r.right - 10, r.centery)
                 pygame.draw.rect(s, (255, 120, 120), tr, border_radius=9)
                 s.blit(tag, (tr.left + 7, tr.centery - tag.get_height() / 2))
-            if key in AV.PALETTES:
+            swatch = (AV._hex(AV.PALETTES[key][v][0]) if key in AV.PALETTES else
+                      AV._hex("#" + v) if key.startswith("dbc:") and v else None)
+            if swatch:
                 sw = pygame.Rect(0, 0, 18, 18)
                 sw.midright = (r.right - 12, r.centery)
-                pygame.draw.rect(s, AV._hex(AV.PALETTES[key][v][0]), sw, border_radius=9)
+                pygame.draw.rect(s, swatch, sw, border_radius=9)
             self._row_rects.append((r, i))
+        if len(rows) > VISIBLE_ROWS:                     # barrinha de rolagem
+            track = pygame.Rect(box.right - 22, y0, 4, VISIBLE_ROWS * rh - 4)
+            pygame.draw.rect(s, (52, 58, 78), track, border_radius=2)
+            hh = track.height * VISIBLE_ROWS / len(rows)
+            yy = track.top + (track.height - hh) * self.scroll / (len(rows) - VISIBLE_ROWS)
+            pygame.draw.rect(s, JAM, (track.left, yy, 4, hh), border_radius=2)
 
         # miniaturas das opções da linha escolhida
         self._thumb_rects = []
         key = self.key
-        if key in AV.CATEGORY_IDS or key in AV.PALETTES:
+        if key in AV.CATEGORY_IDS or key in AV.PALETTES or key in ("traco",) \
+                or key.startswith("db:") or key.startswith("dbc:"):
             opts = self.options()
             cur = self.value()
             n = 9
@@ -283,8 +384,8 @@ class ProfileEditor:
             tx = box.left + 50
             ty = box.bottom - 96
             for j, v in enumerate(shown):
-                a = dict(self.avatar)
-                a[key] = v
+                a = copy.deepcopy(self.avatar)
+                self.set_value(v, key, a)
                 img = AV.render(a, ts, self.cat)
                 r = pygame.Rect(tx + j * (ts + 12), ty, ts, ts)
                 s.blit(img, r)

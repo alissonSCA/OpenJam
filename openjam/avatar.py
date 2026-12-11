@@ -293,11 +293,22 @@ def is_pack_zip(path: str) -> bool:
 def default_avatar() -> dict:
     return {"fundo": 0, "pele": 1, "camiseta": 0, "cor_cabelo": 1, "cabelo": "base/curto",
             "olhos": "base/normais", "boca": "base/sorriso", "rosto": None, "oculos": None,
-            "chapeu": None, "instrumento": None}
+            "chapeu": None, "instrumento": None, "traco": "openjam", "dicebear": {}}
+
+
+TRACO_OPENJAM = ("openjam", "OpenJam")
+
+
+def tracos() -> list[tuple[str, str]]:
+    """Traços que este computador consegue desenhar: o do OpenJam e os do DiceBear
+    (se dicebear-core, dicebear-styles e resvg-py estiverem instalados)."""
+    from . import tracos as T
+    return [TRACO_OPENJAM] + (list(T.STYLES) if T.available() else [])
 
 
 def random_avatar(cat: Optional[Catalog] = None, rnd: Optional[random.Random] = None,
-                  today: Optional[datetime.date] = None, fun_chance: float = 0.25) -> dict:
+                  today: Optional[datetime.date] = None, fun_chance: float = 0.25,
+                  traco: str = "openjam", keep: Optional[dict] = None) -> dict:
     """Avatar sorteado. `fun_chance`: chance de cada parte ser um item "divertido"
     (0 = só itens sóbrios; 1 = só divertidos, quando houver)."""
     cat = cat or catalog()
@@ -317,6 +328,15 @@ def random_avatar(cat: Optional[Catalog] = None, rnd: Optional[random.Random] = 
         fun = [o for o in real if cat.items[o].fun]
         pool = fun if fun and (not sober or rnd.random() < fun_chance) else sober
         a[c] = rnd.choice(pool) if pool else None
+    a["traco"] = traco
+    a["dicebear"] = dict((keep or {}).get("dicebear") or {})
+    if traco != "openjam":
+        from . import tracos as T
+        a["dicebear"][traco] = T.random_choice(traco, rnd)
+        if keep:      # sorteio num traço do DiceBear: as escolhas do traço OpenJam ficam
+            for key in list(PALETTES) + CATEGORY_IDS:
+                if key not in ("fundo", "instrumento") and key in keep:
+                    a[key] = keep[key]
     return a
 
 
@@ -327,6 +347,8 @@ def normalize(a: Optional[dict]) -> dict:
     for k, p in PALETTES.items():
         if not isinstance(out[k], int) or not 0 <= out[k] < len(p):
             out[k] = 0
+    if not isinstance(out.get("dicebear"), dict):
+        out["dicebear"] = {}
     return out
 
 
@@ -399,6 +421,16 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
     ss = 2                                               # desenha em dobro e reduz (suaviza)
     S = size * ss
     k = S / 100.0
+    traco = a.get("traco") or "openjam"
+    if traco != "openjam":
+        from . import tracos as T
+        if T.available() and traco in T.NAMES:
+            try:
+                out = _render_dicebear(a, traco, S, k, cat, size, ring)
+                _cache[key] = out
+                return out
+            except Exception as e:                    # traço com problema: cai no do OpenJam
+                print(f"Aviso: avatar no traço {traco}:", e)
     surf = pygame.Surface((S, S), pygame.SRCALPHA)
     skin = _hex(SKIN[a["pele"]][0])
     tokens = {"pele": skin, "pele_sombra": tuple(int(c * 0.8) for c in skin),
@@ -440,6 +472,31 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
     _cache[key] = out
     if len(_cache) > 200:
         _cache.pop(next(iter(_cache)))
+    return out
+
+
+def _render_dicebear(a: dict, traco: str, S: int, k: float, cat: Catalog, size: int, ring):
+    """Avatar num traço do DiceBear + o instrumento (adesivo) e o anel, como no do OpenJam."""
+    import pygame
+
+    from . import tracos as T
+    bg = BACKGROUND[a["fundo"]][0].lstrip("#")
+    surf = T.render(traco, (a.get("dicebear") or {}).get(traco), bg, S).convert_alpha() \
+        if pygame.display.get_surface() else T.render(traco, (a.get("dicebear") or {})
+                                                      .get(traco), bg, S)
+    out = pygame.Surface((S, S), pygame.SRCALPHA)
+    out.blit(surf, (0, 0))
+    mask = pygame.Surface((S, S), pygame.SRCALPHA)
+    pygame.draw.circle(mask, (255, 255, 255, 255), (S / 2, S / 2), S / 2)
+    out.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    it = cat.get(a.get("instrumento"))
+    if it is not None:
+        _draw_shapes(out, it.shapes, k, {"pele": (0, 0, 0), "pele_sombra": (0, 0, 0),
+                                         "cabelo": (0, 0, 0), "camiseta": (0, 0, 0)})
+        _blit_image(out, it, k, S)
+    out = pygame.transform.smoothscale(out, (size, size))
+    if ring is not None:
+        out = _with_ring(out, size, *ring)
     return out
 
 
