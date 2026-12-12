@@ -199,7 +199,7 @@ def test_menu_estudar_mostra_so_atividades_e_pacotes_do_openjam(tmp_path, monkey
         m.draw(screen)
         packs = A.builtin_packs()
         # guitarra e canto (3 níveis cada), teclado (2) e bateria (3)
-        assert len(packs) == 11 and sum(len(p["ids"]) for p in packs) == 37
+        assert len(packs) == 11 and sum(len(p["ids"]) for p in packs) == 38
         m.handle_key(pygame.K_F7)                            # importar: pacotes no fim
         keys = [i["path"] for i in m.picker]
         assert keys[0] == "openjam:guitarra-iniciante"       # do instrumento atual primeiro

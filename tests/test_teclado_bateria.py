@@ -206,7 +206,9 @@ def test_pecas_general_midi_e_pistas():
         ["bumbo", "caixa", "chimbal", "chimbal", "ataque", "conducao", "tom1", "tom2", "surdo"]
     assert dr.lane_of(81) is None
     v = Voice("b", [Note(0, 0.1, 36), Note(0, 0.1, 49)], instrument="bateria")
-    assert dr.lanes_for(v) == ["ataque", "chimbal", "caixa", "bumbo"]   # ordem da partitura
+    assert dr.lanes_for(v) == ["ataque", "chimbal", "conducao", "tom1", "tom2", "caixa",
+                               "surdo", "bumbo"]                # o kit todo, na ordem da partitura
+    assert dr.used_lanes(v) == {"bumbo", "ataque"}             # as outras ficam apagadas
     x = dr.render_drum_voice(dr.drum_demo_song().voices[0], 40.0, SR)
     assert np.max(np.abs(x)) > 0.05
 
@@ -233,12 +235,15 @@ def test_teclado_do_computador():
 # ------------------------------------------------------------------ exercícios
 def test_exercicios_de_teclado_bateria_e_acordes():
     from openjam.activities import builtin_packs
+    from openjam.drums import lane_of as dr_lane
     from openjam.exercises import exercises_for, find
     assert len(exercises_for("teclado")) >= 4 and len(exercises_for("bateria")) >= 5
     rock = find("d-rock").build(seconds=20)
     v = rock.voices[0]
     assert v.instrument == "bateria" and {int(n.midi) for n in v.notes} >= {36, 38, 42}
     assert {n.hand for n in v.notes} == {"D", "E", "P"}
+    fill = find("d-viradas").build(seconds=30, audio=False).voices[0]
+    assert {dr_lane(n.midi) for n in fill.notes} >= {"tom1", "tom2", "surdo", "ataque"}
     assert rock.audio_tracks and rock.chords                    # acompanhamento sem bateria
     keys = find("k-acordes-cfg").build(seconds=20, audio=False)
     first = [n for n in keys.voices[0].notes if n.start == keys.voices[0].notes[0].start]
@@ -311,6 +316,20 @@ def test_acorde_certo_errado_e_sem_batida():
     assert np.mean(wrong) < 0.35, wrong               # "não precisa ficar bom": a média cai bem
     none, _, _ = run(E, [None] * len(E))
     assert max(none) == 0.0, none
+
+
+def test_desenhos_da_bateria():
+    """As PNGs do kit (camadas do mesmo tamanho) e os ícones existem e carregam."""
+    from openjam import drums as dr
+    from openjam.drum_art import H, LAYERS, W
+    for lane in dr.LANE_IDS:
+        assert lane in LAYERS
+        kit = dr._img("kit_" + lane)
+        assert kit is not None and kit.get_size() == (2 * W, 2 * H)
+        assert dr._img("icone_" + lane) is not None
+    surf = pygame.Surface((300, 200))
+    dr.draw_kit(surf, surf.get_rect(), {"bumbo": (1.0, (80, 220, 120))}, 1.05, {"bumbo"})
+    dr.draw_icon(surf, "tom1", 40, 40, 30, (0, 0, 0))
 
 
 def test_interfaces_renderizam():

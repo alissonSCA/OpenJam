@@ -55,9 +55,13 @@ def lane_of(midi) -> Optional[str]:
 
 
 def lanes_for(voice: Voice) -> list[str]:
-    """Pistas que a música usa (bumbo, caixa e chimbal sempre aparecem)."""
-    used = {lane_of(n.midi) for n in voice.notes} | {"bumbo", "caixa", "chimbal"}
-    return [l for l in LANE_IDS if l in used]
+    """Pistas na tela: o kit inteiro, sempre (quem estuda vê onde fica cada peça, mesmo
+    as que a música não usa — elas ficam apagadas)."""
+    return list(LANE_IDS)
+
+
+def used_lanes(voice: Voice) -> set:
+    return {lane_of(n.midi) for n in voice.notes} - {None}
 
 
 # ------------------------------------------------------------------ síntese
@@ -138,12 +142,24 @@ def groove_bar(style: str, crash: bool = False) -> list[tuple[float, int, str]]:
     return sorted(out)
 
 
+# virada de 2 tempos (no 3 e 4 do compasso): tom 1, tom 2, surdo em colcheias, mãos alternadas
+FILL = [(2.0, 48, "D"), (2.5, 48, "E"), (3.0, 45, "D"), (3.5, 43, "E")]
+
+
+def fill_bar(style: str) -> list[tuple[float, int, str]]:
+    """Compasso de virada: a levada nos tempos 1 e 2, a virada nos tempos 3 e 4."""
+    keep = [e for e in groove_bar(style) if e[0] < 2.0]
+    return sorted(keep + FILL + [(2.0, 36, "P")])
+
+
 def groove_notes(style: str, bars: int, start: float, spb: float,
-                 crash_every: int = 0) -> list[Note]:
+                 crash_every: int = 0, fill_every: int = 0) -> list[Note]:
     notes = []
     for b in range(bars):
-        crash = crash_every and b % crash_every == 0
-        for pos, gm, hand in groove_bar(style, bool(crash)):
+        crash = (crash_every and b % crash_every == 0) or (fill_every and b and b % fill_every == 0)
+        fill = fill_every and b % fill_every == fill_every - 1
+        bar = fill_bar(style) if fill else groove_bar(style, bool(crash))
+        for pos, gm, hand in bar:
             t = start + (b * 4 + pos) * spb
             n = Note(t, t + min(0.12, spb * 0.4), float(gm))
             n.hand = hand
@@ -166,8 +182,8 @@ def drum_demo_song(bpm: float = 80.0, lead_in: float = 3.0) -> Song:
             t = start + (b * 4 + i) * spb
             n = Note(t, t + 0.12, 36.0 if i % 2 == 0 else 38.0)
             n.hand = "P" if i % 2 == 0 else "E"; notes.append(n)
-    notes += groove_notes("seminimas", 4, start + 16 * spb, spb)
-    notes += groove_notes("rock", 4, start + 32 * spb, spb, crash_every=4)
+    notes += groove_notes("seminimas", 4, start + 16 * spb, spb, fill_every=4)
+    notes += groove_notes("rock", 4, start + 32 * spb, spb, crash_every=4, fill_every=4)
     end = start + 48 * spb
     t = end
     n = Note(t, t + 0.3, 49.0); n.hand = "D"; notes.append(n)
@@ -181,82 +197,92 @@ def drum_demo_song(bpm: float = 80.0, lead_in: float = 3.0) -> Song:
 
 
 # ---------------------------------------------------------------- desenho
+# As peças são PNGs desenhadas em SVG por drum_art.py (assets/bateria): camadas do kit em
+# vista de frente (kit_<peça>.png, todas do mesmo tamanho) e ícones (icone_<peça>.png).
+_IMG: dict = {}
+
+
+def _img(name: str):
+    import os
+
+    import pygame
+    if name not in _IMG:
+        from .drum_art import ASSETS
+        p = os.path.join(ASSETS, name + ".png")
+        try:
+            _IMG[name] = pygame.image.load(p).convert_alpha() if pygame.display.get_surface() \
+                else pygame.image.load(p)
+        except (pygame.error, FileNotFoundError):
+            _IMG[name] = None
+    return _IMG[name]
+
+
+def _scaled(name: str, w: int, h: int):
+    import pygame
+    key = (name, w, h)
+    if key not in _IMG:
+        im = _img(name)
+        _IMG[key] = None if im is None else pygame.transform.smoothscale(im, (max(1, w), max(1, h)))
+    return _IMG[key]
+
+
+def _lit(surf, col):
+    """Cópia acesa: clareia na cor dada, mantendo a transparência."""
+    import pygame
+    out = surf.copy()
+    out.fill((int(col[0] * 0.45), int(col[1] * 0.45), int(col[2] * 0.45), 0),
+             special_flags=pygame.BLEND_RGBA_ADD)
+    return out
+
+
 def draw_icon(s, lane: str, cx: float, cy: float, size: float, col, bright: float = 1.0) -> None:
-    """Ícone simples da peça (vista de lado), desenhado com primitivas do pygame."""
+    """Ícone da peça (PNG); sem a imagem, um círculo na cor da peça."""
     import pygame
-    c = tuple(int(v * bright) for v in col)
-    dark = tuple(int(v * 0.45 * bright) for v in col)
-    w = size
-    if lane in ("ataque", "conducao"):
-        r = pygame.Rect(0, 0, w * 1.6, w * 0.38)
-        r.center = (cx, cy - w * 0.1)
-        pygame.draw.ellipse(s, c, r)
-        pygame.draw.ellipse(s, dark, r, 2)
-        pygame.draw.circle(s, dark, (int(cx), int(cy - w * 0.12)), max(2, int(w * 0.1)))
-        pygame.draw.line(s, dark, (cx, cy + w * 0.08), (cx, cy + w * 0.6), 2)
-        if lane == "conducao":
-            pygame.draw.circle(s, (255, 255, 255), (int(cx), int(cy - w * 0.14)), max(2, int(w * 0.07)))
-    elif lane == "chimbal":
-        for dy in (-0.22, 0.02):
-            r = pygame.Rect(0, 0, w * 1.4, w * 0.26)
-            r.center = (cx, cy + dy * w)
-            pygame.draw.ellipse(s, c, r)
-            pygame.draw.ellipse(s, dark, r, 2)
-        pygame.draw.line(s, dark, (cx, cy + w * 0.15), (cx, cy + w * 0.6), 2)
-    elif lane == "bumbo":
-        pygame.draw.circle(s, c, (int(cx), int(cy)), int(w * 0.62))
-        pygame.draw.circle(s, dark, (int(cx), int(cy)), int(w * 0.62), 2)
-        pygame.draw.circle(s, dark, (int(cx), int(cy)), int(w * 0.25), 2)
-    else:                                    # caixa, tons, surdo: tambor de lado
-        hgt = {"caixa": 0.45, "tom1": 0.55, "tom2": 0.6, "surdo": 0.85}.get(lane, 0.55)
-        wid = {"caixa": 1.3, "tom1": 1.0, "tom2": 1.15, "surdo": 1.25}.get(lane, 1.1)
-        body = pygame.Rect(0, 0, w * wid, w * hgt)
-        body.center = (cx, cy + w * 0.08)
-        pygame.draw.rect(s, c, body)
-        top = pygame.Rect(0, 0, w * wid, w * 0.3)
-        top.center = (cx, body.top)
-        pygame.draw.ellipse(s, tuple(min(255, int(v * 1.15)) for v in c), top)
-        pygame.draw.ellipse(s, dark, top, 2)
-        bot = pygame.Rect(0, 0, w * wid, w * 0.3)
-        bot.center = (cx, body.bottom)
-        pygame.draw.ellipse(s, c, bot)
-        pygame.draw.line(s, dark, body.topleft, (body.left, body.bottom), 2)
-        pygame.draw.line(s, dark, body.topright, (body.right, body.bottom), 2)
-        if lane == "caixa":                  # esteira
-            for k in range(3):
-                x = body.left + (k + 1) * body.width / 4
-                pygame.draw.line(s, dark, (x, body.top + 3), (x, body.bottom - 2), 1)
+    sz = int(size * 1.5)
+    im = _scaled("icone_" + lane, sz, sz)
+    if im is None:
+        pygame.draw.circle(s, col, (int(cx), int(cy)), int(size * 0.6))
+        return
+    if bright < 1.0:
+        im = im.copy()
+        im.set_alpha(int(255 * bright))
+    s.blit(im, (cx - sz / 2, cy - sz / 2))
 
 
-# posição de cada peça no desenho do kit visto de cima (fração da caixa) e raio (fração da largura)
-KIT_LAYOUT = {"chimbal": (0.12, 0.50, 0.10), "ataque": (0.22, 0.14, 0.12),
-              "tom1": (0.42, 0.30, 0.09), "tom2": (0.62, 0.30, 0.095),
-              "conducao": (0.86, 0.18, 0.13), "caixa": (0.30, 0.76, 0.10),
-              "surdo": (0.83, 0.70, 0.12), "bumbo": (0.56, 0.76, 0.14)}
+KIT_ORDER = ["conducao", "ataque", "surdo", "tom1", "tom2", "bumbo", "caixa", "chimbal"]
 
 
-def draw_kit(s, rect, flash: dict, now: float) -> None:
-    """O kit visto de cima; a peça tocada acende (flash: pista → (instante, cor), no
-    relógio da música)."""
+def draw_kit(s, rect, flash: dict, now: float, used: Optional[set] = None) -> None:
+    """O kit em vista de frente (camadas PNG); a peça tocada acende (flash: pista →
+    (instante, cor), no relógio da música). Peças que a música não usa ficam apagadas."""
     import pygame
-    order = ["bumbo", "surdo", "caixa", "tom1", "tom2", "chimbal", "ataque", "conducao"]
-    for lane in order:
-        fx, fy, fr = KIT_LAYOUT[lane]
-        cx, cy = rect.left + fx * rect.width, rect.top + fy * rect.height
-        r = fr * rect.width
-        base = LANE_COLOR[lane]
-        lit, col = 0.0, base
+    from .drum_art import H as AH, W as AW
+    k = min(rect.width / AW, rect.height / AH)
+    w, h = int(AW * k), int(AH * k)
+    x0, y0 = rect.centerx - w // 2, rect.centery - h // 2
+    for lane in KIT_ORDER:
+        im = _scaled("kit_" + lane, w, h)
+        if im is None:
+            continue
+        if used is not None and lane not in used:
+            im = _scaled_dim(lane, w, h)
+        s.blit(im, (x0, y0))
         if lane in flash:
             t, c = flash[lane]
-            lit = max(0.0, 1.0 - (now - t) / 0.25) if now >= t else 0.0
+            lit = max(0.0, 1.0 - (now - t) / 0.3) if now >= t else 0.0
             if lit > 0:
-                col = c
-        fill = tuple(int(base[i] * 0.3 + (col[i] - base[i] * 0.3) * lit) for i in range(3))
-        if lane == "bumbo":
-            rr = pygame.Rect(0, 0, r * 2.0, r * 1.25)
-            rr.center = (cx, cy)
-            pygame.draw.ellipse(s, fill, rr)
-            pygame.draw.ellipse(s, base, rr, 2)
-        else:
-            pygame.draw.circle(s, fill, (int(cx), int(cy)), int(r))
-            pygame.draw.circle(s, base, (int(cx), int(cy)), int(r), 2)
+                key = ("lit", lane, w, h, tuple(c))
+                if key not in _IMG:
+                    _IMG[key] = _lit(im, c)
+                glow = _IMG[key]
+                glow.set_alpha(int(255 * lit))
+                s.blit(glow, (x0, y0))
+
+
+def _scaled_dim(lane, w, h):
+    key = ("dim", lane, w, h)
+    if key not in _IMG:
+        im = _scaled("kit_" + lane, w, h).copy()
+        im.set_alpha(90)
+        _IMG[key] = im
+    return _IMG[key]

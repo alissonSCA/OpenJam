@@ -1,7 +1,7 @@
 [project]
 name = "openjam"
 version = "0.5.0"
-description = "Estudo de música open source (estilo Yousician): canto com afinação em tempo real; guitarra, baixo, teclado e bateria no roteiro"
+description = "Estudo de música open source (estilo Yousician): canto com afinação em tempo real, guitarra (notas e acordes), baixo, teclado e bateria (MIDI)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -23,4 +23,4 @@ build-backend = "setuptools.build_meta"
 packages = ["openjam", "openjam.importers"]
 
 [tool.setuptools.package-data]
-openjam = ["assets/*.png", "assets/avatar/*.toml", "assets/avatar/noto/*"]
+openjam = ["assets/*.png", "assets/avatar/*.toml", "assets/avatar/noto/*", "assets/bateria/*"]

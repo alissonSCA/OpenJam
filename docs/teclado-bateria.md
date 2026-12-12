@@ -75,15 +75,22 @@ ser tocada e, quando você toca, fica **verde** (certa), **cinza** (não estava 
 Pistas **horizontais**, uma por peça, com o **ícone da peça** na ponta esquerda — "metade
 Guitar Hero, metade piano-roll", como o Melodics. Horizontal para ficar coerente com a
 tablatura e o piano-roll do OpenJam (mesma linha do "agora", mesmo código de rolagem), e com
-as pistas **na ordem da partitura de bateria** (ataque, chimbal, condução, tons, caixa,
-surdo, bumbo): a tela já é uma "partitura simplificada", e o caminho para ler partitura
-depois fica natural. Só aparecem as pistas que a música usa (bumbo, caixa e chimbal sempre).
+as pistas **na ordem da partitura de bateria** (ataque, chimbal, condução, tom 1, tom 2,
+caixa, surdo, bumbo): a tela já é uma "partitura simplificada", e o caminho para ler
+partitura depois fica natural. O **kit inteiro aparece sempre**; as peças que a música não
+usa ficam apagadas (na pista e no kit).
+
+**Desenhos**: as peças são desenhadas em SVG pelo próprio OpenJam (`drum_art.py`, sem
+direitos de terceiros) e vêm prontas em PNG em `openjam/assets/bateria/` — uma camada por
+peça do kit em vista de frente (o painel empilha as camadas e acende só a peça tocada) e um
+ícone por peça para as pistas. Para refazer depois de mudar o desenho:
+`python -m openjam.drum_art`.
 
 - Dentro de cada batida, a mão: **D**, **E** ou **P** (pé); chimbal aberto é um anel com "o".
 - Depois de tocada, a batida se pinta de verde/laranja; **◄ / ►** mostram se foi adiantada ou
   atrasada. Suas batidas aparecem como risquinhos na pista (cinza = peça que não estava escrita).
 - Contagem **"1 e 2 e…"** embaixo das pistas; no painel, a peça que você tocou (no tempo /
-  N ms adiantado), a próxima e um **kit visto de cima** que acende a peça tocada.
+  N ms adiantado), a próxima e o **kit em vista de frente**, que acende a peça tocada.
 - **General MIDI → pista** (`drums.GM`): 35/36 bumbo; 37–40 caixa; 41/43 surdo; 45/47 tom 2;
   48/50 tom 1; 42/44/46 chimbal; 49/52/55/57 ataque; 51/53/59 condução. Notas sem pista
   (percussão latina, efeitos) são ignoradas.
@@ -93,8 +100,9 @@ depois fica natural. Só aparecem as pistas que a música usa (bumbo, caixa e ch
   outras vozes não mudam). Nos outros instrumentos ela fica escondida e entra na banda
   sintetizada; na bateria, as trilhas melódicas viram a banda ("modo sem bateria").
 - **Exercícios** (grooves do `backing.py`, com baixo e teclado de fundo e a bateria
-  sintetizada desligada): semínimas, rock e balada (Iniciante); pop com prato a cada 4 e
-  blues de 12 (Intermediário); funk em semicolcheias (Avançado).
+  sintetizada desligada): semínimas, rock, balada e **primeiras viradas** com tom 1, tom 2 e
+  surdo no fim de cada 4 compassos (Iniciante); pop com prato a cada 4 e virada a cada 8, e
+  blues de 12 (Intermediário); funk em semicolcheias (Avançado). A demo também tem viradas.
 
 ## Guitarra: acordes (`chords.py`, `guitar.chord_presence`)
 

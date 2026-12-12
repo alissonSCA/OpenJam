@@ -66,6 +66,7 @@ class Exercise:
     order: int = 0
     groove: str = ""                 # bateria: padrão (drums.groove_bar)
     crash_every: int = 0             # bateria: prato de ataque a cada N compassos
+    fill_every: int = 0              # bateria: virada (tons e surdo) no fim de cada N compassos
     # campos que o menu espera de uma SongEntry
     path: Optional[str] = None
     kind: str = "exercicio"
@@ -211,7 +212,7 @@ def make_drum_song(ex: Exercise, seconds: float = TARGET_SECONDS, sr: int = 4410
     spb = 60.0 / ex.bpm
     start = PRE + 4 * spb
     bars = max(2, round(seconds / (4 * spb)))
-    notes = groove_notes(ex.groove, bars - 1, start, spb, ex.crash_every)
+    notes = groove_notes(ex.groove, bars - 1, start, spb, ex.crash_every, ex.fill_every)
     t_end = start + (bars - 1) * 4 * spb
     for gm, hand in ((49, "D"), (36, "P")):
         n = Note(t_end, t_end + 0.3, float(gm)); n.hand = hand
@@ -567,10 +568,10 @@ def keyboard_exercises() -> list[Exercise]:
 
 # -------------------------------------------------------------------- bateria
 def _dx(id, level, title, subtitle, goal, tips, bpm, style, groove, chords, order,
-        crash_every: int = 0, pattern="") -> Exercise:
+        crash_every: int = 0, pattern="", fill_every: int = 0) -> Exercise:
     return Exercise(id, "bateria", level, title, subtitle, goal, tips, bpm, style,
                     lambda _tb: ([], chords), pattern=pattern, order=order, groove=groove,
-                    crash_every=crash_every)
+                    crash_every=crash_every, fill_every=fill_every)
 
 
 def drum_exercises() -> list[Exercise]:
@@ -597,13 +598,21 @@ def drum_exercises() -> list[Exercise]:
              "O bumbo no '3 e' cai entre o 3 e o 4 — conte em voz alta.",
              "O resultado mostra se você está adiantado ou atrasado."],
             68, "balada", "balada", ["C", "Am", "F", "G"], 52),
+        _dx("d-viradas", "iniciante", "Primeiras viradas: tons e surdo",
+            "Rock básico · virada no fim de cada 4 compassos · prato depois",
+            "A levada por 3 compassos e meio; nos tempos 3 e 4 do 4º, desça pelos tambores.",
+            ["Virada: tom 1, tom 1, tom 2, surdo — em colcheias, mãos alternadas (D E D E).",
+             "Depois da virada, o prato de ataque cai junto com o bumbo no '1'.",
+             "Não acelere na virada: ela tem o mesmo andamento da levada."],
+            75, "rock", "rock", ["Am", "G", "F", "G"], 53, fill_every=4,
+            pattern="Virada: Tom 1 · Tom 1 · Tom 2 · Surdo (tempos 3 e 4)"),
         _dx("d-pop", "intermediario", "Pop com bumbo sincopado",
             "Chimbal em colcheias · bumbo no 1, '2 e' e 3 · caixa no 2 e 4",
             "O bumbo no contratempo ('2 e') é o que faz o pop 'andar'.",
             ["Toque o bumbo do '2 e' junto com o chimbal, não sozinho.",
              "Prato de ataque a cada 4 compassos, no lugar do chimbal do '1'.",
              "Se o pé atrasar, o triângulo laranja aparece à direita da batida."],
-            95, "pop", "pop", ["G", "D", "Em", "C"], 60, crash_every=4),
+            95, "pop", "pop", ["G", "D", "Em", "C"], 60, crash_every=4, fill_every=8),
         _dx("d-blues", "intermediario", "Blues (12 compassos)",
             "Colcheias retas · bumbo no 1 e 3 · prato a cada 12 compassos",
             "A forma de 12 compassos do blues: ouça a mudança de acorde enquanto toca.",

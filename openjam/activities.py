@@ -857,7 +857,8 @@ _BUILTIN_TEXT = {
             "avancado": "Agilidade (9 notas), salto de oitava e escala cromática."},
     "teclado": {"iniciante": "Cinco dedos com cada mão e os acordes de Dó, Fá e Sol.",
                 "intermediario": "Escala de Dó maior (passagem do polegar) e arpejos."},
-    "bateria": {"iniciante": "Primeiras levadas: semínimas, rock básico e balada.",
+    "bateria": {"iniciante": "Primeiras levadas (semínimas, rock básico, balada) e as primeiras "
+                             "viradas com tons e surdo.",
                 "intermediario": "Pop com bumbo sincopado e o blues de 12 compassos.",
                 "avancado": "Funk em semicolcheias com notas-fantasma."},
 }

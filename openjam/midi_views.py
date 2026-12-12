@@ -18,6 +18,7 @@ from . import drums as dr
 from . import keyboard as kb
 
 MIDI_INSTRUMENTS = ("teclado", "bateria")
+H_FULL = 720
 
 BG = (18, 20, 28)
 GRID = (34, 38, 52)
@@ -194,7 +195,8 @@ class MidiViews:
         v = self.song.voices[self.voice_idx]
         key = (id(v), len(v.notes))
         if getattr(self, "_dl_key", None) != key:
-            self._dl = dr.lanes_for(v) if v.instrument == "bateria" else list(dr.LANE_IDS)
+            self._dl = dr.lanes_for(v)
+            self._dl_used = dr.used_lanes(v) if v.instrument == "bateria" else set(dr.LANE_IDS)
             self._dl_key = key
         return self._dl
 
@@ -238,22 +240,27 @@ class MidiViews:
             keys = {dr.lane_of(n): k.upper() for k, n in DRUM_KEYS.items()}
         y_first, y_last = self._lane_y(0, nl), self._lane_y(nl - 1, nl)
         # pistas: linha na cor da peça + ícone e nome à esquerda
+        used = self._dl_used
         for i, lane in enumerate(lanes):
             y = self._lane_y(i, nl)
             col = dr.LANE_COLOR[lane]
-            pygame.draw.line(s, _dim(col, 0.45), (area.left, y), (area.right, y), 2)
-            size = min(38, gap * 0.6)
-            bright = 1.0
+            on = lane in used                  # peça que a música não usa: apagada
+            pygame.draw.line(s, _dim(col, 0.45 if on else 0.18), (area.left, y), (area.right, y), 2)
+            size = min(34, gap * 0.62)
+            bright = 1.0 if on else 0.35
+            if not on:
+                col = _dim(col, 0.55)
             fl = self.singers[0].flash.get(lane)
-            if fl and 0 <= now - fl[0] < 0.2:
-                pygame.draw.circle(s, _dim(fl[1], 0.5), (44, int(y)), int(size * 0.95))
+            if fl and 0 <= now - fl[0] < 0.25:      # acende: um anel na cor do resultado
+                k = 1.0 - (now - fl[0]) / 0.25
+                pygame.draw.circle(s, _dim(fl[1], 0.3 + 0.7 * k), (44, int(y)), int(size * 0.98), 3)
             dr.draw_icon(s, lane, 44, y, size, col, bright)
             name = dr.LANE_NAME[lane].replace("Prato de ataque", "Ataque")
             lab = self.font_small.render(name, True, col)
-            s.blit(lab, (76, y - lab.get_height() / 2 - (7 if lane in keys else 0)))
+            s.blit(lab, (84, y - lab.get_height() / 2 - (7 if lane in keys else 0)))
             if lane in keys:
                 k = self.font_small.render(f"[{keys[lane]}]", True, MUTED)
-                s.blit(k, (76, y - 1))
+                s.blit(k, (84, y - 1))
         clip = s.get_clip(); s.set_clip(area)
         for bt, is_bar in self.song.beats_between(t0, t1):
             x = round(self.x_of(bt, now))
@@ -302,6 +309,9 @@ class MidiViews:
             x, y = self.x_of(th, now), self._lane_y(idx[lane], nl)
             col = NOW if matched is not None else WRONG
             pygame.draw.line(s, col, (x, y - rad - 5), (x, y + rad + 5), 2)
+        pygame.draw.line(s, NOW, (self.now_x, y_first - rad - 14), (self.now_x, y_last + rad + 8), 2)
+        s.set_clip(clip)
+        s.set_clip(pygame.Rect(area.left, area.top, area.width, H_FULL))
         # contagem 1 e 2 e…
         bn = self._beat_numbers()
         i0 = bisect_right(self._bn_t, t0) if bn else 0
@@ -312,7 +322,6 @@ class MidiViews:
             col = TEXT if lab_ == "1" else (MUTED if lab_ != "e" else _dim(MUTED, 0.7))
             lab = self.font_small.render(lab_, True, col)
             s.blit(lab, (self.x_of(bt, now) - lab.get_width() / 2, yc))
-        pygame.draw.line(s, NOW, (self.now_x, y_first - rad - 14), (self.now_x, y_last + rad + 8), 2)
         s.set_clip(clip)
 
     # ------------------------------------------------------- painel direito
@@ -371,9 +380,10 @@ class MidiViews:
             s.blit(lab, (px, top + 104))
         y = top + 146
         if drums:
-            box = pygame.Rect(px, y, wdt, 150)
-            dr.draw_kit(s, box, sg.flash, now)
-            y = box.bottom + 14
+            box = pygame.Rect(px - 12, y, wdt + 24, 156)
+            self._drum_lanes()
+            dr.draw_kit(s, box, sg.flash, now, self._dl_used)
+            y = box.bottom + 10
         else:
             if self.hand_only:
                 s.blit(self.font_small.render(

@@ -453,12 +453,12 @@ python -m openjam --portas-midi                      # entradas MIDI encontradas
   de cada vez. MIDI com piano/órgão vira trilha de teclado; qualquer melodia também abre.
 - **Bateria**: uma pista por peça, na ordem da partitura (pratos em cima, bumbo embaixo), com
   o ícone da peça; mão (D/E/P) dentro da batida, contagem "1 e 2 e", ◄ ► para adiantado e
-  atrasado e um kit que acende. O canal 10 do MIDI e as trilhas de bateria do Guitar Pro
+  atrasado e um kit (desenhado em vista de frente) que acende a peça tocada. O canal 10 do MIDI e as trilhas de bateria do Guitar Pro
   viram a voz "Bateria"; nos outros instrumentos ela entra na banda sintetizada.
 - A nota é só **tempo** (a tecla/peça vem exata pelo MIDI), com a mesma régua de exigência
   (`F4`) da guitarra. `S` liga o som do OpenJam para controladores sem som próprio.
 - Exercícios: pacotes "Exercícios de teclado" (cinco dedos, acordes, escala, arpejos) e
-  "Exercícios de bateria" (semínimas, rock, balada, pop, blues, funk) no `F7`.
+  "Exercícios de bateria" (semínimas, rock, balada, viradas com tons e surdo, pop, blues, funk) no `F7`.
 
 Detalhes, decisões e limites em [`docs/teclado-bateria.md`](docs/teclado-bateria.md).
 
