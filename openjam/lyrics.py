@@ -40,6 +40,7 @@ class LyricLine:
     end: float
     text: str
     words: list[LyricWord] = field(default_factory=list)  # vazio = sem tempo por palavra
+    singer: int = 0          # dueto: 1 ou 2 = quem canta a linha, 3 = os dois, 0 = não marcado
 
     def progress(self, t: float) -> float:
         """Fração (0..1) da linha já cantada no tempo t, por caracteres."""
@@ -124,6 +125,19 @@ def parse_lrc(text: str) -> tuple[list[LyricLine], dict]:
         lines.append(LyricLine(t - off, max(t - off + 0.2, end - off), txt,
                                [LyricWord(w.start - off, w.text) for w in ws]))
     return lines, meta
+
+
+def assign_singers(lines: list[LyricLine], trechos) -> None:
+    """Dueto: cada linha fica com o cantor do trecho que mais a cobre. `trechos`:
+    [[início, fim, quem]] em segundos (quem: 1, 2 ou 3 = os dois)."""
+    for ln in lines:
+        best, cover = 0, 0.0
+        end = max(ln.end, ln.start + 0.3)
+        for a, b, who in trechos:
+            ov = min(end, b) - max(ln.start, a)
+            if ov > cover:
+                best, cover = int(who), ov
+        ln.singer = best
 
 
 def load_lrc(path: str) -> tuple[list[LyricLine], dict]:

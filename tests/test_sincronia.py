@@ -265,6 +265,14 @@ def test_manifesto_mantem_comentarios():
     assert "# minhas notas" in txt and d["titulo"] == "X" and d["partitura"] == "nova.gp5"
     assert [f["arquivo"] for f in d["faixa"]] == ["a.wav"]       # as faixas do usuário ficam
     assert d["sincronia"]["pontos"] == [[0.0, 1.5], [2.0, 3.5]]
+    # regravar por cima (listas de números em várias linhas não são cabeçalhos)
+    txt2 = S.build_manifest(txt, "nova.gp5", TimeMap([(0, 2.0), (2, 4.0), (4, 6.5)]),
+                            dueto={"origem": "v.wav", "arquivos": ["1.flac", "2.flac"],
+                                   "trechos": [[0, 5, 1], [5, 9, 2]]})
+    txt3 = S.build_manifest(txt2, None, None, dueto=None, keep_sync=True)
+    d2, d3 = tomllib.loads(txt2), tomllib.loads(txt3)
+    assert d2["sincronia"]["pontos"][-1] == [4.0, 6.5] and d2["dueto"]["trechos"][1] == [5, 9, 2]
+    assert "dueto" not in d3 and d3["sincronia"] == d2["sincronia"] and d3["titulo"] == "X"
 
 
 def test_guitar_pro_numa_pasta_de_faixas():
@@ -342,4 +350,64 @@ def test_janela_arrastar_linha_da_letra():
     assert depois[0] == antes[0]
     assert np.allclose(np.array(depois[1:]) - antes[1:], 0.4, atol=0.011)
     assert "as seguintes" in tool.msg and "anteriores ficaram" in tool.msg
+    tool.draw()
+
+
+def test_trechos_do_dueto():
+    segs = S.paint_segments([], 0, 10, 1)
+    segs = S.paint_segments(segs, 4, 6, 2)
+    assert segs == [[0, 4, 1], [4, 6, 2], [6, 10, 1]]
+    segs = S.paint_segments(segs, 3, 7, 0)                       # apaga
+    assert segs == [[0, 3, 1], [7, 10, 1]]
+    assert S.paint_segments(segs, 3, 7, 1) == [[0, 10, 1]]        # junta vizinhos iguais
+
+
+def test_dividir_vocal_entre_dois_cantores():
+    song, zp, lrc = _pacote()
+    P = S.Projeto()
+    P.add(zp)
+    P.add(lrc)
+    P.sync_lyrics()
+    L = P.lyric_lines()
+    span = lambda i: (L[i].start - 0.25, (L[i + 1].start if i + 1 < len(L) else L[i].end + 1) - 0.25)
+    for i, who in enumerate((1, 2, 1, 3)):
+        P.paint_duet(*span(i), who)
+    P.save()
+    names = zipfile.ZipFile(zp).namelist()
+    assert sum(n.endswith((" - Cantor 1.flac", " - Cantor 2.flac")) for n in names) == 2
+    s = load_song(zp)                                            # como o OpenJam abre
+    assert [v.name for v in s.voices] == ["Cantor 1", "Cantor 2"]
+    assert [ln.singer for ln in s.lyrics] == [1, 2, 1, 3]
+    # cada cantor só tem notas nos seus trechos (e nos "juntos")
+    for vi, mine in ((0, (0, 2, 3)), (1, (1, 3))):
+        for n in s.voices[vi].notes:
+            k = max(i for i in range(4) if span(i)[0] <= n.start + 0.05)
+            assert k in mine, (vi, n.start, k)
+    assert all(s.voices[vi].notes for vi in (0, 1))
+    # reabrir: as marcações voltam e a faixa de voz original também
+    P2 = S.Projeto()
+    P2.add(zp)
+    assert [w for _, _, w in P2.duet] == [1, 2, 1, 3]
+    assert P2.vocal_stem().name == "Voz" and len(P2.stems) == 5
+    # desfazer a divisão: volta a uma faixa de voz só
+    P2.paint_duet(0, 1e6, 0)
+    P2.save()
+    s3 = load_song(zp)
+    assert len(s3.voices) == 1 and not any(n.endswith(".flac") for n in zipfile.ZipFile(zp).namelist())
+
+
+def test_janela_marcar_cantor_clicando_embaixo_da_linha():
+    import sincronizar as T
+    song, zp, lrc = _pacote()
+    tool = T.Tool([zp, lrc], headless=True, audio=False)
+    tool.wait()
+    ln = tool.P.lyric_lines()[1]
+    tool.view_t0 = ln.start - 2
+    tool.key(tool.pg.K_2, 0)
+    L = tool.lanes()
+    x = float(tool.x_of(ln.start + 0.5))
+    tool.mouse_down((x, L["Cantores"].centery), 1)
+    tool.mouse_up((x, L["Cantores"].centery))
+    assert tool.P.singer_at(ln.start + 0.5) == 2
+    assert tool.P.singer_at(tool.P.lyric_lines()[0].start) == 0
     tool.draw()

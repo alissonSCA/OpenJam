@@ -1127,6 +1127,12 @@ class App:
             cur, nxt = lines[idx], lines[idx + 1] if idx + 1 < len(lines) else None
         y = self.roll.bottom + 14
         hl = VOICE_COLORS[self.voice_idx % 8]
+        duet = getattr(self.song, "_duet", None)
+        if cur is not None and duet and cur.singer:
+            # dueto marcado na ferramenta: a linha tem a cor e o nome de quem canta
+            hl, tag = self._singer_style(cur.singer, duet)
+            t = self.font_small.render(tag, True, hl)
+            s.blit(t, (self.roll.x + 8, y + 8))
         if cur is not None:
             base = self.font_mid.render(cur.text, True, (190, 194, 210))
             done = self.font_mid.render(cur.text, True, hl)
@@ -1150,11 +1156,23 @@ class App:
             s.blit(d, (self.roll.centerx - d.get_width() / 2, y))
         y += 34
         if nxt is not None and (cur is not None or nxt.start - tt < 8):
+            if duet and nxt.singer:
+                col, tag = self._singer_style(nxt.singer, duet)
+                t = self.font_small.render(tag, True, tuple(int(c * 0.7) for c in col))
+                s.blit(t, (self.roll.x + 8, y + 3))
             n = self.font.render(nxt.text, True, MUTED)
             if n.get_width() > self.roll.width:
                 k = self.roll.width / n.get_width()
                 n = pygame.transform.smoothscale(n, (int(n.get_width() * k), int(n.get_height() * k)))
             s.blit(n, (self.roll.centerx - n.get_width() / 2, y))
+
+    def _singer_style(self, singer: int, duet: dict):
+        """(cor, nome) de quem canta uma linha da letra no dueto marcado."""
+        vs = duet.get("voices", {})
+        if singer in vs and vs[singer] < len(self.song.voices):
+            vi = vs[singer]
+            return VOICE_COLORS[vi % 8], self.song.voices[vi].name
+        return (250, 210, 80), "Juntos"
 
     def _cents_bar(self, px, my, wdt, c):
         s = self.screen

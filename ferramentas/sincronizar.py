@@ -59,6 +59,8 @@ HELP = [
     " direito: soltar · [ ] partitura ±10 ms (Shift ×10)",
     "letra: arraste uma linha — ela e as seguintes se movem, as anteriores ficam · arraste fora"
     " das linhas: a letra toda · , . letra toda ±50 ms · A automático · Ctrl+Z · Ctrl+S · ESC",
+    "dueto: 1 Cantor 1 · 2 Cantor 2 · 3 juntos · 0 apaga — clique na faixa CANTORES embaixo de"
+    " uma linha da letra (marca até a próxima linha) ou arraste para marcar um trecho",
 ]
 
 
@@ -99,7 +101,8 @@ def pick_file(title: str, exts: tuple, start: str) -> str | None:
 
 # ------------------------------------------------------------------- janela
 class Tool:
-    LANES = (("régua", 26), ("Gravação", 120), ("Partitura", 170), ("Letra", 64))
+    LANES = (("régua", 26), ("Gravação", 120), ("Partitura", 160), ("Letra", 60),
+             ("Cantores", 30))
 
     def __init__(self, paths=(), headless: bool = False, audio: bool = True,
                  size=(1280, 760)):
@@ -132,6 +135,8 @@ class Tool:
         self.guide_on = True
         self.solo_ref = False
         self.click_on = False
+        self.brush = 1              # dueto: 1, 2, 3 (juntos) ou 0 (apaga)
+        self.paint_preview = None
         self.msg, self.msg_col, self.msg_until = (
             "Arraste para cá o zip (ou a pasta) das faixas, a partitura e a letra.", TEXT, 0.0)
         self.busy: str | None = None
@@ -347,7 +352,7 @@ class Tool:
     def lanes(self):
         y = 150
         out = {}
-        h_total = self.H - 150 - 70
+        h_total = self.H - 150 - 88
         fixed = sum(h for _, h in self.LANES)
         k = max(0.6, h_total / fixed)
         for name, h in self.LANES:
@@ -384,14 +389,15 @@ class Tool:
         self._draw_wave(L["Gravação"])
         self._draw_score(L["Partitura"])
         self._draw_lyrics(L["Letra"])
+        self._draw_singers(L["Cantores"])
         self._draw_bars(L)
         now = self.engine.now()
         x = float(self.x_of(now))
-        top, bot = L["régua"].top, L["Letra"].bottom
+        top, bot = L["régua"].top, L["Cantores"].bottom
         if 20 <= x <= self.W - 20:
             pg.draw.line(s, (255, 255, 255), (x, top), (x, bot), 2)
         for i, line in enumerate(HELP):
-            s.blit(self.small.render(line, True, MUTED), (20, self.H - 58 + 17 * i))
+            s.blit(self.small.render(line, True, MUTED), (20, self.H - 75 + 17 * i))
         if self.busy:
             box = pg.Rect(0, 0, 520, 70)
             box.center = (self.W // 2, self.H // 2)
@@ -545,13 +551,20 @@ class Tool:
         t0, t1 = self.view_t0, self.t_of(r.right)
         frm = self.drag[1][0] if self.drag and self.drag[0] == "line" else None
         sh = P.line_shift
-        for i, ln in enumerate(P.lyric_lines()):
+        shown = P.lyric_lines()
+        if P.duet:
+            from openjam.lyrics import assign_singers
+            assign_singers(shown, P.duet)
+        for i, ln in enumerate(shown):
             if ln.end < t0 or ln.start > t1:
                 continue
             x0, x1 = float(self.x_of(ln.start)), float(self.x_of(ln.end))
             x0c, x1c = max(r.left, x0), min(r.right, x1)
             box = pg.Rect(x0c, r.y + 22, max(2, x1c - x0c), r.height - 28)
             fill = (92, 66, 140) if frm is not None and i >= frm else (60, 46, 90)
+            if ln.singer:   # dueto: a linha na cor de quem canta
+                c = self.SING_COL[ln.singer]
+                fill = tuple(int(0.35 * v + 0.65 * f) for v, f in zip(c, fill))
             pg.draw.rect(s, fill, box, border_radius=4)
             if i < len(sh) and abs(sh[i]) > 1e-6:      # linha com correção própria
                 pg.draw.rect(s, LYR, box, 1, border_radius=4)
@@ -565,6 +578,38 @@ class Tool:
                 if t.get_width() > box.width - 6:
                     t = t.subsurface((0, 0, box.width - 6, t.get_height()))
                 s.blit(t, (box.x + 4, box.y + 4))
+
+    SING_COL = {1: (90, 170, 255), 2: (255, 110, 170), 3: (250, 210, 80)}
+
+    def _draw_singers(self, r):
+        pg, s, P = self.pg, self.screen, self.P
+        segs = [tuple(t) for t in P.duet]
+        if self.paint_preview:
+            a, b = self.paint_preview
+            segs = [tuple(t) for t in S.paint_segments([list(t) for t in P.duet], a, b, self.brush)]
+        t0, t1 = self.view_t0, self.t_of(r.right)
+        for a, b, w in segs:
+            if b < t0 or a > t1:
+                continue
+            x0, x1 = max(r.left, float(self.x_of(a))), min(r.right, float(self.x_of(b)))
+            box = pg.Rect(x0, r.y + 3, max(2, x1 - x0), r.height - 6)
+            if w == 3:   # juntos: metade de cada cor
+                pg.draw.rect(s, self.SING_COL[1], (box.x, box.y, box.w, box.h // 2))
+                pg.draw.rect(s, self.SING_COL[2], (box.x, box.y + box.h // 2, box.w, box.h - box.h // 2))
+            else:
+                pg.draw.rect(s, self.SING_COL[w], box, border_radius=3)
+            if box.width > 70:
+                t = self.small.render(S.SINGER_NAMES[w], True, BG)
+                s.blit(t, (box.x + 5, box.centery - t.get_height() // 2))
+        b = self.brush
+        lbl = ("CANTORES" if P.duet else "CANTORES (vocal inteiro para os dois)") + \
+            f" · marcar: {'apagar' if not b else S.SINGER_NAMES[b]} (1 2 3 0)"
+        t = self.small.render(lbl, True, MUTED)
+        busy = [(float(self.x_of(a)), float(self.x_of(b_))) for a, b_, _ in segs]
+        for x in (r.x + 6, r.right - t.get_width() - 6):   # onde não cobre nenhum trecho
+            if all(x + t.get_width() < x0 or x > x1 for x0, x1 in busy):
+                s.blit(t, (x, r.centery - t.get_height() // 2))
+                break
 
     def _draw_bars(self, L):
         pg, s, P = self.pg, self.screen, self.P
@@ -691,6 +736,11 @@ class Tool:
         elif k == pg.K_m:
             self.click_on = not self.click_on; self.apply_mix()
             self.notify("Metrônomo " + ("ligado" if self.click_on else "desligado"), MUTED, 2)
+        elif k in (pg.K_1, pg.K_2, pg.K_3, pg.K_0, pg.K_KP1, pg.K_KP2, pg.K_KP3, pg.K_KP0):
+            self.brush = {pg.K_1: 1, pg.K_2: 2, pg.K_3: 3, pg.K_0: 0, pg.K_KP1: 1,
+                          pg.K_KP2: 2, pg.K_KP3: 3, pg.K_KP0: 0}[k]
+            self.notify("Marcar: " + ("apagar" if not self.brush else S.SINGER_NAMES[self.brush])
+                        + " — clique na faixa CANTORES embaixo de uma linha, ou arraste", MUTED, 4)
         elif k == pg.K_TAB and P.score:
             self.voice = (self.voice + (-1 if shift else 1)) % len(P.score.voices)
             self._ref_for_voice(); self.map_changed()
@@ -766,6 +816,13 @@ class Tool:
                 return
         if button != 1:
             return
+        if L["Cantores"].collidepoint(pos):
+            if self.P.vocal_stem() is None:
+                self.notify("Não há faixa de voz para dividir entre cantores.", WARN, 3)
+                return
+            self.P._remember()
+            self.drag = ("paint", self.t_of(x), x, False)
+            return
         if L["Letra"].collidepoint(pos) and self.P.lyrics_raw:
             self.P._remember()
             k = self._hit_line(x)
@@ -774,7 +831,7 @@ class Tool:
             else:             # numa linha: ela e as seguintes
                 self.drag = ("line", (k, list(self.P.line_shift)), x, False)
             return
-        if L["régua"].top <= y <= L["Letra"].bottom:
+        if L["régua"].top <= y <= L["Cantores"].bottom:
             self.seek(self.t_of(x))
 
     def _hit_line(self, x: float):
@@ -796,6 +853,8 @@ class Tool:
         if kind == "bar":
             self.P.pin(ref, self.t_of(x), remember=False)
             self.map_changed()
+        elif kind == "paint":
+            self.paint_preview = (self._snap(ref), self._snap(self.t_of(x)))
         elif kind == "line":
             k, base = ref
             dt = round((x - x0) / self.pps * 100) / 100
@@ -805,9 +864,42 @@ class Tool:
             self.P.lyric_offset_ms = ref - dms
             self.P.dirty = True
 
+    def _line_span(self, t: float):
+        """Trecho de uma linha da letra para o dueto: de um pouco antes dela até um pouco
+        antes da próxima (pega a respiração e o fim da frase)."""
+        lines = self.P.lyric_lines()
+        for i, ln in enumerate(lines):
+            nxt = lines[i + 1].start if i + 1 < len(lines) else ln.end + 1.0
+            if ln.start - 0.25 <= t < nxt - 0.25:
+                return ln.start - 0.25, nxt - 0.25
+        return None
+
+    def _snap(self, t: float) -> float:
+        """Encosta a borda do trecho no começo de uma linha da letra, se estiver perto."""
+        best, bd = t, 10 / self.pps
+        for ln in self.P.lyric_lines():
+            e = ln.start - 0.25
+            if abs(e - t) < bd:
+                best, bd = e, abs(e - t)
+        return best
+
     def mouse_up(self, pos):
         kind, ref, x0, moved = self.drag
         self.drag = None
+        if kind == "paint":
+            self.paint_preview = None
+            if moved:
+                a, b = self._snap(ref), self._snap(self.t_of(pos[0]))
+            else:
+                span = self._line_span(ref)
+                if span is None:
+                    return
+                a, b = span
+            self.P.paint_duet(a, b, self.brush, remember=False)
+            who = "apagado" if not self.brush else S.SINGER_NAMES[self.brush]
+            self.notify(f"{who}: {min(a, b):.1f}–{max(a, b):.1f} s · Ctrl+S grava as duas faixas"
+                        .replace(".", ","), MUTED, 4)
+            return
         if kind == "bar":
             if not moved:   # clique: fixa o compasso onde está
                 self.P.pin(ref, self.P.timemap(ref), remember=False)

@@ -315,7 +315,8 @@ minha_musica/              (ou minha_musica.zip)
   que varia, trechos a mais —, sincronize uma vez com
   [`ferramentas/sincronizar.py`](ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo):
   arraste o zip, a partitura e a letra, confira ouvindo e `Ctrl+S`; o mapa de tempo vai para
-  o `[sincronia]` do `openjam.toml` dentro do zip.
+  o `[sincronia]` do `openjam.toml` dentro do zip. A mesma ferramenta divide um vocal com
+  **dois cantores** por trechos (vira um dueto, com a letra na cor de quem canta).
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
 

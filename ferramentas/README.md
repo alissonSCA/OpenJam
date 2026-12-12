@@ -40,7 +40,19 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    duas linhas (a linha não passa para antes da anterior). Arrastar fora das linhas, ou `,` `.`
    (50 ms; `SHIFT` 500 ms), desloca a letra toda. Linhas com correção própria ficam com
    contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
-4. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
+4. **Dois vocalistas** (opcional): na faixa **CANTORES**, embaixo da letra, marque quem canta
+   cada trecho — `1` Cantor 1, `2` Cantor 2, `3` os dois juntos, `0` apaga. Um clique embaixo
+   de uma linha da letra marca da linha até a próxima; arrastar marca um trecho qualquer (as
+   bordas encostam no começo das linhas). O que não for marcado fica com os dois. Ao gravar,
+   a faixa de voz vira duas (`… - Cantor 1.flac` e `… - Cantor 2.flac`, cada uma em silêncio
+   fora dos trechos do seu cantor); no OpenJam a música vira um **dueto**: uma voz para cada
+   cantor (dá para usar `--dueto` com dois microfones), cada faixa abaixa separada, e cada
+   linha da letra aparece com o nome e a cor de quem canta. Onde os dois cantam juntos, o
+   áudio vai inteiro para as duas faixas (separar duas vozes cantando ao mesmo tempo exige
+   separação por IA — o Moises faz "voz principal / backing vocals"). A faixa de voz original
+   continua no pacote: reabrindo na ferramenta, as marcações voltam e dá para mudar ou apagar
+   tudo (volta a uma faixa só).
+5. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
    no `openjam.toml`; a letra vai para o lado da música (`musica.lrc`) com o deslocamento no
    `[offset:]` e as correções por linha já gravadas nos tempos de cada linha — o mesmo
    lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta

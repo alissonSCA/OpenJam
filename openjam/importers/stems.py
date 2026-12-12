@@ -522,6 +522,18 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
         song.key = song.key or info["key"]
         song.bpm = song.bpm or info["bpm"]
         song.a4_hz = song.a4_hz or info["hz"]
+    duet = man.get("dueto") or {}
+    if duet.get("trechos") and duet.get("arquivos"):
+        # vocal dividido entre dois cantores (ferramentas/sincronizar.py): quem canta cada
+        # trecho e a voz de cada cantor — a letra é colorida por cantor
+        files = [os.path.basename(f) for f in duet["arquivos"]]
+        vmap = {}
+        for k, f in enumerate(files, 1):
+            st = next((x for x in stems if os.path.basename(x.path) == f), None)
+            if st is not None and st.voice_idx is not None:
+                vmap[k] = st.voice_idx
+        song._duet = {"trechos": [tuple(t) for t in duet["trechos"]],  # type: ignore[attr-defined]
+                      "voices": vmap}
     song._title_from_folder = guessed_from_folder  # type: ignore[attr-defined]
     # título/artista adivinhados do nome do arquivo (a ordem pode estar trocada):
     # os metadados da letra .lrc ([ti:]/[ar:]), se houver, têm preferência

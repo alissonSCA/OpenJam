@@ -56,6 +56,10 @@ def load_song(path: str, audio: str | None = None, lyrics: str | None = None) ->
             song.title = meta["ti"]
         if meta.get("ar") and (not song.artist or guessed):
             song.artist = meta["ar"]
+    duet = getattr(song, "_duet", None)
+    if duet and song.lyrics:
+        from ..lyrics import assign_singers
+        assign_singers(song.lyrics, duet["trechos"])
     return song
 
 
