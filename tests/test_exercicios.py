@@ -198,7 +198,8 @@ def test_menu_estudar_mostra_so_atividades_e_pacotes_do_openjam(tmp_path, monkey
         assert m.items == []                                 # nada importado: lista limpa
         m.draw(screen)
         packs = A.builtin_packs()
-        assert len(packs) == 6 and sum(len(p["ids"]) for p in packs) == 22
+        # guitarra e canto (3 níveis cada), teclado (2) e bateria (3)
+        assert len(packs) == 11 and sum(len(p["ids"]) for p in packs) == 37
         m.handle_key(pygame.K_F7)                            # importar: pacotes no fim
         keys = [i["path"] for i in m.picker]
         assert keys[0] == "openjam:guitarra-iniciante"       # do instrumento atual primeiro
@@ -212,7 +213,8 @@ def test_menu_estudar_mostra_so_atividades_e_pacotes_do_openjam(tmp_path, monkey
         m.set_instrument(1)
         m.handle_key(pygame.K_RETURN)                        # abre o roteiro
         assert [it.exercise.id for it in m.items] == \
-            ["g-penta-la-3", "g-blues-la", "g-menor-la", "g-dorico-mi"]
+            ["g-penta-la-3", "g-blues-la", "g-menor-la", "g-dorico-mi", "g-acordes-e-a-d",
+             "g-acordes-blues"]
         assert m.handle_key(pygame.K_RETURN) == "play" and m.selected.build().voices
         m.draw(screen)                                       # painel com o braço
         assert m.selected.record_key() == ("ex:g-penta-la-3", "")   # mesmo recorde de sempre

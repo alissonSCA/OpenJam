@@ -299,7 +299,7 @@ def test_midi_com_trilha_de_guitarra():
     p = os.path.join(tempfile.mkdtemp(), "riff.mid")
     mf.save(p)
     s = load_song(p)
-    assert [v.instrument for v in s.voices] == ["outro", "guitarra"]
+    assert [v.instrument for v in s.voices] == ["teclado", "guitarra"]
     a = SimpleNamespace(voz=None, instrumento="guitarra")
     assert _default_voice(a, s) == 2
     a.instrumento = "voz"

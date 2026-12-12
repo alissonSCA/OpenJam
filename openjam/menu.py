@@ -506,6 +506,10 @@ class Menu:
         if key == pygame.K_F2 and self.instrument_id in ("guitarra", "baixo"):
             return "afinador"
         if key == pygame.K_F3 and self.instrument_ready:
+            if self.instrument_id in ("teclado", "bateria"):
+                self.notify("Teclado e bateria via MIDI não precisam calibrar: se o som que você "
+                            "ouve atrasar, ajuste com - e = durante a música")
+                return None
             return "calibrar"
         if key == pygame.K_F4:
             self.cycle_level()
@@ -684,7 +688,7 @@ class Menu:
                     + ("limpar busca" if self.query else "sair"))
         else:
             hint = ("digite para buscar  ·  ↑↓ escolher  ·  ENTER "
-                    + ("tocar" if guitar else "cantar")
+                    + ("cantar" if self.instrument_id == "voz" else "tocar")
                     + "  ·  ←→ instrumento  ·  "
                     + ("F2 afinador  ·  " if guitar else "")
                     + "F8 entrada  ·  TAB ordenar  ·  F1 estudar  ·  F5 atualizar  ·  Ctrl+L letra  ·  ESC "
@@ -771,7 +775,8 @@ class Menu:
         self._opt_rects = {}
         lat = self.latency_ms()
         items = [("nivel", f"Exigência: {LEVELS[self.level].name}", "F4")]
-        if self.instrument_ready:
+        midi = self.instrument_id in ("teclado", "bateria")
+        if self.instrument_ready and not midi:
             items.append(("latencia", (f"Latência: {lat} ms" if lat is not None
                                        else "Latência: calibrar"), "F3"))
         x = W - 40
@@ -787,7 +792,12 @@ class Menu:
             self._opt_rects[key] = r
             x = r.left - 10
         # entrada de áudio: na linha do título, à esquerda das abas Tocar / Estudar (e do "F1")
-        lab = self.font_small.render(f"Entrada: {short_label()}", True, TEXT)
+        if midi:
+            from . import settings
+            port = settings.get("midi_porta") or "a 1ª porta MIDI"
+            lab = self.font_small.render(f"Entrada MIDI: {port}"[:46], True, TEXT)
+        else:
+            lab = self.font_small.render(f"Entrada: {short_label()}", True, TEXT)
         kk = self.font_small.render("F8", True, MUTED)
         wdt = lab.get_width() + kk.get_width() + 34
         tabs = [r for r, _ in getattr(self, "_mode_rects", [])]
@@ -809,8 +819,7 @@ class Menu:
         if not self.instrument_ready and not (self.studying and self.items):
             name = INSTRUMENTS[self.instrument][1]
             self._center_msg(s, f"{name}: ainda não disponível",
-                             "Por enquanto o OpenJam treina canto, guitarra e baixo (notas "
-                             "soltas). Teclado e bateria estão no roteiro.")
+                             "Este instrumento ainda não está pronto.")
             return
         if not self.items:
             if self.studying and self.query:

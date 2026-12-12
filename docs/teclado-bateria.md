@@ -1,0 +1,141 @@
+# Teclado, bateria e acordes de guitarra — primeira versão
+
+Três frentes que estavam no roteiro, na mesma ideia do resto do OpenJam: mostrar o que
+tocar, na hora certa, junto com a música, e dar uma nota. A leitura do teclado e da bateria
+é exata (MIDI); a dos acordes da guitarra é de propósito crua ("verificar, não
+transcrever") e fica para calibrar com gravações reais depois, como foi feito com as notas
+soltas (etapa 1b de [guitarra.md](guitarra.md)).
+
+```bash
+python -m openjam --instrumento teclado --demo           # notas caindo, mão direita/esquerda
+python -m openjam --instrumento bateria --demo           # pistas com o ícone de cada peça
+python -m openjam --exercicio g-acordes-g-c-d            # acordes: nome + diagrama + nota
+python -m openjam musica.mid --instrumento bateria       # a trilha de bateria do MIDI (canal 10)
+python -m openjam --portas-midi                          # entradas MIDI encontradas
+python -m openjam --instrumento teclado --demo --midi teclado   # força o teclado do computador
+```
+
+No menu, **Teclado** e **Bateria** aparecem no `← →`; `F8` escolhe a entrada MIDI (com a
+última nota que chega, para conferir) e fica salvo. Os pacotes "Exercícios de teclado" e
+"Exercícios de bateria" entram pelo `F7` na aba Estudar.
+
+## Entrada MIDI (`midi_in.py`)
+
+- **`pygame.midi`** (PortMidi), que já vem dentro do pygame: nenhuma dependência nova.
+  (O `python-rtmidi` não tem wheel para todas as versões de Python e precisa do ALSA para
+  compilar — por isso ficou de fora.)
+- Cada mensagem chega com o instante do PortMidi (ms); vira `time.perf_counter()` e depois o
+  relógio da música: `t = agora_música − (agora − t_evento)`. A posição do áudio já desconta
+  a latência da saída, então a latência padrão do MIDI é **0** (`-`/`=` ajustam na música).
+- **Sem instrumento ligado, o teclado do computador** faz o papel dele (e serve para testar):
+  - teclado: `A W S E D F T G Y H U J K O L P` = Dó … Ré♯ (brancas na linha do meio, pretas na
+    de cima), `Z`/`X` descem/sobem uma oitava;
+  - bateria: `Z` bumbo · `X` caixa · `C` chimbal · `J` tom 1 · `K` tom 2 · `L` surdo ·
+    `U` ataque · `I` condução.
+  As letras passam a ser do instrumento: os atalhos de letra do app viram `Ctrl+letra`
+  (`Ctrl+G` guia, `Ctrl+B` acompanhamento, `Ctrl+S` som, `Ctrl+H` mão).
+- **Som do que você toca** (`S`): ligado no teclado do computador; num instrumento MIDI
+  começa desligado (quase todos têm som próprio). Para controladores sem som, `S` liga um
+  piano elétrico / a bateria sintetizada do próprio OpenJam.
+- **Entrada simulada** para testes: `ScriptedInput([(t, nota, força, duração), …])`.
+
+## Pontuação MIDI (`hits.HitScorer`)
+
+A tecla (ou a peça) é exata; a nota de cada nota escrita é só o **tempo**: 1,0 até
+±`timing_full`, caindo até 0,5 no limite de `timing_window` — os mesmos números da régua de
+exigência da guitarra (Iniciante ±150/250 ms, Intermediário ±80/150, Avançado ±40/120). Cada
+nota escrita casa com uma batida (a mais perto, ainda livre); outra tecla/peça não vale, e
+batidas a mais aparecem em cinza (não descontam nesta versão). Duração, força e pedal não
+contam ainda. A interface é a do `PluckScorer`, então resultado, recordes, exigência e
+atividades funcionam sem mudança; o resultado mostra o ataque mediano (adiantado/atrasado)
+e quantas notas foram tocadas.
+
+## Teclado (`keyboard.py`, `midi_views.py`)
+
+![teclado](../exemplos/preview_teclado.png)
+
+É a vista "notas caindo" do Yousician (e do Synthesia): barras descem até as teclas, o
+comprimento é a duração, **azul = mão esquerda, roxo = mão direita** (as cores do
+Yousician), o nome da nota escrito na barra. No teclado embaixo a tecla acende quando deve
+ser tocada e, quando você toca, fica **verde** (certa), **cinza** (não estava escrita).
+
+- **Mão**: `Note.hand` (`"D"`/`"E"`) quando o arquivo/exercício diz; senão o nome da trilha
+  (`left`, `esquerda`, `LH`…) ou a altura (abaixo do Dó central = esquerda).
+- `H` — só a mão direita → só a esquerda → as duas (a outra mão não conta na nota).
+- **Músicas**: MIDI (programas General MIDI 0–23 — pianos, elétricos, órgãos — viram
+  `teclado`), Guitar Pro (trilhas de teclado), e qualquer melodia da biblioteca. No
+  MusicXML o importador ainda guarda só a nota mais aguda de cada acorde (limite conhecido).
+- **Exercícios**: cinco dedos (cada mão), acordes de Dó/Fá/Sol (Iniciante); escala de Dó
+  com passagem do polegar e arpejos (Intermediário).
+
+## Bateria (`drums.py`, `midi_views.py`)
+
+![bateria](../exemplos/preview_bateria.png)
+
+Pistas **horizontais**, uma por peça, com o **ícone da peça** na ponta esquerda — "metade
+Guitar Hero, metade piano-roll", como o Melodics. Horizontal para ficar coerente com a
+tablatura e o piano-roll do OpenJam (mesma linha do "agora", mesmo código de rolagem), e com
+as pistas **na ordem da partitura de bateria** (ataque, chimbal, condução, tons, caixa,
+surdo, bumbo): a tela já é uma "partitura simplificada", e o caminho para ler partitura
+depois fica natural. Só aparecem as pistas que a música usa (bumbo, caixa e chimbal sempre).
+
+- Dentro de cada batida, a mão: **D**, **E** ou **P** (pé); chimbal aberto é um anel com "o".
+- Depois de tocada, a batida se pinta de verde/laranja; **◄ / ►** mostram se foi adiantada ou
+  atrasada. Suas batidas aparecem como risquinhos na pista (cinza = peça que não estava escrita).
+- Contagem **"1 e 2 e…"** embaixo das pistas; no painel, a peça que você tocou (no tempo /
+  N ms adiantado), a próxima e um **kit visto de cima** que acende a peça tocada.
+- **General MIDI → pista** (`drums.GM`): 35/36 bumbo; 37–40 caixa; 41/43 surdo; 45/47 tom 2;
+  48/50 tom 1; 42/44/46 chimbal; 49/52/55/57 ataque; 51/53/59 condução. Notas sem pista
+  (percussão latina, efeitos) são ignoradas.
+- **Músicas**: o canal 10 do MIDI (antes ignorado) vira a voz "Bateria"; trilhas de bateria
+  do Guitar Pro (GP3–5 pela PyGuitarPro; GP6–8 pela articulação/elemento do GPIF — ainda sem
+  arquivo real de teste). A voz de bateria fica sempre **no fim da lista** (os índices das
+  outras vozes não mudam). Nos outros instrumentos ela fica escondida e entra na banda
+  sintetizada; na bateria, as trilhas melódicas viram a banda ("modo sem bateria").
+- **Exercícios** (grooves do `backing.py`, com baixo e teclado de fundo e a bateria
+  sintetizada desligada): semínimas, rock e balada (Iniciante); pop com prato a cada 4 e
+  blues de 12 (Intermediário); funk em semicolcheias (Avançado).
+
+## Guitarra: acordes (`chords.py`, `guitar.chord_presence`)
+
+![acordes](../exemplos/preview_acordes.png)
+
+A tela continua a de hoje: o acorde é o que o Guitar Pro já entrega, várias notas no mesmo
+instante, cada uma na sua corda. Por cima entram o **nome** (em cima da tablatura, como numa
+cifra) e, no painel, **"Acorde esperado"** com o **diagrama** — tirado das próprias cordas e
+casas da tablatura (`x` não soa, `o` solta, bolinhas com o dedo sugerido). Solos e acordes
+convivem na mesma música; nada de modo novo.
+
+**Nome** (`chord_name`): as classes de altura contra moldes (maior, menor, 7, m7, 7M, 6, sus,
+add9, dim, m7(♭5), aum, 5), preferindo o baixo como fundamental; baixo diferente vira
+inversão (`C/E`).
+
+**Avaliação** — a batida (o `OnsetTracker` de sempre; o acorde inteiro é um ataque só) e,
+logo depois dela, a **energia nova** do espectro (agora − antes da batida, como no
+`verify_expected`):
+
+1. cada nota esperada (a altura exata vem da tablatura) "está lá" se boa parte da energia
+   dela nos 4 primeiros harmônicos é nova e se ela não é desprezível perto da mais forte; o
+   baixo pesa o dobro;
+2. um croma da energia nova (fundamental + oitava de cada nota) é comparado (cosseno) com o
+   molde do acorde esperado e com os 24 maiores/menores; se algum combina bem melhor, a
+   presença cai (tocou C no lugar de Am);
+3. só conta de ~0,1 s depois da batida em diante (antes disso o quadro de 4096 amostras
+   ainda tem o clique da palheta e o acorde anterior); vale a **mediana** dos quadros;
+4. nota do acorde = presença ÷ 0,6 (60% já é nota cheia) × tempo da batida; sem batida
+   detectada, 0. Cada nota da tablatura fica verde (soou) ou laranja (não soou).
+
+Com acordes sintetizados (`tests/test_teclado_bateria.py`): os 8 acordes abertos certos dão
+nota cheia (também com batida espalhada de 35 ms e o acorde anterior soando); 16 trocas
+erradas dão média ~0,15 — erros que sobram: Em × E e C × Em (diferem numa nota só); sem
+batida, 0. É o limite desta versão; falta medir com guitarra de verdade.
+
+**Exercícios** (pacote de guitarra): Em–Am e G–C–D em mínimas (Iniciante); E–A–D em
+semínimas e o blues de 12 com A7/D7/E7 (Intermediário).
+
+## Para depois
+
+Modo espera no teclado; dinâmica (acentos, notas-fantasma) e chimbal aberto/fechado
+separados na bateria; teclado e bateria pelo microfone; acordes do MusicXML no teclado;
+calibrar a conferência de acordes com gravações reais; ritmo de batida (etapa 4 da guitarra);
+cifras em texto (ChordPro / estilo Cifra Club).

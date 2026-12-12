@@ -10,7 +10,9 @@ O tipo é decidido pelo conteúdo, não pela extensão (há .gp5 que na verdade 
 Tudo vira uma representação intermediária (compassos, andamentos, eventos de nota em
 semínimas) e daí uma única rotina monta a linha do tempo: desdobra as repetições
 (ritornelos e casas de 1ª/2ª vez), aplica as mudanças de andamento e converte para
-segundos. Cada trilha vira uma Voice; bateria é ignorada.
+segundos. Cada trilha vira uma Voice. Trilhas de bateria viram vozes "bateria" (a nota é
+a nota General MIDI da peça) e ficam no FIM da lista, para os índices das outras vozes não
+mudarem.
 
 Técnicas: hammer-on/pull-off e slide ligado marcam a nota de chegada como `legato`
 (vale cheio sem palhetada); bend guarda quantos semitons sobe; notas abafadas (x) não
@@ -152,6 +154,9 @@ def _build_song(sc: _Score) -> Song:
                 if e.tie and prev is not None and prev.fret == e.fret:
                     prev.end = t1
                     continue
+                if tr.kind == "bateria":            # bateria: só o ataque e a peça
+                    notes.append(Note(t0, t0 + min(0.12, max(0.03, t1 - t0)), float(e.midi)))
+                    continue
                 n = Note(t0, t1, e.midi, string=e.string if tr.kind in ("guitarra", "baixo") else None,
                          fret=e.fret if tr.kind in ("guitarra", "baixo") else None,
                          legato=e.legato, bend=e.bend)
@@ -160,15 +165,18 @@ def _build_song(sc: _Score) -> Song:
         if not notes:
             continue
         notes.sort(key=lambda n: (n.start, -n.midi))
-        # acordes: por ora só a nota mais aguda de cada ataque é avaliada
-        for a, b in zip(notes, notes[1:]):
-            if abs(b.start - a.start) < 1e-4:
-                b.scored = False
+        # acordes: a nota mais aguda de cada ataque é a "avaliada" (na guitarra ela recebe a
+        # nota do acorde inteiro: guitar.chord_presence); na bateria toda batida conta
+        if tr.kind != "bateria":
+            for a, b in zip(notes, notes[1:]):
+                if abs(b.start - a.start) < 1e-4:
+                    b.scored = False
         voices.append(Voice(tr.name, notes, instrument=tr.kind,
                             tuning=tuple(sorted(tr.tuning)) if tr.kind in ("guitarra", "baixo")
                             and tr.tuning else None))
+    voices.sort(key=lambda v: v.instrument == "bateria")      # bateria no fim (sort estável)
     if not voices:
-        raise ValueError("nenhuma trilha com notas (só bateria?)")
+        raise ValueError("nenhuma trilha com notas")
     song = Song(title=sc.title or "Sem título", artist=sc.artist, voices=voices)
     # grade de tempos e compassos
     beats = []
@@ -195,6 +203,9 @@ def _kind(name: str, program: Optional[int], tuning: list[int], percussion: bool
     lowest = min(tuning) if tuning else 40
     if "bass" in low or "baixo" in low or lowest < 36:
         return "baixo"
+    if (program is not None and 0 <= program <= 23) or \
+            any(w in low for w in ("piano", "keys", "teclado", "organ", "órgão", "orgao")):
+        return "teclado"
     if any(w in low for w in ("gtr", "guit", "violão", "violao")) or \
             (program is not None and 24 <= program <= 39) or program is None:
         return "guitarra"
@@ -244,8 +255,7 @@ def _from_pyguitarpro(path: str) -> _Score:
                         tr.events.append(ev)
                         if e.hammer or "legatoSlideTo" in slides:
                             hammer_next[n.string] = True
-        if kind != "bateria":
-            tracks.append(tr)
+        tracks.append(tr)
     return _Score(gs.title or "", gs.artist or "", bars, tempos, tracks)
 
 
@@ -386,8 +396,13 @@ def _from_gpif(xml: bytes) -> _Score:
         perc = (chan is not None and chan.strip() == "9") or "drum" in inst.lower() or not tuning_low_high
         kind = _kind(name, int(prog) if prog and prog.strip().isdigit() else None,
                      tuning_low_high, perc)
+        arts = []          # bateria (GP7/8): articulação → nota General MIDI
         if kind == "bateria":
-            continue
+            for a in t.findall(".//InstrumentSet/Elements/Element/Articulations/Articulation"):
+                try:
+                    arts.append(int(a.findtext("OutputMidiNumber") or -1))
+                except ValueError:
+                    arts.append(-1)
         tuning = list(reversed(tuning_low_high))          # corda 1 = mais aguda
         tr = _Track(name, kind, tuning)
         nstr = len(tuning)
@@ -411,6 +426,11 @@ def _from_gpif(xml: bytes) -> _Score:
                         n = notes.get(str(nid))
                         if n is None:
                             continue
+                        if kind == "bateria":
+                            gm = _drum_midi(n, arts, prop)
+                            if gm is not None:
+                                tr.events.append(_Ev(bi, pos, dur, 0, 0, gm))
+                            continue
                         s_idx, fret = prop(n, "String", "String"), prop(n, "Fret", "Fret")
                         if s_idx is None or fret is None:
                             continue
@@ -433,6 +453,27 @@ def _from_gpif(xml: bytes) -> _Score:
                     pos += dur
         tracks.append(tr)
     return _Score(title, artist, bars, tempos, tracks)
+
+
+def _drum_midi(n, arts: list, prop) -> Optional[int]:
+    """Nota de bateria do GPIF → nota General MIDI: pela articulação do instrumento (GP7/8),
+    pela propriedade "Midi" ou, no GP6, pelo "Element"/"Variation" mais comuns."""
+    ia = n.findtext("InstrumentArticulation")
+    if ia is not None and ia.strip().lstrip("-").isdigit():
+        k = int(ia)
+        if 0 <= k < len(arts) and arts[k] > 0:
+            return arts[k]
+    m = n.find("Properties/Property[@name='Midi']/Number")
+    if m is not None and (m.text or "").strip().isdigit():
+        return int(m.text)
+    el, var = prop(n, "Element", "Element"), prop(n, "Variation", "Variation")
+    gp6 = {(0, 0): 35, (1, 0): 38, (1, 1): 37, (2, 0): 37, (3, 0): 41, (4, 0): 43,
+           (5, 0): 45, (6, 0): 47, (7, 0): 48, (8, 0): 50, (10, 0): 42, (10, 1): 46,
+           (10, 2): 44, (11, 0): 44, (12, 0): 57, (13, 0): 49, (14, 0): 55, (15, 0): 51,
+           (15, 1): 59, (15, 2): 53, (16, 0): 52}
+    if el is not None:
+        return gp6.get((int(el), int(var or 0)))
+    return None
 
 
 def _gpif_from_file(path: str) -> Optional[bytes]:

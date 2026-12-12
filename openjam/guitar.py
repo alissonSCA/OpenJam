@@ -429,6 +429,65 @@ def verify_expected(hist: SpectrumHistory, onset: float, expected_midi: float,
     return 69.0 + 12.0 * math.log2(f / 440.0) if f > 0 else None
 
 
+def _template(pcs) -> np.ndarray:
+    return np.array([1.0 if p in pcs else 0.0 for p in range(12)])
+
+
+_TRIADS = [_template({(r + i) % 12 for i in q}) for r in range(12) for q in ((0, 4, 7), (0, 3, 7))]
+
+
+def _cos(a: np.ndarray, b: np.ndarray) -> float:
+    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+
+
+CHORD_FULL = 0.6     # fração das notas do acorde (baixo vale o dobro) que já dá nota cheia
+
+
+def chord_presence(hist: SpectrumHistory, onset: float, expected: list[float],
+                   lowest: int = GUITAR_RANGE[0]) -> Optional[tuple[float, list[bool]]]:
+    """O acorde esperado soou nesta batida? Versão crua ("verificar, não transcrever"):
+
+    * para cada nota esperada (a altura exata vem da tablatura), mede a ENERGIA NOVA nos
+      harmônicos dela — espectro de agora menos o de antes da batida, como o
+      `verify_expected`; a nota "está lá" se boa parte da energia dela é nova e se ela não
+      é desprezível perto da mais forte do acorde;
+    * castigo para outro acorde: um croma da energia nova (fundamental e oitava de cada
+      nota) é comparado (cosseno) com o molde do acorde esperado e com os 24 acordes
+      maiores e menores; se algum deles combina bem melhor — tocou C no lugar de Am, por
+      exemplo —, a presença cai.
+
+    Devolve (presença 0–1, [encontrada?] por nota) ou None se ainda não há espectros. O
+    baixo (nota mais grave) pesa o dobro. Harmônicos comuns fazem notas do acorde
+    "aparecerem" mesmo sem ser tocadas (o Mi3 dentro do Mi2): é o limite desta versão."""
+    before, now = hist.before(onset - 0.005), hist.latest()
+    if before is None or now is None or not expected:
+        return None
+    sr, nfft = hist.sr, hist.NFFT
+    new = np.maximum(0.0, now - before)
+    hs_new = [_harmonic_sum(new, m, sr, nfft, 4) for m in expected]
+    hs_now = [_harmonic_sum(now, m, sr, nfft, 4) for m in expected]
+    top = max(hs_new) + 1e-12
+    found = [hn >= 0.3 * (hw + 1e-12) and hn >= 0.08 * top for hn, hw in zip(hs_new, hs_now)]
+    lo = min(expected)
+    w = [2.0 if m == lo else 1.0 for m in expected]
+    frac = sum(wi for wi, f in zip(w, found) if f) / sum(w)
+    # croma da energia nova (fundamental + oitava), da nota mais grave do instrumento a 3 oitavas
+    df = sr / nfft
+    chroma = np.zeros(12)
+    for m in range(lowest, lowest + 40):
+        f0 = midi_to_hz(m)
+        for h, g in ((1, 1.0), (2, 0.7)):
+            i = h * f0 / df
+            a, b = int(i * 0.985), int(math.ceil(i * 1.015)) + 1
+            if b < len(new):
+                chroma[m % 12] += g * float(new[a:b].max())
+    # o croma combina melhor com o acorde esperado do que com qualquer maior/menor?
+    pcs = {int(round(m)) % 12 for m in expected}
+    ratio = _cos(chroma, _template(pcs)) / max(_cos(chroma, t) for t in _TRIADS)
+    penalty = max(0.0, min(1.0, (ratio - 0.85) / 0.10))
+    return frac * penalty, found
+
+
 @dataclass
 class PluckScorer:
     """Pontuação de notas pinçadas. Mesma interface do `Scorer` da voz (feed,
@@ -455,10 +514,72 @@ class PluckScorer:
     state: dict = field(default_factory=dict)
     extra_onsets: list = field(default_factory=list)   # palhetadas fora de qualquer nota
     last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
+    # acordes: id(nota avaliada) → {palhetada (ou None): (presença, [encontrada?])}
+    chord_eval: dict = field(default_factory=dict)
 
     def reset(self) -> None:
         self.state.clear()
         self.extra_onsets.clear()
+        self.chord_eval.clear()
+
+    def chords(self) -> dict:
+        """id(nota avaliada) → as notas do acorde (notas que começam juntas, ≥ 2 com corda
+        diferente). A nota avaliada é a que tem `scored` (o Guitar Pro marca a mais aguda);
+        a batida vale para o acorde inteiro."""
+        cache = getattr(self, "_chord_cache", None)
+        if cache is None or cache[0] != len(self.voice.notes):
+            from .chords import chord_groups
+            out = {}
+            for g in chord_groups(self.voice.notes):
+                top = next((n for n in g if n.scored), None) or max(g, key=lambda n: n.midi)
+                if len({round(n.midi) for n in g}) >= 2:
+                    out[id(top)] = g
+            self._member = {id(m): top_id for top_id, g in out.items() for m in g}
+            cache = (len(self.voice.notes), out)
+            self._chord_cache = cache
+        return cache[1]
+
+    def _chord_feed(self, t: float, n: Note, spectra) -> None:
+        """Guarda a presença do acorde em cada quadro logo depois da batida. Só a partir de
+        ~0,1 s: antes disso o quadro de análise (4096 amostras) ainda tem o clique da
+        palheta e o que soava antes, e "tudo" parece presente."""
+        group = self.chords().get(id(n))
+        if group is None or spectra is None:
+            return
+        st = self.state.get(id(n))
+        refs = list(st.onsets) if st and st.onsets else []   # acorde sem batida: não soou
+        ev = self.chord_eval.setdefault(id(n), {})
+        settle = SpectrumHistory.N / spectra.sr + 0.01
+        for ref in refs:
+            if not (ref + settle <= t <= ref + settle + self.judge):
+                continue
+            got = chord_presence(spectra, ref, [m.midi for m in group], self.lowest)
+            if got is not None:
+                ev.setdefault(ref, []).append(got)
+
+    def _chord_result(self, note_id: int, onset) -> Optional[tuple[float, list[bool]]]:
+        """(presença mediana, notas encontradas na maioria dos quadros) de uma batida."""
+        frames = self.chord_eval.get(note_id, {}).get(onset)
+        if not frames:
+            return None
+        pres = float(np.median([f[0] for f in frames]))
+        k = len(frames[0][1])
+        found = [sum(f[1][i] for f in frames) * 2 >= len(frames) for i in range(k)]
+        return pres, found
+
+    def chord_note_ok(self, note: Note) -> Optional[bool]:
+        """Nota de um acorde: soou na batida escolhida? (None = não é acorde / sem avaliação)."""
+        self.chords()
+        top_id = getattr(self, "_member", {}).get(id(note))
+        if top_id is None:
+            return None
+        group = self._chord_cache[1][top_id]
+        top = next(m for m in group if id(m) == top_id)
+        _acc, on = self._best(top)
+        got = self._chord_result(top_id, on)
+        if got is None:
+            return None
+        return got[1][[id(m) for m in group].index(id(note))]
 
     def _starts(self) -> list[float]:
         cache = getattr(self, "_starts_cache", None)
@@ -514,9 +635,12 @@ class PluckScorer:
         self.last_fixed = None
         cur = self.voice.note_at(t)
         c_cur = None
+        chords = self.chords()
         for n in self._candidates(t):
             c = self._cents(t, played_midi, n, spectra)
             self.state.setdefault(id(n), _PluckState()).frames.append((t, c))
+            if id(n) in chords:
+                self._chord_feed(t, n, spectra)
             if n is cur:
                 c_cur = c
         if cur is None:
@@ -542,12 +666,17 @@ class PluckScorer:
         fr = [c for (t, c) in st.frames if e0 <= t <= e1]
         if not fr:
             return None
-        if note.bend > 0:       # bend: vale da nota de partida até a nota de chegada
+        if id(note) in self.chords():
+            # acorde: a "altura" é a presença das notas do acorde na energia nova
+            got = self._chord_result(id(note), onset)
+            pitch = min(1.0, got[0] / CHORD_FULL) if got is not None else 0.0
+        elif note.bend > 0:       # bend: vale da nota de partida até a nota de chegada
             hi = note.bend * 100 + self.tolerance_cents
             ok = sum(1 for c in fr if c is not None and -self.tolerance_cents <= c <= hi)
         else:
             ok = sum(1 for c in fr if c is not None and abs(c) <= self.tolerance_cents)
-        pitch = min(1.0, ok / len(fr) / 0.7)
+        if id(note) not in self.chords():
+            pitch = min(1.0, ok / len(fr) / 0.7)
         if onset is not None:
             dt = abs(onset - note.start)
             fw = min(self.full_window, self.window)

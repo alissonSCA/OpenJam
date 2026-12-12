@@ -21,6 +21,16 @@ início escrito; as palhetadas aparecem como marcas ▲ na base.
 
 Baixo (instrument="baixo"): igual, com o perfil do baixo (guitar.BASS/BASS5): 4 ou 5
 cordas, YIN até o Si0, quadro maior. Melodias de outras trilhas descem de oitava.
+
+Acordes na guitarra: notas que começam juntas na tablatura. O nome e o diagrama aparecem
+na tela; a nota confere, na energia nova da batida, cada nota do acorde (guitar.chord_presence).
+
+Teclado e bateria (instrument="teclado"/"bateria"): entrada MIDI (ou o teclado do
+computador), telas e leitura em midi_views.py:
+  H       (teclado) só a mão direita → só a esquerda → as duas
+  S       som do OpenJam para o que você toca (controlador sem som próprio)
+  Com o teclado do computador como instrumento, as letras tocam: os atalhos de letra
+  passam a ser Ctrl+letra (Ctrl+G guia, Ctrl+B acompanhamento, Ctrl+S som…).
 """
 from __future__ import annotations
 
@@ -38,6 +48,8 @@ from .audio_io import render_guide
 from .engine import AudioEngine, Track, resample
 from .guitar import (ONSET_BUFFER, PLUCKED, InstrumentProfile, PluckScorer, SpectrumHistory,
                      assign_frets, fit_to_range, note_position_label, profile_for)
+from .hits import HitScorer
+from .midi_views import MIDI_INSTRUMENTS, MidiViews
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import LEVELS, Scorer, cents_off, grade
@@ -115,7 +127,21 @@ class Singer:
         self.current_pitch: Optional[float] = None
         self.current_cents: Optional[float] = None
         self.onsets: deque = deque(maxlen=200)        # palhetadas detectadas (guitarra/baixo)
-        if instrument in PLUCKED:
+        self.midi = instrument in MIDI_INSTRUMENTS
+        self.hits: deque = deque(maxlen=400)          # MIDI: (t, nota, nota escrita casada)
+        self.held: dict = {}                          # MIDI: teclas apertadas agora
+        self.flash: dict = {}                         # bateria: peça → (instante, cor)
+        self.last_hit = None
+        if self.midi:
+            from . import drums as _dr
+            self.detector = None
+            self.onset_tracker = None
+            self.spectra = None
+            kw = {} if level is None else dict(window=level.timing_window,
+                                               full_window=level.timing_full)
+            key = _dr.lane_of if instrument == "bateria" else (lambda m: int(round(m)))
+            self.scorers = [HitScorer(v, key, **kw) for v in song.voices]
+        elif instrument in PLUCKED:
             prof = profile or profile_for(instrument)
             self.detector = prof.detector(sr)
             self.onset_tracker = prof.onset_tracker(sr)
@@ -141,12 +167,16 @@ class Singer:
             sc.reset()
         self.history.clear()
         self.onsets.clear()
+        self.hits.clear()
+        self.held.clear()
+        if hasattr(self.inp, "reset"):
+            self.inp.reset()
         if self.onset_tracker is not None:
             self.onset_tracker.reset()
             self.spectra.clear()
 
 
-class App:
+class App(MidiViews):
     def __init__(self, song: Song, audio_input, sample_rate: int = 44100,
                  latency: float = 0.06, voice: int = 0, guide_mode: Optional[int] = None,
                  sound: bool = True, tolerance: Optional[float] = 50.0,
@@ -167,6 +197,22 @@ class App:
         # na guitarra/baixo a oitava importa: é outra casa/corda
         self.octave_free = not self.plucked
         self.tab_view = self.plucked          # tablatura (T alterna com o piano-roll)
+        self.midi_mode = instrument in MIDI_INSTRUMENTS
+        # trilhas de bateria ficam escondidas (viram parte da banda) quando não é a bateria
+        # (e, na bateria, as trilhas melódicas — se a música tiver trilha de bateria)
+        drums_i = {i for i, v in enumerate(song.voices) if v.instrument == "bateria"}
+        if instrument == "bateria":
+            self.hidden = set(range(len(song.voices))) - drums_i if drums_i else set()
+        else:
+            self.hidden = drums_i
+        if voice in self.hidden or voice >= len(song.voices):
+            voice = next((i for i in range(len(song.voices)) if i not in self.hidden), 0)
+        if self.midi_mode:
+            self.octave_free = False
+        self.hand_only: Optional[str] = None   # teclado: "D" ou "E" (tecla H)
+        # som do que você toca: ligado no teclado do computador; num instrumento MIDI de
+        # verdade começa desligado (quase todos têm som próprio) — S liga
+        self.local_sound = bool(getattr(audio_input, "computer", False))
         self.profile: Optional[InstrumentProfile] = None
         self.octave_note = ""
         if self.plucked:
@@ -195,7 +241,8 @@ class App:
         self.clock = self.engine          # o relógio da música é o próprio áudio
         self.finished = False
         nv = len(song.voices)
-        who = self.profile.name if self.plucked else "Cantor"
+        who = (self.profile.name if self.plucked else
+               {"teclado": "Tecladista", "bateria": "Baterista"}.get(instrument, "Cantor"))
         self.singers = [Singer(f"{who} 1", audio_input, min(voice, nv - 1), song, sample_rate,
                                tolerance, self.octave_free, instrument, self.level, self.profile)]
         if second_input is not None:      # modo dueto: dois microfones/canais
@@ -382,8 +429,8 @@ class App:
     def _wants_band(self) -> bool:
         """Partitura sem áudio (Guitar Pro, MIDI…) com várias trilhas, tocando guitarra:
         as outras trilhas viram uma "banda sintetizada" (controlada pela tecla B)."""
-        return (self.plucked and not self.song.stems and not self.song.audio_path
-                and len(self.song.voices) > 1)
+        return ((self.plucked or self.midi_mode) and not self.song.stems
+                and not self.song.audio_path and len(self.song.voices) > 1)
 
     def _refresh_band(self):
         if not self._wants_band():
@@ -400,8 +447,13 @@ class App:
             if i in sung:
                 continue
             if i not in cache:
-                tb = "pluck" if v.instrument in ("guitarra", "baixo") else "soft"
-                cache[i] = synth_voice(v, self.song.duration, self.engine.sr, amp=0.12, timbre=tb)
+                if v.instrument == "bateria":
+                    from .drums import render_drum_voice
+                    cache[i] = render_drum_voice(v, self.song.duration, self.engine.sr, amp=0.3)
+                else:
+                    tb = "pluck" if v.instrument in ("guitarra", "baixo") else "soft"
+                    cache[i] = synth_voice(v, self.song.duration, self.engine.sr, amp=0.12,
+                                           timbre=tb)
             mix = cache[i].copy() if mix is None else mix + cache[i]
         self.engine.remove_kind("acompanhamento")
         if mix is not None:
@@ -411,8 +463,13 @@ class App:
     def _refresh_guide(self):
         self._refresh_band()
         self.engine.remove_kind("guia")
-        voices = self._guide_voices()
-        if voices:
+        voices = [i for i in self._guide_voices() if i not in self.hidden]
+        if voices and self.instrument == "bateria":
+            from .drums import render_drum_voice
+            g = sum(render_drum_voice(self.song.voices[i], self.song.duration, self.engine.sr)
+                    for i in voices)
+            self.engine.add(Track("Guia (bateria)", g, self.song.guide_gain, kind="guia"))
+        elif voices:
             g = render_guide(self.song, voices, self.engine.sr,
                              timbre="pluck" if self.plucked else "soft")
             self.engine.add(Track("Voz-guia", g, self.song.guide_gain, kind="guia"))
@@ -447,6 +504,9 @@ class App:
         for sg in self.singers:
             sg.history.clear()
             sg.onsets.clear()
+            sg.held.clear()
+            if hasattr(sg.inp, "events"):            # entrada simulada: pula para t
+                sg.inp._i = bisect_right([e.t for e in sg.inp.events], t)
             if sg.onset_tracker is not None:
                 sg.onset_tracker.reset()
                 sg.spectra.clear()
@@ -462,13 +522,15 @@ class App:
         self.clock.play()
 
     def set_voice(self, i: int, singer: int = 0):
+        if i in self.hidden:
+            return
         if 0 <= i < len(self.song.voices) and singer < len(self.singers):
             self.singers[singer].voice_idx = i
             self._update_range()
             self._apply_mix()
             if self.guide_mode == 1:
                 self._refresh_guide()
-            verb = "toca" if self.plucked else "canta"
+            verb = "toca" if (self.plucked or self.midi_mode) else "canta"
             who = f"{self.singers[singer].name} {verb}" if self.duet else f"Você {verb}"
             self.notify(f"{who}: {self.song.voices[i].name}")
 
@@ -484,7 +546,23 @@ class App:
         elif key == pygame.K_RIGHT:
             self.seek(self.clock.now() + 5)
         elif key == pygame.K_TAB:
-            self.set_voice((self.voice_idx + 1) % len(self.song.voices))
+            nv = len(self.song.voices)
+            nxt = next(((self.voice_idx + k) % nv for k in range(1, nv + 1)
+                        if (self.voice_idx + k) % nv not in self.hidden), self.voice_idx)
+            self.set_voice(nxt)
+        elif key == pygame.K_s and self.midi_mode:
+            self.local_sound = not self.local_sound
+            self.notify(f"Som do OpenJam para o que você toca: "
+                        f"{'ligado' if self.local_sound else 'desligado'}")
+        elif key == pygame.K_h and self.instrument == "teclado":
+            self.hand_only = {None: "D", "D": "E", "E": None}[self.hand_only]
+            from .keyboard import hand_of
+            for sg in self.singers:
+                for sc, v in zip(sg.scorers, self.song.voices):
+                    sc.include = (None if self.hand_only is None else
+                                  (lambda n, v=v, h=self.hand_only: hand_of(n, v) == h))
+            self.notify({None: "As duas mãos", "D": "Só a mão direita (a esquerda não conta)",
+                         "E": "Só a mão esquerda (a direita não conta)"}[self.hand_only])
         elif pygame.K_1 <= key <= pygame.K_9:
             singer = 1 if (self.duet and mod & pygame.KMOD_SHIFT) else 0
             self.set_voice(key - pygame.K_1, singer)
@@ -532,6 +610,9 @@ class App:
                     sc.octave_free = self.octave_free
             self.notify(f"Oitava livre: {'sim' if self.octave_free else 'não'}")
         elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+            if self.instrument == "bateria":
+                self.notify("Na bateria não há tom para transpor")
+                return True
             if self.has_stems():
                 self.notify("Com faixas gravadas não dá para transpor (o áudio ficaria em outro tom)")
                 return True
@@ -572,6 +653,9 @@ class App:
         """Lê o áudio mais recente de cada cantor, detecta o pitch e pontua."""
         ts = t - self.latency
         for sg in self.singers:
+            if sg.midi:
+                self._update_midi(sg, t)
+                continue
             if sg.onset_tracker is not None:
                 buf = sg.inp.latest(max(self.frame, ONSET_BUFFER), t)
                 x = buf[-self.frame:]
@@ -658,6 +742,40 @@ class App:
     def draw(self, now: float):
         s = self.screen
         s.fill(BG)
+        if self.midi_mode:
+            if self.instrument == "bateria":
+                self._draw_drums(now)
+            else:
+                self._draw_keys(now)
+        else:
+            self._draw_roll(now)
+        r = self.roll
+        self._draw_header(now)
+        self._draw_lyrics(now)
+        if self.midi_mode:
+            self._draw_midi_panel(now)
+        else:
+            self._draw_tuner(now)
+        if self.finished:
+            self._draw_results()
+        elif not self.clock.running:
+            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.plucked or self.midi_mode
+                                                         else "cantar"),
+                                       True, TEXT)
+            s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
+            if self.from_menu:
+                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
+                s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
+        text, until = self.toast
+        if text and time.perf_counter() < until:
+            ts = self.font.render(text, True, TEXT)
+            box = pygame.Rect(0, 0, ts.get_width() + 28, 34)
+            box.midtop = (r.centerx, r.top + 12)
+            pygame.draw.rect(s, (40, 44, 62), box, border_radius=17)
+            s.blit(ts, (box.left + 14, box.top + 8))
+
+    def _draw_roll(self, now: float):
+        s = self.screen
         r = self.roll
         row_h = r.height / (self.pmax - self.pmin)
 
@@ -711,30 +829,13 @@ class App:
         if not tab:     # na tablatura, sem moldura: as linhas de cima/baixo pareciam cordas
             pygame.draw.rect(s, GRID_C, r, 1)
 
-        self._draw_header(now)
-        self._draw_lyrics(now)
-        self._draw_tuner(now)
-        if self.finished:
-            self._draw_results()
-        elif not self.clock.running:
-            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.plucked else "cantar"),
-                                       True, TEXT)
-            s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
-            if self.from_menu:
-                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
-                s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
-        text, until = self.toast
-        if text and time.perf_counter() < until:
-            ts = self.font.render(text, True, TEXT)
-            box = pygame.Rect(0, 0, ts.get_width() + 28, 34)
-            box.midtop = (r.centerx, r.top + 12)
-            pygame.draw.rect(s, (40, 44, 62), box, border_radius=17)
-            s.blit(ts, (box.left + 14, box.top + 8))
 
     # ------------------------------------------------ tablatura (guitarra e baixo)
     def _assign_frets(self):
         p = self.profile
         for v in self.song.voices:
+            if v.instrument == "bateria":
+                continue
             assign_frets(v.notes, p.tuning, p.frets, p.hand_span)
 
     @property
@@ -801,6 +902,16 @@ class App:
             # acordes: as notas não avaliadas mostram o resultado da nota avaliada do ataque
             chord_acc = {round(n.start, 3): sc.note_accuracy(n) for n in v.notes
                          if n.scored and t0 <= n.end and n.start <= t1}
+            groups = self._chord_groups(vi)
+            for k, g in groups.items():         # nome do acorde em cima, como numa cifra
+                if k == "_member" or g[0].start > t1 or g[0].end < t0 - 1:
+                    continue
+                name = self._chord_name(g)
+                if name:
+                    from .chords import label
+                    lab = self.font.render(label(name), True, (240, 192, 32))
+                    x = self.x_of(g[0].start, now)
+                    s.blit(lab, (x - lab.get_width() / 2, self.string_y(1) - rad - 30))
             for n in v.notes:
                 if n.end < t0 or n.start > t1 or n.string is None or n.string not in colors:
                     continue
@@ -815,6 +926,10 @@ class App:
                 acc = sc.note_accuracy(n) if n.scored else chord_acc.get(round(n.start, 3))
                 done = acc is not None and n.start < now - self.latency
                 res = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3)) if done else None
+                if done and id(n) in groups.get("_member", {}):
+                    ok = sc.chord_note_ok(n)        # cada nota do acorde: soou ou não
+                    if ok is not None:
+                        res = res if ok else MISS
                 if done:
                     prog = min(1.0, (now - self.latency - n.start) / max(1e-6, n.duration))
                     fill = rect.copy(); fill.width = max(1, int(rect.width * prog))
@@ -828,6 +943,23 @@ class App:
                 num = self.font.render(str(n.fret), True, BG)
                 s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
 
+    def _chord_groups(self, vi: int) -> dict:
+        """id(1ª nota) → notas de cada acorde da voz (e "_member": id(nota) → grupo)."""
+        cache = self.__dict__.setdefault("_cg_cache", {})
+        v = self.song.voices[vi]
+        key = (id(v), len(v.notes), self.transpose)
+        if cache.get(vi, (None,))[0] != key:
+            from .chords import chord_groups
+            gs = [g for g in chord_groups(v.notes) if len({round(n.midi) for n in g}) >= 2]
+            d = {id(g[0]): g for g in gs}
+            d["_member"] = {id(n): g for g in gs for n in g}
+            cache[vi] = (key, d)
+        return cache[vi][1]
+
+    def _chord_name(self, group) -> str:
+        from .chords import chord_name
+        return chord_name([n.midi for n in group])
+
     def _draw_tab_now(self, now):
         """Na linha do agora: um anel na corda da nota esperada, verde se o que soa está
         afinado com ela, laranja se não; o nome do que soa ao lado."""
@@ -838,6 +970,8 @@ class App:
             if (n is None or n.string is None or n.string > self.n_strings
                     or sg.current_pitch is None):
                 continue
+            if id(n) in self._chord_groups(sg.voice_idx).get("_member", {}):
+                continue        # acorde: a altura de uma nota só não diz nada
             y = int(self.string_y(n.string))
             ok = sg.current_cents is not None and abs(sg.current_cents) <= self.tolerance
             col = HIT if ok else MISS
@@ -864,7 +998,7 @@ class App:
         s = self.screen
         # notas: vozes não selecionadas primeiro (apagadas), a sua por cima
         sung = self.sung_voices()
-        order = [i for i in range(len(self.song.voices)) if i not in sung] + sung
+        order = [i for i in range(len(self.song.voices)) if i not in sung and i not in self.hidden] + sung
         for vi in order:
             v = self.song.voices[vi]
             base = VOICE_COLORS[vi % len(VOICE_COLORS)]
@@ -981,6 +1115,8 @@ class App:
             s.blit(self.font.render(self.song.artist, True, MUTED), (20 + title.get_width() + 10, 18))
         x = 16
         for i, v in enumerate(self.song.voices):
+            if i in self.hidden:
+                continue
             col = VOICE_COLORS[i % len(VOICE_COLORS)]
             sel = i in self.sung_voices()
             tag = self.singer_tag(i) if sel else ""
@@ -1240,6 +1376,15 @@ class App:
             nxt = next((n for n in self.song.voices[self.voice_idx].notes
                         if n.start >= now - self.latency), None)
             target = nxt
+        group = (self._chord_groups(self.voice_idx).get("_member", {}).get(id(target))
+                 if self.plucked and target is not None else None)
+        if group is not None:
+            pygame.draw.rect(s, BG, (px, top + 22, wdt + 40, 74))     # altura não serve no acorde
+            s.blit(self.font_big.render("♪", True, MUTED), (px, top + 24))
+            self._draw_expected_chord(group, px, top, wdt)
+            self._draw_mixer(px, top + 312, wdt)
+            self._level_bar(px, self.roll.bottom + 30, wdt, getattr(self.inp, "level", 0.0), "entrada")
+            return
         tname = midi_to_name(target.midi, pt=True) if target else "—"
         s.blit(self.font_big.render(tname, True, VOICE_COLORS[self.voice_idx % 8]), (px, top + 124))
         if self.plucked and target is not None:
@@ -1260,13 +1405,34 @@ class App:
         self._level_bar(px, self.roll.bottom + 30, wdt, getattr(self.inp, "level", 0.0),
                         "entrada" if self.plucked else "microfone")
 
+    def _draw_expected_chord(self, group, px, top, wdt):
+        """No lugar da nota esperada: o nome do acorde e o diagrama (da própria tablatura)."""
+        from .chords import draw_diagram, group_frets, label
+        s = self.screen
+        # "Nota esperada" já foi escrito; cobre com "Acorde esperado"
+        pygame.draw.rect(s, BG, (px, top + 98, wdt + 20, 24))
+        s.blit(self.font.render("Acorde esperado", True, MUTED), (px, top + 100))
+        name = label(self._chord_name(group)) or "acorde"
+        s.blit(self.font_big.render(name, True, (240, 192, 32)), (px, top + 122))
+        frets = group_frets(group)
+        if frets:
+            box = pygame.Rect(px + 28, top + 180, 120, 118)
+            draw_diagram(s, box, frets, self.n_strings, self.font_small)
+        sc = self.scorers[self.voice_idx]
+        top_n = next((n for n in group if n.scored), group[0])
+        acc = sc.note_accuracy(top_n) if hasattr(sc, "chord_note_ok") else None
+        if acc is not None:
+            col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3))
+            word = "✔ soou o acorde" if acc >= 0.8 else ("~ faltou nota" if acc >= 0.3 else "✘ outro acorde?")
+            s.blit(self.font_small.render(word, True, col), (px, top + 300))
+
     def _draw_results(self):
         s = self.screen
-        rows = len(self.singers) if self.duet else len(self.song.voices)
+        rows = len(self.singers) if self.duet else len(self.song.voices) - len(self.hidden)
         cel = self.celebration
         extra = cel.lines() if cel is not None else []
         box = pygame.Rect(0, 0, 600, 120 + 40 * rows + 30 * len(extra)
-                          + (24 if self.plucked and not self.duet else 0))
+                          + (24 if (self.plucked or self.midi_mode) and not self.duet else 0))
         box.center = self.roll.center
         now = time.perf_counter()
         if cel is not None:                       # confete atrás do quadro (texto legível)
@@ -1290,24 +1456,27 @@ class App:
                                        " · X trocar as vozes", True, MUTED)
             s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
             return
-        for i, (v, sc) in enumerate(zip(self.song.voices, self.scorers)):
+        shown = [i for i in range(len(self.song.voices)) if i not in self.hidden]
+        for row, i in enumerate(shown):
+            v, sc = self.song.voices[i], self.scorers[i]
             p = sc.percent()
             col = VOICE_COLORS[i % 8]
             mine = i == self.voice_idx
             line = (self.font_mid if mine else self.font).render(
                 f"{v.name}: nota {grade(p):.0f}" + ("  ← você" if mine else ""), True, col)
-            y = box.top + 62 + 40 * i
+            y = box.top + 62 + 40 * row
             s.blit(line, (box.left + 40, y))
             sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
             s.blit(sub, (box.right - 40 - sub.get_width(), y + line.get_height() - sub.get_height() - 2))
-        y = box.top + 62 + 40 * len(self.song.voices)
-        if self.plucked:
+        y = box.top + 62 + 40 * len(shown)
+        if self.plucked or self.midi_mode:
             sc = self.scorers[self.voice_idx]
-            line = self.font_small.render(self._timing_summary(sc), True, MUTED)
+            txt = self._midi_summary(sc) if self.midi_mode else self._timing_summary(sc)
+            line = self.font_small.render(txt, True, MUTED)
             s.blit(line, (box.left + 40, y))
             y += 24
         self._draw_outcome_lines(extra, box, y + 6)
-        h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.plucked else 'cantar'} de novo"
+        h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.plucked or self.midi_mode else 'cantar'} de novo"
                                    " · 1–9 trocar de voz"
                                    + (" · ESC menu" if self.from_menu else ""), True, MUTED)
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
@@ -1350,8 +1519,12 @@ class App:
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
                         running = False; closed = True
-                    elif ev.type == pygame.KEYDOWN:
-                        running = self.handle_key(ev.key, ev.mod)
+                    elif ev.type in (pygame.KEYDOWN, pygame.KEYUP):
+                        ck = self.singers[0].inp
+                        if getattr(ck, "computer", False) and ck.handle(ev):
+                            continue                  # a tecla era do instrumento
+                        if ev.type == pygame.KEYDOWN:
+                            running = self.handle_key(ev.key, ev.mod)
                 now = self.clock.now()
                 wall = time.perf_counter()
                 if self.clock.running:
@@ -1359,6 +1532,9 @@ class App:
                     self.update(now)
                     if self.finished:
                         self.clock.pause()
+                elif self.midi_mode:            # parado: o que você toca soa e acende, sem nota
+                    for sg in self.singers:
+                        self._update_midi(sg, now)
                 last_wall = wall
                 self.draw(now)
                 pygame.display.flip()

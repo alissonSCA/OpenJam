@@ -56,7 +56,7 @@ def test_biblioteca_varre_e_le_metadados():
     assert any(e.kind == "demo" for e in es)
     assert not any(e.path and e.path.endswith(("rosas.ogg", "leia-me.txt")) for e in es)
     assert not any(e.path and "ode_faixas" in e.path and e.kind != "faixas" for e in es)
-    assert len(es) == 9, [(e.title, e.path) for e in es]   # 6 músicas + 3 demos (voz, guitarra, baixo)
+    assert len(es) == 11, [(e.title, e.path) for e in es]  # 6 músicas + 5 demos (voz, guitarra, baixo, teclado, bateria)
     # segunda varredura vem do cache e dá o mesmo resultado
     assert os.path.exists(cache)
     assert [(e.title, e.artist) for e in scan([d], cache_file=cache)] == \
@@ -116,13 +116,19 @@ def test_menu_teclado_e_render():
     assert "Primeiros passos no baixo (demo)" in [e.title for e in m.items]
     assert m.handle_key(pygame.K_F2) == "afinador"
     m.draw(screen)
-    # instrumento ainda não disponível: lista vazia e ENTER não toca
+    # teclado: as mesmas melodias + a demo do teclado; sem afinador, sem calibrar (MIDI)
     m.handle_key(pygame.K_RIGHT)
-    assert m.instrument_id == "teclado" and m.items == []
-    assert m.handle_key(pygame.K_RETURN) is None
-    assert m.handle_key(pygame.K_F2) is None
+    assert m.instrument_id == "teclado" and len(m.items) == 7
+    assert "Primeiros passos no teclado (demo)" in [e.title for e in m.items]
+    assert m.handle_key(pygame.K_F2) is None and m.handle_key(pygame.K_F3) is None
     m.draw(screen)
-    for _ in range(3):
+    # bateria: só o que tem bateria (aqui, só a demo)
+    m.handle_key(pygame.K_RIGHT)
+    assert m.instrument_id == "bateria"
+    assert [e.title for e in m.items] == ["Primeiros passos na bateria (demo)"]
+    assert m.handle_key(pygame.K_RETURN) == "play"
+    m.draw(screen)
+    for _ in range(4):
         m.handle_key(pygame.K_LEFT)
     assert m.instrument_id == "voz" and len(m.items) == 7
     for ch in "zzz":

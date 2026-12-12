@@ -61,8 +61,10 @@ def _norm(s: str) -> str:
 
 def voice_category(v: Voice) -> str:
     """Instrumento de uma trilha da partitura: guitarra, baixo, voz, teclas, bateria, outro."""
-    if v.instrument in ("guitarra", "baixo"):
+    if v.instrument in ("guitarra", "baixo", "bateria"):
         return v.instrument
+    if v.instrument == "teclado":
+        return "teclas"
     n = _norm(v.name)
     for cat, pat in (("bateria", _DRUM), ("baixo", _BASS), ("voz", _VOX), ("teclas", _KEYS),
                      ("guitarra", _GTR)):
