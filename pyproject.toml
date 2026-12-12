@@ -1,6 +1,6 @@
 [project]
 name = "openjam"
-version = "0.5.0"
+version = "0.6.0"
 description = "Estudo de música open source (estilo Yousician): canto com afinação em tempo real, guitarra (notas e acordes), baixo, teclado e bateria (MIDI)"
 readme = "README.md"
 requires-python = ">=3.10"
