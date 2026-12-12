@@ -18,14 +18,19 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-- **Baixo** (em teste): escolha **Baixo** no menu. Mesma pontuação por ataque da guitarra, com
-  a régua do baixo: tablatura de 4 ou 5 cordas (Si grave), afinador de baixo, calibração de
-  latência própria e uma demo. Músicas em Guitar Pro ou MIDI com trilha de baixo abrem nela;
-  as outras músicas aparecem com a melodia descida de oitava.
-- **Música de teste para o baixo** na biblioteca: *Groove de teste (baixo)* — baixo e guitarra
-  base, com notas repetidas, saltos de corda, ligados e nota longa.
-- **Escolher a entrada de áudio no menu** (`F8` ou o botão "Entrada"): lista as interfaces e
-  microfones, escolhe o canal, mostra o nível e a nota que está chegando. Fica salva e vale
-  para músicas, afinador e calibração. Se a interface salva estiver desligada, o programa avisa
-  em vez de usar o microfone do computador.
-- Guitar Pro: a afinação de cada trilha passa a ser usada (drop D, baixo de 5 cordas).
+- **Músicas do Moises com partitura e letra no tempo certo.** Um zip de faixas do Moises pode
+  trazer a partitura (Guitar Pro, MIDI ou MusicXML) e a letra já sincronizadas com a
+  gravação — introdução, andamento que varia e trechos a mais inclusive. As notas, a
+  tablatura e as linhas de compasso seguem a gravação, e a faixa do instrumento que você toca
+  abaixa (`V`). É **um arquivo só**: o professor prepara o zip e manda para os alunos, que o
+  põem em `~/Músicas/OpenJam` (ou na pasta de músicas da biblioteca).
+- **Dueto a partir de um vocal só**: quando o zip vem com o vocal dividido entre dois
+  cantores, a música vira um dueto (uma voz para cada cantor) e cada linha da letra aparece
+  com o nome e a cor de quem canta.
+- **Correções de notas** feitas pelo professor (nota apagada, movida, com outro tamanho) são
+  aplicadas ao abrir a música; o arquivo do Guitar Pro dentro do zip continua o original.
+- Partitura Guitar Pro dentro de pastas e zips de faixas separadas.
+
+Para o professor: os zips são preparados com a ferramenta `ferramentas/sincronizar.py`, que
+roda a partir do código-fonte (não vem nos instaladores) — arraste o zip do Moises, a
+partitura e a letra, confira ouvindo e grave. Instruções em `ferramentas/README.md`.

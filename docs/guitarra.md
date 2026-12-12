@@ -8,7 +8,7 @@ Plano: fases curtas, cada uma terminando em algo tocável e testado.
 | 1b | Medir com gravações reais (DI) e calibrar os limiares | **feito** (8 gravações) |
 | 2a | Tela em tablatura: 6 cordas, número da casa em cada nota, digitação automática | **feito** |
 | 2b | Guitar Pro 3–8 com a tablatura do arquivo, repetições, andamento, ligados, bends | **feito** |
-| 2c | Sincronizar Guitar Pro com gravação / faixas do Moises | próximo |
+| 2c | Sincronizar Guitar Pro com gravação / faixas do Moises (tempo variável) | **feito** |
 | 3 | Acordes: *verificar* o acorde esperado (chroma/CQT), cifras ChordPro | — |
 | 4 | Ritmo de batida; técnicas (bend, slide, hammer-on, vibrato) | — |
 
@@ -189,6 +189,52 @@ Arquivos testados: Heart — *Alone* (GP4, 7 trilhas, sem repetições) e Scorpi
 You* (GP6, 5 trilhas, 2 ritornelos com casas de 1ª/2ª vez, 4 mudanças de andamento). Os testes
 automáticos geram os próprios arquivos (GP5 pela PyGuitarPro, GP7 em zip, GP6 com um compressor
 "só literais"), sem músicas de terceiros.
+
+## Etapa 2c — sincronizar com as faixas do Moises
+
+`openjam/sincronia.py` + a ferramenta [`ferramentas/sincronizar.py`](../ferramentas/README.md)
+(fora do app). O resultado vai para o `openjam.toml` do zip/pasta das faixas:
+
+```toml
+partitura = "musica.gp5"
+[sincronia]
+pontos = [[0.0, 5.30], [0.6667, 6.008], ...]   # tempo na partitura → tempo na gravação
+```
+
+e `importers/stems.py` aplica o mapa (`model.TimeMap.apply`) nas notas, tempos/compassos e
+cifras. Entre os pontos o mapa é linear; fora deles segue a inclinação da ponta.
+
+Como o mapa é achado:
+
+- **Grade**: os tempos da partitura (do arquivo) × os da gravação — da faixa de metrônomo do
+  Moises, se houver (exatos), senão detectados na bateria (`rhythm.py`). Grade com o dobro da
+  outra (andamento lido em dobro) → a mais larga é subdividida.
+- **Encaixe tempo a tempo**: em cada tempo, croma (12 classes de altura, com o 3º harmônico
+  na partitura) e "há som" (0–1), comparando **cada trilha com a faixa do mesmo instrumento**
+  (guitarra × Guitarras, baixo × Baixo, voz × Voz; o resto × Outros). Custo =
+  `som·som·(1 − cos) + |som − som|`, média dos grupos. DTW com início/fim livres na gravação;
+  passos fora da diagonal pagam só uma penalidade fixa (0,3) — assim um trecho a mais de um
+  dos lados é **pulado** em vez de casado à força. Casamentos soltos (< 3 tempos ou < 1,5 s
+  seguidos) e tempos sem nota na partitura não viram ponto; onde o mapa salta, as notas do
+  meio seguem o trecho seguinte e o salto é avisado ("a gravação tem 21 s a mais depois do
+  compasso 32").
+- **Ajuste fino**: janelas de 16 s comparam os ataques esperados com o fluxo espectral das
+  faixas (±80 ms, passo 5 ms) — corrige o atraso da detecção de tempos e o quanto a banda
+  toca na frente/atrás do tempo. Pico do fluxo ≈ 16 ms antes do ataque (medido).
+- Sem grade nenhuma: o mesmo encaixe em quadros de 0,1 s (reserva; ~25 ms de erro mediano).
+
+Precisão com faixas sintéticas (intro de 5,3 s, andamento oscilando ±0,4 s, ±10 ms de
+imprecisão humana — `tests/test_sincronia.py`): com metrônomo, erro mediano < 1 ms e máximo
+2 ms; só com a bateria, mediano ~6 ms e p95 ~18 ms; com um solo de 21 s que só existe na
+gravação, máximo 42 ms. A letra `.lrc` usa o `lyrics_align` (frases e notas da faixa de voz)
+procurando em ±60 s, e o deslocamento vai para o `[offset:]` do `.lrc` ao lado da música.
+
+Correções na ferramenta: "alfinetes" (tempo na partitura, quanto somar). Um alfinete só =
+deslocamento global; entre dois, a correção varia em linha reta; fora deles, constante. Clicar
+numa linha de compasso a fixa onde está; arrastar corrige.
+
+Também: as `[[faixa]]` do manifesto podem ter `parte` mesmo sem ser voz — a faixa de guitarra
+ligada à trilha de guitarra abaixa quando você toca essa trilha.
 
 ## Roteiro de gravações (sua guitarra, canal 1)
 

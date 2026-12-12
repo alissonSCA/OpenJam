@@ -310,6 +310,14 @@ minha_musica/              (ou minha_musica.zip)
   `openjam.toml`) corrige.
 - Com faixas, a voz-guia sintetizada começa desligada (a própria faixa já serve de guia) — `G` liga.
 - Faixas gravadas não podem ser transpostas (o áudio ficaria em outro tom).
+- **Partitura + faixas do Moises**: com uma partitura (Guitar Pro, MIDI, MusicXML/MuseScore) as
+  notas e a tablatura vêm dela. Para que caiam no tempo da gravação — introdução, andamento
+  que varia, trechos a mais —, sincronize uma vez com
+  [`ferramentas/sincronizar.py`](ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo):
+  arraste o zip, a partitura e a letra, confira ouvindo e `Ctrl+S`: o zip passa a ter tudo
+  (faixas, partitura, mapa de tempo `[sincronia]`, correções de notas e a letra) — um arquivo
+  só para mandar aos alunos. A mesma ferramenta divide um vocal com
+  **dois cantores** por trechos (vira um dueto, com a letra na cor de quem canta).
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.
 
@@ -500,6 +508,8 @@ openjam/
                   (adicionar/trocar/remover/deslocar; YAML/JSON do LRCLIB)
   lyrics_panel.py painel "Letra sincronizada" do menu (Ctrl+L)
   lyrics_align.py ajuste automático da letra: compara as linhas/palavras com as notas da voz
+  sincronia.py    partitura/letra × faixas gravadas: grade de tempos, croma, DTW, ajuste fino
+                  (usado por ferramentas/sincronizar.py; o app só aplica o mapa salvo)
   scoring.py      compara canto × nota (tolerância em cents, oitava livre, notas douradas)
   audio_io.py     microfone multicanal (sounddevice), entrada simulada, síntese da voz-guia
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
@@ -528,8 +538,8 @@ openjam/
   assets/avatar/  itens de avatar que vêm com o programa
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
-ferramentas/      ferramentas de desenvolvimento (fora do pacote): testar microfone, medir a
-                  leitura de notas com caixa + microfone — ver ferramentas/README.md
+ferramentas/      fora do pacote: sincronizar.py (faixas do Moises + partitura + letra), testar
+                  microfone, medir a leitura de notas com caixa + microfone — ver ferramentas/README.md
 ```
 
 Fluxo em tempo real (60 vezes por segundo, para cada cantor):
@@ -595,7 +605,7 @@ criação interativa) e as telas de perfis e de atividade.
   - [x] Etapa 1 — notas soltas: YIN + detector de palhetadas, pontuação por ataque, afinador, gravar/analisar
   - [ ] Medir com gravações reais (DI) e calibrar limiares
   - [x] Etapa 2 — tablatura na tela (digitação automática) e Guitar Pro 3–8 com corda/casa do arquivo
-  - [ ] Sincronizar Guitar Pro com gravação/faixas separadas (deslocamento automático; depois tempo variável)
+  - [x] Sincronizar Guitar Pro/MIDI/MusicXML e letra com as faixas do Moises, com tempo variável (`ferramentas/sincronizar.py`)
   - [ ] MusicXML com corda/casa; enfeites (grace), harmônicos, tremolo
   - [ ] Etapa 3 — acordes: verificar o acorde esperado com chroma/CQT (não transcrever); cifras ChordPro
   - [ ] Etapa 4 — ritmo de batida; depois técnicas (bend, slide, hammer-on)

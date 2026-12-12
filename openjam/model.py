@@ -226,3 +226,91 @@ def regular_beats(anchor: float, sec_per_beat: float, beats_per_bar: int,
         if t >= since - 1e-9:
             out.append((t, k % beats_per_bar == 0))
         k += 1
+
+
+class TimeMap:
+    """Mapa de tempo partitura → gravação: pontos (tempo na partitura, tempo no áudio),
+    ambos crescentes. Entre os pontos é linear; fora deles segue a inclinação do
+    trecho da ponta. Um ponto só = deslocamento constante. Vem da `[sincronia]` do
+    openjam.toml (gerada por `ferramentas/sincronizar.py`)."""
+
+    def __init__(self, points=()):
+        pts = sorted((float(s), float(a)) for s, a in points)
+        clean: list[tuple[float, float]] = []
+        for s, a in pts:                       # descarta o que quebraria a ordem
+            if clean and (s <= clean[-1][0] + 1e-6 or a <= clean[-1][1] + 1e-6):
+                continue
+            clean.append((s, a))
+        self.points = clean
+        self._s = np.array([p[0] for p in clean], float)
+        self._a = np.array([p[1] for p in clean], float)
+
+    def __bool__(self) -> bool:
+        return bool(self.points)
+
+    def _map(self, x, xs, ys):
+        x = np.asarray(x, float)
+        if len(xs) == 0:
+            return x
+        if len(xs) == 1:
+            return x + (ys[0] - xs[0])
+        y = np.interp(x, xs, ys)
+        k0 = (ys[1] - ys[0]) / (xs[1] - xs[0])
+        k1 = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+        y = np.where(x < xs[0], ys[0] + (x - xs[0]) * k0, y)
+        return np.where(x > xs[-1], ys[-1] + (x - xs[-1]) * k1, y)
+
+    def __call__(self, t):
+        y = self._map(t, self._s, self._a)
+        return float(y) if np.ndim(y) == 0 else y
+
+    def inverse(self, t):
+        y = self._map(t, self._a, self._s)
+        return float(y) if np.ndim(y) == 0 else y
+
+    def apply(self, song: "Song") -> None:
+        """Leva a partitura para o tempo da gravação: notas, curvas, tempos e cifras.
+        A letra .lrc já está no tempo do áudio e não muda."""
+        if not self.points:
+            return
+        for v in song.voices:          # todas as notas de uma vez (rápido em músicas longas)
+            if v.notes:
+                st = self(np.array([n.start for n in v.notes], float))
+                en = self(np.array([n.end for n in v.notes], float))
+                for n, s, e in zip(v.notes, st.tolist(), en.tolist()):
+                    n.start, n.end = s, max(e, s + 0.005)
+            if v.curve_t is not None:
+                v.curve_t = self(np.asarray(v.curve_t))
+        if song.beats:
+            bt = self(np.array([t for t, _ in song.beats], float))
+            song.beats = [(t, b) for t, (_, b) in zip(np.atleast_1d(bt).tolist(), song.beats)]
+        if song.chords:
+            ct = self(np.array([t for t, _ in song.chords], float))
+            song.chords = [(t, c) for t, (_, c) in zip(np.atleast_1d(ct).tolist(), song.chords)]
+
+
+def apply_note_edits(song: "Song", edits) -> None:
+    """Correções de notas feitas na ferramenta de sincronia (`[[nota]]` do openjam.toml),
+    no tempo da PARTITURA: cada uma acha a nota pela trilha (1, 2, …), pelo início
+    original e pela altura, e a apaga (`apagar = true`) ou muda o início (`mover`, em s) e
+    a duração (`duracao`, em s). O arquivo da partitura não é alterado."""
+    targets = []
+    for e in edits or []:
+        vi = int(e.get("trilha", 0)) - 1
+        if not 0 <= vi < len(song.voices):
+            continue
+        t, m = float(e.get("tempo", -1)), float(e.get("altura", -1))
+        n = next((n for n in song.voices[vi].notes
+                  if abs(n.start - t) < 0.003 and abs(n.midi - m) < 0.01), None)
+        if n is not None:
+            targets.append((vi, n, e))          # acha todas antes de mexer em alguma
+    for vi, n, e in targets:
+        if e.get("apagar"):
+            if n in song.voices[vi].notes:
+                song.voices[vi].notes.remove(n)
+            continue
+        dur = float(e["duracao"]) if e.get("duracao") is not None else n.end - n.start
+        n.start = n.start + float(e.get("mover", 0.0))
+        n.end = n.start + max(0.02, dur)
+    for v in song.voices:
+        v.sort()

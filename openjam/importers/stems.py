@@ -17,7 +17,7 @@ Exemplo de openjam.toml:
 
     titulo = "Happy"
     artista = "Pharrell Williams"
-    partitura = "happy.txt"          # opcional
+    partitura = "happy.txt"          # opcional (UltraStar, MusicXML, MIDI ou Guitar Pro)
     letra = "happy.lrc"              # opcional (senão, usa o .lrc que estiver na pasta)
 
     [[faixa]]
@@ -27,6 +27,10 @@ Exemplo de openjam.toml:
     parte = 1                        # voz correspondente na partitura (número ou nome)
     volume = 1.0
     atraso_ms = 0
+
+    [sincronia]                      # opcional: gerado por ferramentas/sincronizar.py
+    # tempo na partitura (s) → tempo nas faixas (s); entre os pontos é linear
+    pontos = [[0.0, 2.512], [0.5, 3.004], [1.0, 3.497]]
 """
 from __future__ import annotations
 
@@ -44,7 +48,8 @@ from ..model import Note, Song, Stem, Voice
 from ..pitch import YinDetector, track_pitch
 
 AUDIO_EXT = (".wav", ".ogg", ".oga", ".flac", ".mp3", ".opus", ".aif", ".aiff")
-SCORE_EXT = (".musicxml", ".mxl", ".xml", ".mid", ".midi", ".txt")
+SCORE_EXT = (".musicxml", ".mxl", ".xml", ".mid", ".midi", ".txt",
+             ".gp3", ".gp4", ".gp5", ".gpx", ".gp")
 ANALYSIS_VERSION = 4
 
 VOCAL_WORDS = ["vocal", "vox", "voice", "voz", "vozes", "lead", "backing", "choir", "coro",
@@ -418,7 +423,8 @@ def _audio_duration(path: str) -> float:
         return 0.0
 
 
-def load_stems(path: str, analyze: bool = True) -> Song:
+def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
+    """`score=False`: só as faixas, ignorando a partitura do pacote (ferramenta de sincronia)."""
     folder = extract_zip(path) if path.lower().endswith(".zip") else path
     man = _load_manifest(folder)
     files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
@@ -464,8 +470,8 @@ def load_stems(path: str, analyze: bool = True) -> Song:
     artist = man.get("artista", artist)
 
     # partitura (opcional)
-    score_file = man.get("partitura")
-    if not score_file:
+    score_file = man.get("partitura") if score else None
+    if not score_file and score:
         cands = [f for f in files if f.lower().endswith(SCORE_EXT)
                  and (not f.lower().endswith(".txt") or _is_ultrastar(os.path.join(folder, f)))]
         score_file = cands[0] if cands else None
@@ -474,20 +480,29 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         from . import load_song
         song = load_song(os.path.join(folder, score_file))
         song.audio_path = None
+        if man.get("nota"):      # correções de notas feitas na ferramenta de sincronia
+            from ..model import apply_note_edits
+            apply_note_edits(song, man["nota"])
+        sync = (man.get("sincronia") or {}).get("pontos")
+        if sync:
+            from ..model import TimeMap
+            TimeMap(sync).apply(song)    # partitura → tempo da gravação
         names = [_norm(v.name) for v in song.voices]
         for st in stems:
+            parte = getattr(st, "_parte", None)
+            if isinstance(parte, int) and not isinstance(parte, bool):
+                # qualquer faixa (não só de voz) pode dizer a que trilha corresponde:
+                # ex.: a faixa de guitarra abaixa quando você toca a trilha de guitarra
+                st.voice_idx = parte - 1 if 0 < parte <= len(song.voices) else None
+                continue
             if st.kind != "voz":
                 continue
-            parte = getattr(st, "_parte", None)
-            if isinstance(parte, int):
-                st.voice_idx = parte - 1 if 0 < parte <= len(song.voices) else None
-            else:
-                target = _norm(str(parte) if parte else st.name)
-                best = difflib.get_close_matches(target, names, n=1, cutoff=0.3)
-                if best:
-                    st.voice_idx = names.index(best[0])
-                elif len(song.voices) == 1:
-                    st.voice_idx = 0
+            target = _norm(str(parte) if parte else st.name)
+            best = difflib.get_close_matches(target, names, n=1, cutoff=0.3)
+            if best:
+                st.voice_idx = names.index(best[0])
+            elif len(song.voices) == 1:
+                st.voice_idx = 0
     else:
         song = Song(title=title, artist=artist)
         for st in stems:
@@ -510,6 +525,18 @@ def load_stems(path: str, analyze: bool = True) -> Song:
         song.key = song.key or info["key"]
         song.bpm = song.bpm or info["bpm"]
         song.a4_hz = song.a4_hz or info["hz"]
+    duet = man.get("dueto") or {}
+    if duet.get("trechos") and duet.get("arquivos"):
+        # vocal dividido entre dois cantores (ferramentas/sincronizar.py): quem canta cada
+        # trecho e a voz de cada cantor — a letra é colorida por cantor
+        files = [os.path.basename(f) for f in duet["arquivos"]]
+        vmap = {}
+        for k, f in enumerate(files, 1):
+            st = next((x for x in stems if os.path.basename(x.path) == f), None)
+            if st is not None and st.voice_idx is not None:
+                vmap[k] = st.voice_idx
+        song._duet = {"trechos": [tuple(t) for t in duet["trechos"]],  # type: ignore[attr-defined]
+                      "voices": vmap}
     song._title_from_folder = guessed_from_folder  # type: ignore[attr-defined]
     # título/artista adivinhados do nome do arquivo (a ordem pode estar trocada):
     # os metadados da letra .lrc ([ti:]/[ar:]), se houver, têm preferência

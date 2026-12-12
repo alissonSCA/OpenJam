@@ -78,10 +78,12 @@ def _phrase_starts(notes) -> np.ndarray:
     return st[keep]
 
 
-def estimate(lines, song, voice_idx: Optional[int] = None) -> Optional[Alignment]:
+def estimate(lines, song, voice_idx: Optional[int] = None,
+             max_range: float = COARSE_RANGE) -> Optional[Alignment]:
     """Deslocamento da letra (`lines`: LyricLine, já com o offset atual) em relação às notas
     da voz. Sem voz escolhida, tenta todas e fica com a mais confiável. None se não dá
-    para estimar (sem notas, ou letra curta demais)."""
+    para estimar (sem notas, ou letra curta demais). `max_range`: até quantos segundos
+    procurar (a ferramenta de sincronia usa ±60 s: vídeos costumam ter introdução)."""
     lines = [ln for ln in lines if ln.text.strip()]
     if len(lines) < MIN_LINES:
         return None
@@ -93,7 +95,7 @@ def estimate(lines, song, voice_idx: Optional[int] = None) -> Optional[Alignment
         notes = sorted((n for n in v.notes if n.end > n.start), key=lambda n: n.start)
         if len(notes) < 2 * MIN_LINES:
             continue
-        a = _estimate_voice(lines, notes)
+        a = _estimate_voice(lines, notes, max_range)
         if a is None:
             continue
         a.voice = v.name
@@ -102,14 +104,14 @@ def estimate(lines, song, voice_idx: Optional[int] = None) -> Optional[Alignment
     return best
 
 
-def _estimate_voice(lines, notes) -> Optional[Alignment]:
+def _estimate_voice(lines, notes, max_range: float = COARSE_RANGE) -> Optional[Alignment]:
     starts = np.array(sorted(ln.start for ln in lines))
     phrases = _phrase_starts(notes)
     onsets = np.array([n.start for n in notes])
     if len(phrases) < 2 or len(onsets) < 2:
         return None
     # 1) grossa: linhas × frases
-    lags = np.arange(-COARSE_RANGE, COARSE_RANGE + 1e-9, COARSE_STEP)
+    lags = np.arange(-max_range, max_range + 1e-9, COARSE_STEP)
     sc = _match(starts, phrases, lags, COARSE_TOL)
     # suaviza um pouco (±1 passo) para não premiar picos de um ponto só
     sc_s = np.convolve(sc, np.ones(3) / 3, mode="same")
