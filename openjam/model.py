@@ -273,14 +273,20 @@ class TimeMap:
         A letra .lrc já está no tempo do áudio e não muda."""
         if not self.points:
             return
-        for v in song.voices:
-            for n in v.notes:
-                s, e = self(n.start), self(n.end)
-                n.start, n.end = s, max(e, s + 0.005)
+        for v in song.voices:          # todas as notas de uma vez (rápido em músicas longas)
+            if v.notes:
+                st = self(np.array([n.start for n in v.notes], float))
+                en = self(np.array([n.end for n in v.notes], float))
+                for n, s, e in zip(v.notes, st.tolist(), en.tolist()):
+                    n.start, n.end = s, max(e, s + 0.005)
             if v.curve_t is not None:
                 v.curve_t = self(np.asarray(v.curve_t))
-        song.beats = [(self(t), b) for t, b in song.beats]
-        song.chords = [(self(t), c) for t, c in song.chords]
+        if song.beats:
+            bt = self(np.array([t for t, _ in song.beats], float))
+            song.beats = [(t, b) for t, (_, b) in zip(np.atleast_1d(bt).tolist(), song.beats)]
+        if song.chords:
+            ct = self(np.array([t for t, _ in song.chords], float))
+            song.chords = [(t, c) for t, (_, c) in zip(np.atleast_1d(ct).tolist(), song.chords)]
 
 
 def apply_note_edits(song: "Song", edits) -> None:
