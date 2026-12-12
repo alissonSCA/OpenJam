@@ -113,6 +113,36 @@ def _port_id(name: Optional[str]) -> Optional[int]:
     return None
 
 
+def describe_devices() -> list[str]:
+    """Todos os aparelhos que o PortMidi vê (entradas e saídas), para o diagnóstico."""
+    try:
+        pm = _pm()
+        out = []
+        for i in range(pm.get_count()):
+            interf, nm, is_in, is_out, opened = pm.get_device_info(i)
+            dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else str(b)
+            kind = "entrada" if is_in else ("saída" if is_out else "?")
+            out.append(f"{i:2d}  {kind:7s}  {dec(nm)}   [{dec(interf)}]"
+                       + ("   (aberta)" if opened else ""))
+        return out
+    except Exception as e:
+        return [f"PortMidi não iniciou: {e}"]
+
+
+def open_hint(err: Exception) -> str:
+    """Explicação provável para uma porta que não abre."""
+    import sys
+    txt = str(err)
+    if sys.platform.startswith("win"):
+        return ("No Windows, uma entrada MIDI só pode ser aberta por UM programa de cada vez: "
+                "feche o app da bateria, DAWs (Reaper, FL, Ableton…), o Melodics ou outra janela "
+                "do OpenJam e aperte F5. Se continuar, desligue e ligue o cabo USB.")
+    if sys.platform == "darwin":
+        return "Feche outros programas que usam a bateria e aperte F5; se continuar, reconecte o USB."
+    return ("No Linux, confira se a porta aparece em “aconnect -l” e se outro programa (DAW, "
+            "a2jmidid, JACK) não a está segurando; aperte F5. " + ("" if txt else ""))
+
+
 class MidiInput:
     """Uma porta de entrada MIDI. `poll()` devolve os eventos novos (instante em perf_counter)."""
 
@@ -126,7 +156,17 @@ class MidiInput:
         nm = info[1]
         self.name = nm.decode("utf-8", "replace") if isinstance(nm, bytes) else str(nm)
         self._pm = pm
-        self._dev = pm.Input(pid, 256)
+        try:
+            self._dev = pm.Input(pid, 1024)
+        except Exception:
+            # 2ª tentativa com o PortMidi reiniciado: solta qualquer porta que tenha ficado
+            # presa neste processo (outra tela/música que não fechou direito)
+            rescan()
+            pm = self._pm = _pm()
+            pid = _port_id(self.name)
+            if pid is None:
+                raise RuntimeError(f"a porta “{self.name}” sumiu ao reiniciar o MIDI")
+            self._dev = pm.Input(pid, 1024)
         self.level = 0.0          # força da última nota (0–1), para o medidor
         self.computer = False
         self.note_map: dict[int, int] = {}   # bateria: nota tocada → nota General MIDI

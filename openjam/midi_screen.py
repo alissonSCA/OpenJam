@@ -114,8 +114,11 @@ class MidiScreen:
         try:
             self.live = MidiInput(want)
         except Exception as e:
+            from .midi_in import open_hint
             self.live = None
-            self.error = f"Não consegui abrir “{want}”: {e}"
+            detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+            self.error = f"Não consegui abrir “{want}” ({detail}).\n{open_hint(e)}"
+            print("OpenJam MIDI:", self.error.replace("\n", " "))
 
     @property
     def mapping(self) -> dict[int, int]:
@@ -215,6 +218,7 @@ class MidiScreen:
             self.teaching, self.pending = False, None
         elif k == pygame.K_F5:
             self.refresh()
+            self.live_name = None             # tenta abrir de novo
         elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
             from . import settings
             name = self.options()[self.sel]
@@ -293,7 +297,8 @@ class MidiScreen:
         title = "Teste — toque o instrumento" if self.live is not None else "Teste"
         s.blit(font.render(title, True, MUTED), (area.left + 18, area.top + 12))
         if self.error:
-            s.blit(font.render(self.error, True, WARN), (area.left + 18, area.top + 44))
+            self._draw_error(s, area, fonts)
+            return
         if self.instrument == "teclado":
             self._draw_keys(s, area, fonts)
         else:
@@ -313,6 +318,31 @@ class MidiScreen:
             box.midtop = (area.centerx, area.top + 8)
             pygame.draw.rect(s, (48, 54, 78), box, border_radius=18)
             s.blit(ts, (box.left + 15, box.top + 8))
+
+    def _draw_error(self, s, area, fonts):
+        """Porta que não abriu: a mensagem inteira (quebrada em linhas), a dica e a lista
+        do que o PortMidi está vendo — para o diagnóstico."""
+        from .midi_in import describe_devices
+        _big, _mid, font, small = fonts
+        y = area.top + 44
+        for k, para in enumerate(self.error.split("\n")):
+            words, line = para.split(), ""
+            f = font if k == 0 else small
+            col = WARN if k == 0 else TEXT
+            for w in words:
+                if f.size(line + " " + w)[0] > area.width - 40:
+                    s.blit(f.render(line, True, col), (area.left + 18, y)); y += f.get_height() + 4
+                    line = w
+                else:
+                    line = (line + " " + w).strip()
+            if line:
+                s.blit(f.render(line, True, col), (area.left + 18, y)); y += f.get_height() + 8
+        y += 10
+        s.blit(font.render("O que o sistema está mostrando (F5 atualiza):", True, MUTED),
+               (area.left + 18, y))
+        y += 26
+        for line in describe_devices()[:14]:
+            s.blit(small.render(line, True, MUTED), (area.left + 18, y)); y += 19
 
     def _draw_log(self, s, rect, fonts):
         _big, _mid, font, small = fonts
