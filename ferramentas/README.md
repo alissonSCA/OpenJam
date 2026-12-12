@@ -37,9 +37,9 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    partitura toda (10 ms; com `SHIFT`, 100 ms). **A letra**: arraste uma linha (bloco roxo) e
    ela **e todas as seguintes** se movem juntas, enquanto as anteriores ficam paradas — assim
    dá para acertar do começo para o fim, linha a linha, ou esticar/encolher o espaço entre
-   duas linhas (a linha não passa para antes da anterior). Arrastar fora das linhas, ou `,` `.`
-   (50 ms; `SHIFT` 500 ms), desloca a letra toda. Linhas com correção própria ficam com
-   contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
+   duas linhas (a linha não passa para antes da anterior). Começar o arrasto num espaço
+   vazio pega a próxima linha; as anteriores nunca mexem. A letra toda: `,` `.` (50 ms;
+   `SHIFT` 500 ms). Linhas com correção própria ficam com contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
 4. **Dois vocalistas** (opcional): na faixa **CANTORES**, embaixo da letra, marque quem canta
    cada trecho — `1` Cantor 1, `2` Cantor 2, `3` os dois juntos, `0` apaga. Um clique embaixo
    de uma linha da letra marca da linha até a próxima; arrastar marca um trecho qualquer (as

@@ -57,8 +57,8 @@ HELP = [
     " · G guia · R só a faixa de referência · M metrônomo · TAB trilha",
     "arraste uma linha amarela (compasso) até o ataque certo · clique numa linha: fixar · botão"
     " direito: soltar · [ ] partitura ±10 ms (Shift ×10)",
-    "letra: arraste uma linha — ela e as seguintes se movem, as anteriores ficam · arraste fora"
-    " das linhas: a letra toda · , . letra toda ±50 ms · A automático · Ctrl+Z · Ctrl+S · ESC",
+    "letra: arraste — a linha (ou a próxima, num espaço vazio) e as seguintes se movem; as"
+    " anteriores ficam · , . a letra toda ±50 ms · A automático · Ctrl+Z · Ctrl+S · ESC",
     "dueto: 1 Cantor 1 · 2 Cantor 2 · 3 juntos · 0 apaga — clique na faixa CANTORES embaixo de"
     " uma linha da letra (marca até a próxima linha) ou arraste para marcar um trecho",
 ]
@@ -825,20 +825,21 @@ class Tool:
             return
         if L["Letra"].collidepoint(pos) and self.P.lyrics_raw:
             self.P._remember()
+            # a linha sob o mouse (ou a próxima, num espaço vazio) e as seguintes; as
+            # anteriores nunca mexem. A letra inteira: , e .
             k = self._hit_line(x)
-            if k is None:     # fora das linhas: a letra inteira
-                self.drag = ("lyrics", self.P.lyric_offset_ms, x, False)
-            else:             # numa linha: ela e as seguintes
+            if k is not None:
                 self.drag = ("line", (k, list(self.P.line_shift)), x, False)
             return
         if L["régua"].top <= y <= L["Cantores"].bottom:
             self.seek(self.t_of(x))
 
     def _hit_line(self, x: float):
-        """Índice da linha da letra sob o x (None = espaço vazio)."""
+        """Linha da letra sob o x; num espaço vazio, a próxima linha (None = depois da
+        última)."""
         t = self.t_of(x)
         for i, ln in enumerate(self.P.lyric_lines()):
-            if ln.start <= t <= max(ln.end, ln.start + 6 / self.pps):
+            if t <= max(ln.end, ln.start + 6 / self.pps):
                 return i
         return None
 

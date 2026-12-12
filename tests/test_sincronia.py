@@ -350,6 +350,14 @@ def test_janela_arrastar_linha_da_letra():
     assert depois[0] == antes[0]
     assert np.allclose(np.array(depois[1:]) - antes[1:], 0.4, atol=0.011)
     assert "as seguintes" in tool.msg and "anteriores ficaram" in tool.msg
+    # começar num espaço vazio entre a 2ª e a 3ª linha: move da 3ª em diante
+    meio = [ln.start for ln in tool.P.lyric_lines()]
+    x = float(tool.x_of((tool.P.lyric_lines()[1].end + meio[2]) / 2))
+    tool.mouse_down((x, y), 1)
+    tool.mouse_move((x - 0.2 * tool.pps, y))
+    tool.mouse_up((x - 0.2 * tool.pps, y))
+    fim = [ln.start for ln in tool.P.lyric_lines()]
+    assert fim[:2] == meio[:2] and np.allclose(np.array(fim[2:]) - meio[2:], -0.2, atol=0.011)
     tool.draw()
 
 
