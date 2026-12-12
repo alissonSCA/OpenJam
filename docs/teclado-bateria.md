@@ -37,6 +37,10 @@ No menu, **Teclado** e **Bateria** aparecem no `← →`; `F8` abre a tela **Dis
 - **Som do que você toca** (`S`): ligado no teclado do computador; num instrumento MIDI
   começa desligado (quase todos têm som próprio). Para controladores sem som, `S` liga um
   piano elétrico / a bateria sintetizada do próprio OpenJam.
+- **No Linux, também direto pelo ALSA** (`/dev/snd/midiC*D*`, o caminho do `amidi`): o
+  PortMidi não listou uma bateria AROMA DDRUM que o sistema via (`aconnect -l`). Aparelhos
+  assim aparecem como "Nome (hw:0,0)" e são lidos por uma thread (instante = o da leitura);
+  e se o PortMidi lista mas não abre, o OpenJam tenta o mesmo aparelho pelo ALSA.
 - **Entrada simulada** para testes: `ScriptedInput([(t, nota, força, duração), …])`.
 
 ## Tela "Dispositivos MIDI" (`midi_screen.py`)

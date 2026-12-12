@@ -423,3 +423,50 @@ def test_tela_de_dispositivos_midi(tmp_path, monkeypatch):
     ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DELETE, unicode="", mod=0))
     assert drum_map("Bateria X") == {}
     assert ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0)) == "back"
+
+
+def test_midi_direto_pelo_alsa(tmp_path):
+    """Linux: aparelho que o PortMidi não mostra, lido direto do ALSA rawmidi (como a bateria
+    AROMA DDRUM): nome pelo /proc/asound, bytes → notas (running status, tempo real e SysEx
+    ignorados), e a leitura numa thread."""
+    import os
+    import time as _t
+    from openjam.midi_in import MidiParser, RawMidiInput, raw_ports
+    root = tmp_path
+    (root / "proc/asound/card0").mkdir(parents=True)
+    (root / "proc/asound/card7").mkdir(parents=True)
+    (root / "dev/snd").mkdir(parents=True)
+    (root / "proc/asound/cards").write_text(
+        " 0 [DDRUM          ]: USB-Audio - DDRUM\n                      AROMA DDRUM at usb-0000:02:00.0-7.1, full speed\n"
+        " 7 [USBMIDI        ]: USB-Audio - CASIO USB-MIDI\n                      CASIO CASIO USB-MIDI at usb-0000:02:00.0-3, full speed\n")
+    (root / "proc/asound/card0/midi0").write_text("DDRUM\n\nOutput 0\nInput 0\n")
+    (root / "proc/asound/card7/midi0").write_text("CASIO USB-MIDI\n\nOutput 0\nInput 0\n")
+    for c in (0, 7):
+        (root / f"dev/snd/midiC{c}D0").write_bytes(b"")
+    ports = raw_ports(str(root))
+    assert [p.label for p in ports] == ["AROMA DDRUM (hw:0,0)", "CASIO CASIO USB-MIDI (hw:7,0)"]
+    pm_names = ["CASIO USB-MIDI MIDI 1"]                      # o que o PortMidi mostrou
+    assert [p.covered_by(pm_names) for p in ports] == [False, True]
+    assert ports[0].matches("DDRUM MIDI 1")                    # 2ª tentativa pelo ALSA
+
+    p = MidiParser()
+    data = bytes([0xF8, 0x99, 36, 100, 38, 90, 0xFE, 0x89, 36, 0, 0xF0, 1, 2, 3, 0xF7,
+                  0xB9, 4, 127, 0x99, 42, 0])
+    evs = [(e.kind, e.note, e.vel) for e in p.feed(data, 1.0)]
+    assert evs == [("on", 36, 100), ("on", 38, 90), ("off", 36, 0), ("cc", 4, 127), ("off", 42, 0)]
+
+    fifo = tmp_path / "midi.fifo"
+    os.mkfifo(fifo)
+    w = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)              # mantém a FIFO aberta
+    inp = RawMidiInput(ports[0], path=str(fifo))
+    inp.note_map = {27: 43}
+    os.write(w, bytes([0x99, 38, 80, 27, 70]))
+    got = []
+    for _ in range(50):
+        got += inp.poll()
+        if len(got) >= 2:
+            break
+        _t.sleep(0.02)
+    inp.stop(); os.close(w)
+    assert [(e.note, e.vel) for e in got] == [(38, 80), (43, 70)]
+    assert inp.name == "AROMA DDRUM (hw:0,0)"

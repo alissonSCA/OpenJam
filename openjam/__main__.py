@@ -274,7 +274,7 @@ def main(argv=None):
         return 0
 
     if a.portas_midi:
-        from .midi_in import MidiInput, describe_devices, list_ports
+        from .midi_in import describe_devices, list_ports, open_port
         print("Aparelhos MIDI que o sistema mostra (nº, tipo, nome, [interface]):")
         print("\n".join("  " + d for d in describe_devices()) or "  (nenhum)")
         ports = list_ports()
@@ -282,7 +282,7 @@ def main(argv=None):
             print("Nenhuma entrada MIDI encontrada (use --midi teclado para tocar no teclado do computador)")
         for p in ports:                       # testa abrir cada entrada
             try:
-                MidiInput(p).stop()
+                open_port(p).stop()
                 print(f"  ✔ abre: {p}")
             except Exception as e:
                 print(f"  ✘ não abre: {p} — {type(e).__name__}: {e}")

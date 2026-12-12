@@ -23,7 +23,7 @@ import pygame
 
 from . import drums as dr
 from . import keyboard as kb
-from .midi_in import (COMPUTER, ComputerKeys, MidiInput, drum_map, list_ports, rescan,
+from .midi_in import (COMPUTER, ComputerKeys, drum_map, list_ports, open_port, rescan,
                       save_drum_map)
 
 BG = (18, 20, 28)
@@ -112,7 +112,7 @@ class MidiScreen:
             self.live = ComputerKeys(self.instrument)
             return
         try:
-            self.live = MidiInput(want)
+            self.live = open_port(want)
         except Exception as e:
             from .midi_in import open_hint
             self.live = None
