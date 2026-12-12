@@ -39,7 +39,7 @@ from typing import Optional
 
 import numpy as np
 
-from .model import Note, Song, Stem, TimeMap, Voice
+from .model import Note, Song, Stem, TimeMap, Voice, apply_note_edits
 
 SR = 22050
 SCORE_EXTS = (".gp3", ".gp4", ".gp5", ".gpx", ".gp", ".mid", ".midi", ".musicxml",
@@ -725,17 +725,23 @@ def format_points(points) -> str:
 
 def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
                    faixas: Optional[list[dict]] = None, replace_faixas: bool = False,
-                   dueto: Optional[dict] = None, keep_sync: bool = False) -> str:
+                   dueto: Optional[dict] = None, keep_sync: bool = False,
+                   notas: Optional[list] = None, letra: Optional[str] = None) -> str:
     """Atualiza o texto do openjam.toml mantendo o resto (e os comentários).
     `replace_faixas`: troca as [[faixa]] existentes (o vocal foi dividido ou juntado de
     novo). `dueto`: a tabela [dueto] (None = tirar). `keep_sync`: não mexe na partitura
-    nem na [sincronia] (só o dueto mudou)."""
+    nem na [sincronia] (só o dueto mudou). `notas`: as correções [[nota]] (None = deixar
+    como estão). `letra`: nome do .lrc dentro do pacote."""
     text = old or "# Gerado por ferramentas/sincronizar.py (OpenJam)\n"
     if not keep_sync:
         text = _strip_section(text, "sincronia")
     text = _strip_section(text, "dueto")
     if replace_faixas:
         text = _strip_section(text, "[faixa]")
+    if notas is not None:
+        text = _strip_section(text, "[nota]")
+    if letra:
+        text = _set_top_key(text, "letra", _toml_str(letra))
     if score_name and not keep_sync:
         text = _set_top_key(text, "partitura", _toml_str(score_name))
     if faixas and not re.search(r"^\s*\[\[faixa\]\]", text, re.M):
@@ -752,6 +758,17 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
     if tm and score_name and not keep_sync:
         text += ("\n[sincronia]\n# tempo na partitura (s) → tempo nas faixas (s); entre os "
                  "pontos é linear\n" + format_points(tm.points))
+    for e in notas or []:
+        text += (f"\n[[nota]]   # correção feita na ferramenta de sincronia\n"
+                 f"trilha = {int(e['trilha'])}\ntempo = {e['tempo']:.4f}\n"
+                 f"altura = {e['altura']:g}\n")
+        if e.get("apagar"):
+            text += "apagar = true\n"
+        else:
+            if e.get("mover"):
+                text += f"mover = {e['mover']:.4f}\n"
+            if e.get("duracao") is not None:
+                text += f"duracao = {e['duracao']:.4f}\n"
     if dueto:
         text += ("\n[dueto]\n# vocal dividido entre dois cantores (1, 2; 3 = os dois juntos)\n"
                  f"origem = {_toml_str(dueto['origem'])}\n"
@@ -823,17 +840,21 @@ def _now():
 def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap],
                  faixas: Optional[list[dict]] = None, *, replace_faixas: bool = False,
                  dueto: Optional[dict] = None, extra: Optional[dict] = None,
-                 remove=(), keep_sync: bool = False) -> str:
+                 remove=(), keep_sync: bool = False, notas: Optional[list] = None,
+                 letra_text: Optional[str] = None) -> str:
     """Grava a partitura, a sincronia e o dueto junto das faixas (dentro do zip ou na
     pasta). `extra`: arquivos novos {nome: caminho} (as faixas de cada cantor); `remove`:
-    nomes a apagar do pacote. Devolve o nome da partitura no pacote."""
+    nomes a apagar do pacote. `letra_text`: o .lrc final; num zip vai para dentro dele
+    (letra.lrc), para a música inteira ser um arquivo só. Devolve o nome da partitura."""
     folder = stems_path
     if stems_path.lower().endswith(".zip"):
         from .importers.stems import extract_zip
         folder = extract_zip(stems_path)
     old, _ = read_manifest(folder)
     score_name = os.path.basename(score_src) if score_src else None
-    text = build_manifest(old, score_name, tm, faixas, replace_faixas, dueto, keep_sync)
+    is_zip = not os.path.isdir(stems_path)
+    text = build_manifest(old, score_name, tm, faixas, replace_faixas, dueto, keep_sync,
+                          notas, "letra.lrc" if (letra_text and is_zip) else None)
     extra = extra or {}
     if os.path.isdir(stems_path):
         if score_src and not keep_sync and \
@@ -854,7 +875,13 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
         if score_src and not keep_sync:
             files[score_name] = open(score_src, "rb").read()
         files.update(extra)
-        update_zip(stems_path, files, [r for r in remove if r not in extra])
+        remove = [r for r in remove if r not in extra]
+        if letra_text:
+            files["letra.lrc"] = letra_text.encode("utf-8")
+            with zipfile.ZipFile(stems_path) as z:   # outra letra no zip atrapalharia
+                remove += [n for n in z.namelist() if n.lower().endswith(".lrc")
+                           and os.path.basename(n).lower() != "letra.lrc"]
+        update_zip(stems_path, files, remove)
     return score_name or ""
 
 
@@ -956,6 +983,8 @@ class Projeto:
         self.duet_saved: list = []
         self.duet_origin: Optional[str] = None # faixa de voz que é dividida
         self.duet_files: list[str] = []        # faixas dos cantores já gravadas no pacote
+        self.score_orig: Optional[Song] = None # partitura como está no arquivo
+        self.note_edits: dict = {}             # (trilha, início, altura) → correção
         self.lyric_saved_ms = 0
         self.lyric_align = None
         self.dirty = False
@@ -1004,7 +1033,7 @@ class Projeto:
         pts = (man.get("sincronia") or {}).get("pontos")
         if sc and os.path.exists(os.path.join(folder, sc)) and self.score is None:
             try:
-                self.load_score(os.path.join(folder, sc), progress)
+                self.load_score(os.path.join(folder, sc), progress, man.get("nota"))
                 if pts:
                     self.auto = TimeMap(pts)
                     self.result = None
@@ -1025,11 +1054,68 @@ class Projeto:
                 self.lyric_saved_ms = self.lyric_offset_ms
         self.dirty = False
 
-    def load_score(self, path: str, progress=lambda m: None) -> None:
+    def load_score(self, path: str, progress=lambda m: None, edits=None) -> None:
         progress("Lendo a partitura…")
         song, src = load_score(path)
-        self.score, self.score_path, self.score_src = song, os.path.abspath(path), src
+        for vi, v in enumerate(song.voices):      # identidade de cada nota no arquivo
+            for n in v.notes:
+                n._orig = (vi + 1, round(n.start, 4), n.midi)   # type: ignore[attr-defined]
+        self.score_orig = song
+        self.note_edits = {}
+        for e in edits or []:
+            key = (int(e["trilha"]), round(float(e["tempo"]), 4), float(e["altura"]))
+            self.note_edits[key] = {k: e[k] for k in ("apagar", "mover", "duracao") if k in e}
+        self._rebuild_score()
+        self.score_path, self.score_src = os.path.abspath(path), src
         self.auto, self.result, self.pins = None, None, []
+        self.dirty = True
+
+    # ---------------------------------------------------- correções de notas
+    def edits_list(self) -> list:
+        return [dict(trilha=k[0], tempo=k[1], altura=k[2], **v)
+                for k, v in sorted(self.note_edits.items())]
+
+    def _rebuild_score(self) -> None:
+        """A partitura mostrada = a do arquivo + as correções (o arquivo não muda)."""
+        import copy
+        song = copy.deepcopy(self.score_orig)
+        apply_note_edits(song, self.edits_list())
+        self.score = song
+
+    def edit_note(self, note, *, delete: bool = False, start: Optional[float] = None,
+                  end: Optional[float] = None, remember: bool = True) -> None:
+        """Corrige uma nota da partitura (tempos da PARTITURA): apaga, muda o início
+        (`start`, mantendo a duração) e/ou o fim (`end`)."""
+        key = getattr(note, "_orig", None)
+        if key is None or self.score_orig is None:
+            return
+        if remember:
+            self._remember()
+        e = dict(self.note_edits.get(key, {}))
+        if delete:
+            e = {"apagar": True}
+        else:
+            t0 = key[1]
+            cur_start = t0 + e.get("mover", 0.0)
+            cur_dur = e.get("duracao")
+            if cur_dur is None:
+                orig = next((n for n in self.score_orig.voices[key[0] - 1].notes
+                             if getattr(n, "_orig", None) == key), None)
+                cur_dur = (orig.end - orig.start) if orig else 0.25
+            if start is not None:
+                cur_start = start
+            if end is not None:
+                cur_dur = max(0.02, end - cur_start)
+            e = {"mover": round(cur_start - t0, 4)}
+            if end is not None or "duracao" in self.note_edits.get(key, {}):
+                e["duracao"] = round(cur_dur, 4)
+            if abs(e["mover"]) < 1e-4:
+                del e["mover"]
+        if e:
+            self.note_edits[key] = e
+        else:
+            self.note_edits.pop(key, None)
+        self._rebuild_score()
         self.dirty = True
 
     def load_lyrics(self, path: str) -> None:
@@ -1188,15 +1274,18 @@ class Projeto:
     def _remember(self):
         self.history.append(([list(p) for p in self.pins], self.lyric_offset_ms,
                              list(self.line_shift), [list(t) for t in self.duet],
-                             list(self.line_dur)))
+                             list(self.line_dur), dict(self.note_edits)))
         del self.history[:-50]
 
     def undo(self) -> bool:
         if not self.history:
             return False
-        pins, off, sh, duet, du = self.history.pop()
+        pins, off, sh, duet, du, edits = self.history.pop()
         self.pins, self.lyric_offset_ms, self.line_shift, self.duet = pins, off, sh, duet
         self.line_dur = du
+        if edits != self.note_edits:
+            self.note_edits = edits
+            self._rebuild_score()
         self.dirty = True
         return True
 
@@ -1260,65 +1349,80 @@ class Projeto:
 
     # ----------------------------------------------------------------- salvar
     def save(self) -> list[str]:
-        from .lyrics import _set_offset_text, _write, set_song_lrc, song_lrc_path
+        """Grava tudo NUM arquivo só: no zip (ou na pasta) vão a partitura, a sincronia,
+        as correções de notas, os cantores e a letra."""
+        from .lyrics import _discard, _set_offset_text, _write, song_lrc_path
         if not self.stems_path:
             raise ValueError("arraste primeiro as faixas")
         done = []
         tm = self.timemap
-        where = "no zip" if self.stems_path.lower().endswith(".zip") else "na pasta"
+        is_zip = not os.path.isdir(self.stems_path)
+        where = "no zip" if is_zip else "na pasta"
         voices = self.score.voices if self.score else []
         split = any(w in (1, 2) for _, _, w in self.duet)
         duet_changed = self.duet != self.duet_saved or (split and not self.duet_files)
         score_ok = bool(self.score_src and tm)
-        if score_ok or duet_changed:
-            kw: dict = {}
-            faixas = stem_entries(self.stems, voices)
-            if duet_changed or self.duet_files:
-                kw["replace_faixas"] = True
-            if split:
-                vs = self.vocal_stem()
-                if vs is None:
-                    raise ValueError("não há faixa de voz para dividir")
-                tmpd = tempfile.mkdtemp(prefix="openjam-dueto-")
-                base = os.path.splitext(os.path.basename(vs.path))[0]
-                paths = split_vocal(vs.path, self.duet, tmpd, base)
-                names = [os.path.basename(p) for p in paths]
-                nvox = [i for i, v in enumerate(voices) if voice_category(v) == "voz"]
-                faixas = [f for f in faixas if f["arquivo"] != os.path.basename(vs.path)]
-                for k, nm in enumerate(names):
-                    faixas.append({"arquivo": nm, "nome": SINGER_NAMES[k + 1], "tipo": "voz",
-                                   "parte": (nvox[k] + 1 if len(nvox) >= 2 else 0) if voices
-                                   else None})
-                kw.update(dueto={"origem": os.path.basename(vs.path), "arquivos": names,
-                                 "trechos": self.duet},
-                          extra=dict(zip(names, paths)))
-                kw["remove"] = [f for f in self.duet_files if f not in names]
-                self.duet_files = names
-            elif self.duet_files:   # dividido antes, agora não: volta a faixa original
-                kw["remove"] = list(self.duet_files)
-                self.duet_files = []
-            name = save_package(self.stems_path, self.score_src if score_ok else None,
-                                tm if score_ok else None, faixas, keep_sync=not score_ok, **kw)
-            if score_ok:
-                done.append(f"partitura {name} e sincronia gravadas {where}")
-            if duet_changed:
-                done.append("vocal dividido em Cantor 1 e Cantor 2" if split
-                            else "vocal de volta a uma faixa só")
-            self.duet_saved = [list(t) for t in self.duet]
+        kw: dict = {}
+        faixas = stem_entries(self.stems, voices)
+        if duet_changed or self.duet_files:
+            kw["replace_faixas"] = True
+        if split:
+            vs = self.vocal_stem()
+            if vs is None:
+                raise ValueError("não há faixa de voz para dividir")
+            tmpd = tempfile.mkdtemp(prefix="openjam-dueto-")
+            base = os.path.splitext(os.path.basename(vs.path))[0]
+            paths = split_vocal(vs.path, self.duet, tmpd, base)
+            names = [os.path.basename(p) for p in paths]
+            nvox = [i for i, v in enumerate(voices) if voice_category(v) == "voz"]
+            faixas = [f for f in faixas if f["arquivo"] != os.path.basename(vs.path)]
+            for k, nm in enumerate(names):
+                faixas.append({"arquivo": nm, "nome": SINGER_NAMES[k + 1], "tipo": "voz",
+                               "parte": (nvox[k] + 1 if len(nvox) >= 2 else 0) if voices
+                               else None})
+            kw.update(dueto={"origem": os.path.basename(vs.path), "arquivos": names,
+                             "trechos": self.duet},
+                      extra=dict(zip(names, paths)))
+            kw["remove"] = [f for f in self.duet_files if f not in names]
+            self.duet_files = names
+        elif self.duet_files:   # dividido antes, agora não: volta a faixa original
+            kw["remove"] = list(self.duet_files)
+            self.duet_files = []
+        if self.score_orig is not None:
+            kw["notas"] = self.edits_list()
+        text = None
         if self.lyrics_raw:
-            if self.lyrics_src:   # letra nova: a antiga ao lado da música vai para o cache
-                set_song_lrc(self.stems_path, self.lyrics_src)
-                self.lyrics_src = None
             moved = sum(1 for k, du in zip(self.line_shift, self.line_dur)
                         if abs(k) > 1e-6 or du is not None)
-            baked = self._baked_lyrics()
-            _write(song_lrc_path(self.stems_path), _set_offset_text(baked, self.lyric_offset_ms))
-            self._set_lyrics_text(_set_offset_text(baked, self.lyric_offset_ms))
+            text = _set_offset_text(self._baked_lyrics(), self.lyric_offset_ms)
+            if is_zip:
+                kw["letra_text"] = text
+        name = save_package(self.stems_path, self.score_src if score_ok else None,
+                            tm if score_ok else None, faixas, keep_sync=not score_ok, **kw)
+        if score_ok:
+            done.append(f"partitura {name} e sincronia")
+        if self.note_edits:
+            done.append(f"{len(self.note_edits)} nota(s) corrigida(s)")
+        if duet_changed:
+            done.append("vocal dividido em Cantor 1 e Cantor 2" if split
+                        else "vocal de volta a uma faixa só")
+        if text is not None:
+            own = song_lrc_path(self.stems_path)
+            if is_zip:
+                # a letra agora está dentro do zip; um .lrc ao lado teria prioridade sobre
+                # ela, então vai para ~/.cache/openjam/letras_removidas
+                if os.path.exists(own):
+                    _discard(own)
+            else:
+                _write(own, text)
+            self._set_lyrics_text(text)
+            self.lyrics_src = None
             self.lyric_saved_ms = self.lyric_offset_ms
-            done.append(f"letra com deslocamento de {self.lyric_offset_ms:+d} ms"
-                        + (f" e {moved} linha(s) corrigida(s)" if moved else ""))
+            done.append(f"letra ({self.lyric_offset_ms:+d} ms"
+                        + (f", {moved} linha(s) corrigida(s))" if moved else ")"))
+        self.duet_saved = [list(t) for t in self.duet]
         self.dirty = False
-        return done
+        return [", ".join(done) + f" — tudo {where}"] if done else []
 
 
 def _stems_only(path: str) -> Song:

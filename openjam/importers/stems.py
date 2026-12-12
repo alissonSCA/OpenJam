@@ -480,6 +480,9 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
         from . import load_song
         song = load_song(os.path.join(folder, score_file))
         song.audio_path = None
+        if man.get("nota"):      # correções de notas feitas na ferramenta de sincronia
+            from ..model import apply_note_edits
+            apply_note_edits(song, man["nota"])
         sync = (man.get("sincronia") or {}).get("pontos")
         if sync:
             from ..model import TimeMap

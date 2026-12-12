@@ -314,8 +314,9 @@ minha_musica/              (ou minha_musica.zip)
   notas e a tablatura vêm dela. Para que caiam no tempo da gravação — introdução, andamento
   que varia, trechos a mais —, sincronize uma vez com
   [`ferramentas/sincronizar.py`](ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo):
-  arraste o zip, a partitura e a letra, confira ouvindo e `Ctrl+S`; o mapa de tempo vai para
-  o `[sincronia]` do `openjam.toml` dentro do zip. A mesma ferramenta divide um vocal com
+  arraste o zip, a partitura e a letra, confira ouvindo e `Ctrl+S`: o zip passa a ter tudo
+  (faixas, partitura, mapa de tempo `[sincronia]`, correções de notas e a letra) — um arquivo
+  só para mandar aos alunos. A mesma ferramenta divide um vocal com
   **dois cantores** por trechos (vira um dueto, com a letra na cor de quem canta).
 - **Só tem a música pronta (mixada)?** Separe as faixas com o [Demucs](https://github.com/facebookresearch/demucs)
   (`pip install demucs && demucs musica.mp3`) e abra a pasta resultante.

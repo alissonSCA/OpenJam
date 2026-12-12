@@ -30,8 +30,8 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    corda — por cima. Se a guia cai junto com a gravação, está certo. Na tela, a onda da faixa
    do mesmo instrumento fica em cima das notas, e as linhas amarelas são os compassos da
    partitura. `TAB` troca a trilha, `R` deixa só a faixa de referência, `M` liga o metrônomo.
-3. **Corrija o que escorregou** (raro): arraste a linha amarela de um compasso até o ataque
-   certo na onda. O 1º arrasto desloca a partitura inteira; para corrigir só um trecho,
+3. **Corrija o que escorregou** (raro): arraste a linha amarela de um compasso, **na faixa
+   da onda**, até o ataque certo. O 1º arrasto desloca a partitura inteira; para corrigir só um trecho,
    **clique** antes nos compassos que já estão certos (eles ficam fixos) — entre dois
    compassos fixos a correção é gradual. Botão direito solta o compasso. `[` `]` deslocam a
    partitura toda (10 ms; com `SHIFT`, 100 ms). **A letra**: arraste uma linha (bloco roxo) e
@@ -55,12 +55,21 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    separação por IA — o Moises faz "voz principal / backing vocals"). A faixa de voz original
    continua no pacote: reabrindo na ferramenta, as marcações voltam e dá para mudar ou apagar
    tudo (volta a uma faixa só).
-5. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
-   no `openjam.toml`; a letra vai para o lado da música (`musica.lrc`) com o deslocamento no
-   `[offset:]` e as correções por linha já gravadas nos tempos de cada linha (com a marca de
-   fim `<mm:ss.xx>` no final de cada linha, que o OpenJam lê) — o mesmo
-   lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta
-   traz o que foi salvo.
+5. **Corrija notas da partitura** (opcional), na faixa PARTITURA: clique numa nota para
+   selecioná-la, arraste para movê-la, arraste a borda direita para mudar o tamanho, `DEL`
+   apaga. O arquivo do Guitar Pro **não** é alterado: as correções ficam no pacote
+   (`[[nota]]` no `openjam.toml`) e o OpenJam as aplica ao abrir. Notas corrigidas ficam com
+   contorno amarelo. (Para editar de verdade a tablatura, use o
+   [TuxGuitar](https://flathub.org/apps/ar.com.tuxguitar.TuxGuitar), livre, que salva `.gp5`.)
+6. **`Ctrl+S` grava tudo num arquivo só**: o zip passa a ter as faixas, a partitura, o mapa
+   de tempo, as correções de notas, as faixas dos cantores e a letra (`letra.lrc`, com o
+   deslocamento no `[offset:]` e as correções por linha já nos tempos). É esse zip que você
+   manda para os alunos. Ele é gravado no lugar onde está — não vai sozinho para a
+   biblioteca; o aluno põe o zip numa pasta da biblioteca (`~/Músicas/OpenJam`) e a música
+   aparece no menu. Se havia um `.lrc` solto ao lado do zip (posto pelo `Ctrl+L` do menu),
+   ele vai para `~/.cache/openjam/letras_removidas`, para não passar na frente da letra do
+   zip. Numa **pasta** de faixas, tudo fica dentro da pasta (a letra em `letra.lrc`).
+   Reabrir o zip na ferramenta traz tudo o que foi salvo.
 
 No OpenJam, a música aparece no menu como sempre; as notas, a tablatura e as linhas de
 compasso seguem a gravação, e a faixa do instrumento que você toca abaixa (V).

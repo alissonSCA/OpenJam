@@ -281,3 +281,30 @@ class TimeMap:
                 v.curve_t = self(np.asarray(v.curve_t))
         song.beats = [(self(t), b) for t, b in song.beats]
         song.chords = [(self(t), c) for t, c in song.chords]
+
+
+def apply_note_edits(song: "Song", edits) -> None:
+    """Correções de notas feitas na ferramenta de sincronia (`[[nota]]` do openjam.toml),
+    no tempo da PARTITURA: cada uma acha a nota pela trilha (1, 2, …), pelo início
+    original e pela altura, e a apaga (`apagar = true`) ou muda o início (`mover`, em s) e
+    a duração (`duracao`, em s). O arquivo da partitura não é alterado."""
+    targets = []
+    for e in edits or []:
+        vi = int(e.get("trilha", 0)) - 1
+        if not 0 <= vi < len(song.voices):
+            continue
+        t, m = float(e.get("tempo", -1)), float(e.get("altura", -1))
+        n = next((n for n in song.voices[vi].notes
+                  if abs(n.start - t) < 0.003 and abs(n.midi - m) < 0.01), None)
+        if n is not None:
+            targets.append((vi, n, e))          # acha todas antes de mexer em alguma
+    for vi, n, e in targets:
+        if e.get("apagar"):
+            if n in song.voices[vi].notes:
+                song.voices[vi].notes.remove(n)
+            continue
+        dur = float(e["duracao"]) if e.get("duracao") is not None else n.end - n.start
+        n.start = n.start + float(e.get("mover", 0.0))
+        n.end = n.start + max(0.02, dur)
+    for v in song.voices:
+        v.sort()

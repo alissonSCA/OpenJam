@@ -214,7 +214,8 @@ def test_projeto_grava_e_o_app_le():
     assert a is not None and abs(a.shift - 1.7) < 0.06, a
     P.save()
     assert {"openjam.toml", os.path.basename(GP)} <= set(zipfile.ZipFile(zp).namelist())
-    assert os.path.exists(os.path.splitext(zp)[0] + ".lrc")      # letra ao lado do zip
+    assert "letra.lrc" in zipfile.ZipFile(zp).namelist()         # letra DENTRO do zip
+    assert not os.path.exists(os.path.splitext(zp)[0] + ".lrc")  # e nada solto ao lado
     s = load_song(zp)                                            # como o OpenJam abre
     orig = np.array([n.start for n in song.voices[0].notes])
     got = np.array([n.start for n in s.voices[0].notes])
@@ -295,7 +296,7 @@ def test_janela_arrastar_compasso_e_salvar():
     L = tool.lanes()
     sc, a, num = tool.downbeats()[5]
     tool.view_t0 = a - 3
-    x, y = float(tool.x_of(a)), L["Partitura"].centery
+    x, y = float(tool.x_of(a)), L["Gravação"].centery           # compassos: na onda
     tool.mouse_down((x, y), 1)
     tool.mouse_move((x + 35, y))
     tool.mouse_up((x + 35, y))
@@ -311,7 +312,6 @@ def test_janela_arrastar_compasso_e_salvar():
 
 
 def test_letra_arrastar_linha_move_ela_e_as_seguintes():
-    from openjam.lyrics import load_lrc, song_lrc_path
     song, zp, lrc = _pacote()
     P = S.Projeto()
     P.add(zp)
@@ -327,7 +327,7 @@ def test_letra_arrastar_linha_move_ela_e_as_seguintes():
     assert [ln.start for ln in P.lyric_lines()] == antes
     P.shift_lines_from(2, 0.5)
     P.save()
-    lidas, _ = load_lrc(song_lrc_path(zp))                      # o .lrc gravado ao lado
+    lidas = load_song(zp).lyrics                                 # a letra de dentro do zip
     assert np.allclose([ln.start for ln in lidas], depois, atol=0.006)
     assert not any(P.line_shift)                                 # correção já está no texto
     assert np.allclose([ln.start for ln in load_song(zp).lyrics], depois, atol=0.006)
@@ -422,7 +422,6 @@ def test_janela_marcar_cantor_clicando_embaixo_da_linha():
 
 
 def test_letra_mudar_onde_a_linha_acaba():
-    from openjam.lyrics import load_lrc, song_lrc_path
     song, zp, lrc = _pacote()
     P = S.Projeto()
     P.add(zp)
@@ -440,7 +439,7 @@ def test_letra_mudar_onde_a_linha_acaba():
     P.shift_lines_from(1, 0.3)                                   # mover depois de esticar
     esperado = P.lyric_lines()
     P.save()
-    lidas, _ = load_lrc(song_lrc_path(zp))                      # o .lrc gravado ao lado
+    lidas = load_song(zp).lyrics                                 # a letra de dentro do zip
     for a, b in zip(lidas, esperado):
         assert abs(a.start - b.start) < 0.006 and abs(a.end - b.end) < 0.006, (a, b)
         assert a.text == b.text
@@ -477,4 +476,90 @@ def test_janela_arrastar_borda_da_linha():
     novo = tool.P.lyric_lines()[0]
     assert abs(novo.end - (ln.end + 0.8)) < 0.02 and novo.start == ln.start
     assert "dura" in tool.msg
+    tool.draw()
+
+
+def test_um_arquivo_so_para_mandar_aos_alunos():
+    """Depois de gravar, só o zip basta: copiado sozinho para outra pasta, abre com
+    partitura sincronizada, correções, letra e cantores."""
+    import shutil
+    song, zp, lrc = _pacote()
+    # alguém já tinha posto uma letra ao lado do zip pelo menu (Ctrl+L): ela sai do caminho
+    with open(os.path.splitext(zp)[0] + ".lrc", "w") as f:
+        f.write("[00:01.00]letra velha\n")
+    P = S.Projeto()
+    P.add(zp)
+    P.add(GP)
+    P.add(lrc)
+    P.sync_score()
+    P.sync_lyrics()
+    msg = P.save()
+    assert "tudo no zip" in msg[0], msg
+    outra = tempfile.mkdtemp()
+    so_zip = shutil.copy(zp, outra)
+    assert os.listdir(outra) == [os.path.basename(zp)]
+    s = load_song(so_zip)
+    assert [v.name for v in s.voices] == ["Guitarra base", "Baixo"]
+    assert abs(s.voices[0].notes[0].start - tempo_real(song.voices[0].notes[0].start)) < 0.01
+    assert [ln.text for ln in s.lyrics][0] == "vou tocar junto com a banda"
+    assert abs(s.lyrics[0].start - linhas_esperadas()) < 0.06
+
+
+def test_corrigir_notas_da_partitura():
+    song, zp, lrc = _pacote()
+    P = S.Projeto()
+    P.add(zp)
+    P.add(GP)
+    P.sync_score()
+    tm = P.timemap
+    g = P.score.voices[0].notes
+    apagar, mover, esticar = g[3], g[10], g[20]
+    alvo = (apagar.start, apagar.midi)
+    P.edit_note(apagar, delete=True)
+    n = next(x for x in P.score.voices[0].notes if x._orig == mover._orig)
+    P.edit_note(n, start=n.start + 0.05)
+    n = next(x for x in P.score.voices[0].notes if x._orig == esticar._orig)
+    fim = n.end + 0.3
+    P.edit_note(n, end=fim)
+    assert len(P.score.voices[0].notes) == len(g) - 1
+    P.undo()                                                     # desfaz a última
+    assert len(P.note_edits) == 2
+    n = next(x for x in P.score.voices[0].notes if x._orig == esticar._orig)
+    P.edit_note(n, end=fim)
+    P.save()
+    s = load_song(zp)                                            # como o OpenJam abre
+    notas = s.voices[0].notes
+    assert len(notas) == len(g) - 1
+    assert not any(abs(x.start - tm(alvo[0])) < 1e-3 and x.midi == alvo[1] for x in notas)
+    assert any(abs(x.start - tm(mover.start + 0.05)) < 0.002 for x in notas)
+    assert any(abs(x.end - tm(fim)) < 0.002 for x in notas)
+    assert len(load_song(GP).voices[0].notes) == len(g)           # o .gp5 não mudou
+    P2 = S.Projeto()                                             # reabrir: as correções voltam
+    P2.add(zp)
+    assert len(P2.note_edits) == 3 and len(P2.score.voices[0].notes) == len(g) - 1
+
+
+def test_janela_editar_nota():
+    import sincronizar as T
+    song, zp, lrc = _pacote()
+    tool = T.Tool([zp, GP], headless=True, audio=False)
+    tool.wait()
+    n0 = tool.P.score.voices[tool.voice].notes[8]
+    a = float(tool.P.timemap(n0.start))
+    tool.view_t0 = a - 2
+    tool.draw()
+    rect, n = next((r, n) for r, n in tool._note_rects if n._orig == n0._orig)
+    x, y = rect.x + 4, rect.centery
+    tool.mouse_down((x, y), 1)                                   # clique: seleciona
+    tool.mouse_up((x, y))
+    assert tool.sel == n0._orig and not tool.P.note_edits
+    tool.mouse_down((x, y), 1)                                   # arrasta: move
+    tool.mouse_move((x + 0.1 * tool.pps, y))
+    tool.mouse_up((x + 0.1 * tool.pps, y))
+    novo = next(x for x in tool.P.score.voices[tool.voice].notes if x._orig == n0._orig)
+    assert abs(float(tool.P.timemap(novo.start)) - (a + 0.1)) < 0.01
+    tool.key(tool.pg.K_DELETE, 0)                                # DEL apaga
+    assert tool.P.note_edits[n0._orig] == {"apagar": True}
+    tool.key(tool.pg.K_z, tool.pg.KMOD_CTRL)
+    assert "apagar" not in tool.P.note_edits[n0._orig]
     tool.draw()
