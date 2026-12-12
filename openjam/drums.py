@@ -39,6 +39,8 @@ GM = {35: "bumbo", 36: "bumbo",
       41: "surdo", 43: "surdo",
       45: "tom2", 47: "tom2", 48: "tom1", 50: "tom1",
       42: "chimbal", 44: "chimbal", 46: "chimbal", 54: "chimbal",
+      22: "chimbal", 26: "chimbal",          # borda do chimbal (Roland e outras)
+      58: "surdo",                           # aro do 3º tom (Roland)
       49: "ataque", 52: "ataque", 55: "ataque", 57: "ataque",
       51: "conducao", 53: "conducao", 59: "conducao", 56: "conducao"}
 OPEN_HAT = 46

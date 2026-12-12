@@ -15,8 +15,8 @@ python -m openjam --portas-midi                          # entradas MIDI encontr
 python -m openjam --instrumento teclado --demo --midi teclado   # força o teclado do computador
 ```
 
-No menu, **Teclado** e **Bateria** aparecem no `← →`; `F8` escolhe a entrada MIDI (com a
-última nota que chega, para conferir) e fica salvo. Os pacotes "Exercícios de teclado" e
+No menu, **Teclado** e **Bateria** aparecem no `← →`; `F8` abre a tela **Dispositivos MIDI**
+(abaixo), onde se escolhe e testa o aparelho. Os pacotes "Exercícios de teclado" e
 "Exercícios de bateria" entram pelo `F7` na aba Estudar.
 
 ## Entrada MIDI (`midi_in.py`)
@@ -38,6 +38,28 @@ No menu, **Teclado** e **Bateria** aparecem no `← →`; `F8` escolhe a entrada
   começa desligado (quase todos têm som próprio). Para controladores sem som, `S` liga um
   piano elétrico / a bateria sintetizada do próprio OpenJam.
 - **Entrada simulada** para testes: `ScriptedInput([(t, nota, força, duração), …])`.
+
+## Tela "Dispositivos MIDI" (`midi_screen.py`)
+
+`F8` no menu (com Teclado ou Bateria) ou `python -m openjam --testar-midi --instrumento bateria`.
+À esquerda, os aparelhos encontrados e o teclado do computador; à direita, o teste ao vivo
+do aparelho destacado (ele é aberto na hora em que é destacado):
+
+- **Teclado**: o teclado de 88 teclas acende o que você aperta (mais forte = mais claro), com
+  os nomes das notas, a força da última, a **extensão** que o seu teclado já mandou (toque a
+  tecla mais grave e a mais aguda: o resto fica cinza) e o pedal de sustentação.
+- **Bateria**: o kit acende a peça batida; cada batida aparece com a **nota MIDI**, a peça
+  reconhecida e a força. Nota sem peça aparece em laranja — e dá para **ensinar**: `A`, bata
+  no pad, escolha a peça (`1` bumbo … `9` condução; `4` é chimbal aberto). O mapa fica salvo
+  para aquele aparelho (`midi_mapas` no config.json) e vale nas músicas; `DEL` apaga.
+- `ENTER` usa o aparelho (fica salvo), `F5` procura de novo (instrumento ligado com o
+  programa aberto: o PortMidi só vê aparelhos novos reiniciando), `S` toca o som do OpenJam,
+  `TAB` alterna teclado/bateria.
+
+![dispositivos MIDI](../exemplos/preview_midi_bateria.png)
+
+Notas fora do General MIDI que já vêm reconhecidas: 22 e 26 (borda do chimbal) e 58 (aro do
+3º tom → surdo), comuns em baterias Roland.
 
 ## Pontuação MIDI (`hits.HitScorer`)
 

@@ -375,3 +375,51 @@ def test_bateria_escondida_vira_banda_na_guitarra():
     app.set_voice(1)
     assert app.voice_idx == 0                       # não dá para "tocar" a bateria na guitarra
     assert any(t.name.startswith("Banda") for t in app.engine.tracks)
+
+
+def test_tela_de_dispositivos_midi(tmp_path, monkeypatch):
+    """Teste ao vivo (com uma entrada falsa): teclado acende, bateria reconhece a peça,
+    nota sem peça pode ser ensinada e o mapa vale na entrada MIDI daquele aparelho."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OPENJAM_CONFIG", str(tmp_path / "config.json"))
+    from openjam.midi_in import MidiEvent, drum_map
+    from openjam.midi_screen import MidiScreen, _fonts
+
+    class Fake:
+        computer = False
+
+        def __init__(self, name):
+            self.name, self.evs = name, []
+
+        def poll(self):
+            e, self.evs = self.evs, []
+            return e
+
+        def stop(self):
+            pass
+
+    pygame.init()
+    screen = pygame.Surface((1280, 720))
+    ms = MidiScreen("teclado")
+    ms.ports, ms.sel = ["Teclado USB"], 0
+    ms.live, ms.live_name = Fake("Teclado USB"), "Teclado USB"
+    ms.live.evs = [MidiEvent(0, "on", 60, 90), MidiEvent(0, "on", 72, 50), MidiEvent(0, "off", 72, 0)]
+    ms.poll()
+    assert set(ms.held) == {60} and (ms.seen_lo, ms.seen_hi) == (60, 72) and ms.count == 2
+    ms.draw(screen, _fonts())
+    ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_TAB, unicode="\t", mod=0))
+    assert ms.instrument == "bateria"
+    ms.live, ms.live_name = Fake("Bateria X"), "Bateria X"
+    ms.live.evs = [MidiEvent(0, "on", 38, 90), MidiEvent(0, "on", 27, 80)]
+    ms.poll()
+    assert "caixa" in ms.flash and "sem peça" in ms.log[0][0]
+    ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_a, unicode="a", mod=0))
+    ms.live.evs = [MidiEvent(0, "on", 27, 80)]
+    ms.poll()
+    assert ms.pending == 27
+    ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_7, unicode="7", mod=0))  # surdo
+    assert drum_map("Bateria X") == {27: 43}
+    ms.draw(screen, _fonts())
+    ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DELETE, unicode="", mod=0))
+    assert drum_map("Bateria X") == {}
+    assert ms.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0)) == "back"

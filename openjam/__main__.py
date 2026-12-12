@@ -51,6 +51,7 @@ Teclado e bateria (entrada MIDI; sem instrumento, o teclado do computador):
   python -m openjam --instrumento bateria --demo           # pistas com o ícone de cada peça
   python -m openjam musica.mid --instrumento bateria       # toque a trilha de bateria (canal 10)
   python -m openjam --portas-midi                          # lista as entradas MIDI
+  python -m openjam --testar-midi --instrumento bateria    # encontrar e testar o aparelho MIDI
   python -m openjam --instrumento teclado --demo --midi teclado   # força o teclado do computador
 """
 from __future__ import annotations
@@ -111,6 +112,8 @@ def main(argv=None):
                     help="(teclado/bateria) entrada MIDI: parte do nome da porta, ou "
                          "'teclado' para usar o teclado do computador (ver --portas-midi)")
     ap.add_argument("--portas-midi", action="store_true", help="lista as entradas MIDI")
+    ap.add_argument("--testar-midi", action="store_true",
+                    help="tela para encontrar e testar o teclado/bateria MIDI (com --instrumento)")
     ap.add_argument("--dispositivos", action="store_true", help="lista dispositivos de áudio e sai")
     ap.add_argument("--info", action="store_true", help="mostra as vozes do arquivo e sai")
     ap.add_argument("--simular", metavar="WAV", help="usa um WAV como se fosse o microfone")
@@ -275,6 +278,10 @@ def main(argv=None):
         ports = list_ports()
         print("\n".join(ports) if ports else
               "Nenhuma entrada MIDI encontrada (use --midi teclado para tocar no teclado do computador)")
+        return 0
+
+    if a.testar_midi:
+        _midi_screen(a, None, a.instrumento if a.instrumento in ("teclado", "bateria") else "teclado")
         return 0
 
     if a.dispositivos:
@@ -551,6 +558,20 @@ def _make_midi_app(a, song, instrument, level=None, voice=None):
     return app
 
 
+def _midi_screen(a, screen, instrument: str):
+    """Tela "Dispositivos MIDI" (com som, se der: S toca o que chega pela porta)."""
+    from .midi_screen import run_midi_screen
+    try:
+        engine = _engine(a, 44100)
+    except Exception:
+        engine = None
+    try:
+        return run_midi_screen(screen, instrument, engine)
+    finally:
+        if engine is not None:
+            engine.close()
+
+
 def _calibrated(instrument: str) -> bool:
     from . import settings
     return settings.get(settings.latency_key(instrument)) is not None
@@ -619,8 +640,7 @@ def _menu(a) -> int:
                 screen = pygame.display.get_surface()
                 continue
             if entry == "entrada" and menu.instrument_id in ("teclado", "bateria"):
-                from .midi_in import run_midi_picker
-                got = run_midi_picker(screen, menu.instrument_id)
+                got = _midi_screen(a, screen, menu.instrument_id)
                 if got == "quit":
                     return 0
                 if got:

@@ -41,6 +41,42 @@ def _pm():
     return pm
 
 
+def rescan() -> list[str]:
+    """Procura as portas de novo (instrumento ligado/desligado com o programa aberto): o
+    PortMidi só vê aparelhos novos reiniciando. Feche as entradas abertas antes."""
+    try:
+        import pygame.midi as pm
+        if pm.get_init():
+            pm.quit()
+        pm.init()
+    except Exception:
+        return []
+    return list_ports()
+
+
+# ------------------------------------------------- mapa das peças (bateria eletrônica)
+# Algumas baterias mandam, numa zona, uma nota fora do General MIDI (ou o contrário do que
+# se espera). A tela de teste (midi_screen) deixa "ensinar": bate no pad e escolhe a peça.
+# Fica salvo por nome de porta: {"nota tocada": nota General MIDI}.
+MAP_KEY = "midi_mapas"
+
+
+def drum_map(port: str) -> dict[int, int]:
+    from . import settings
+    m = (settings.get(MAP_KEY) or {}).get(port) or {}
+    return {int(k): int(v) for k, v in m.items()}
+
+
+def save_drum_map(port: str, mapping: dict[int, int]) -> None:
+    from . import settings
+    allm = dict(settings.get(MAP_KEY) or {})
+    if mapping:
+        allm[port] = {str(k): int(v) for k, v in mapping.items()}
+    else:
+        allm.pop(port, None)
+    settings.put(MAP_KEY, allm)
+
+
 def list_ports() -> list[str]:
     """Nomes das portas de ENTRADA MIDI (vazio se não houver ou se o PortMidi falhar)."""
     try:
@@ -93,6 +129,7 @@ class MidiInput:
         self._dev = pm.Input(pid, 256)
         self.level = 0.0          # força da última nota (0–1), para o medidor
         self.computer = False
+        self.note_map: dict[int, int] = {}   # bateria: nota tocada → nota General MIDI
 
     def start(self):
         pass
@@ -113,6 +150,8 @@ class MidiInput:
                 for (st, d1, d2, _d3), ts in msgs:
                     kind = st & 0xF0
                     t = ts / 1000.0 + off
+                    if kind in (0x80, 0x90):
+                        d1 = self.note_map.get(d1, d1)
                     if kind == 0x90 and d2 > 0:
                         out.append(MidiEvent(t, "on", d1, d2))
                         self.level = d2 / 127.0
@@ -247,85 +286,11 @@ def open_input(instrument: str, name: Optional[str] = None):
             print(f"Aviso: a entrada MIDI “{name}” não está ligada — usando o teclado do computador")
         return ComputerKeys(instrument)
     try:
-        return MidiInput(name)
+        inp = MidiInput(name)
+        if instrument == "bateria":
+            inp.note_map = drum_map(inp.name)
+        return inp
     except Exception as e:
         print(f"Aviso: {e} — usando o teclado do computador")
         return ComputerKeys(instrument)
 
-
-# ------------------------------------------------------------ tela F8 (MIDI)
-def run_midi_picker(screen, instrument: str = "teclado"):
-    """Escolher a entrada MIDI (menu, F8, com Teclado ou Bateria selecionados). Mostra a
-    última nota que chega pela porta escolhida, para conferir. Devolve o nome salvo,
-    None (ESC) ou "quit" (janela fechada)."""
-    import pygame
-    from . import settings
-    from .drums import LANE_NAME, lane_of
-    from .keyboard import NAMES
-    opts = list_ports() + [COMPUTER]
-    cur = settings.get("midi_porta")
-    sel = opts.index(cur) if cur in opts else 0
-    f = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
-    big, mid, small = pygame.font.Font(f, 30), pygame.font.Font(f, 20), pygame.font.Font(f, 14)
-    live, live_name, last = None, None, ("", 0.0)
-    clock = pygame.time.Clock()
-    W, H = screen.get_size()
-    try:
-        while True:
-            want = opts[sel]
-            if want != live_name:                  # abre a porta destacada para conferir
-                if live is not None:
-                    live.stop()
-                live, live_name = None, want
-                if want != COMPUTER:
-                    try:
-                        live = MidiInput(want)
-                    except Exception:
-                        live = None
-            for ev in pygame.event.get():
-                if ev.type == pygame.QUIT:
-                    return "quit"
-                if ev.type == pygame.KEYDOWN:
-                    if ev.key == pygame.K_ESCAPE:
-                        return None
-                    if ev.key == pygame.K_UP:
-                        sel = (sel - 1) % len(opts)
-                    elif ev.key == pygame.K_DOWN:
-                        sel = (sel + 1) % len(opts)
-                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                        settings.put("midi_porta", opts[sel])
-                        return opts[sel]
-            if live is not None:
-                for e in live.poll():
-                    if e.kind == "on":
-                        nm = (LANE_NAME.get(lane_of(e.note), f"nota {e.note}") if instrument == "bateria"
-                              else NAMES[e.note % 12] + str(e.note // 12 - 1))
-                        last = (f"{nm}  (nota {e.note}, força {e.vel})", time.perf_counter())
-            screen.fill((18, 20, 28))
-            screen.blit(big.render("Entrada MIDI (teclado e bateria)", True, (225, 228, 240)), (60, 50))
-            screen.blit(small.render("↑↓ escolher · ENTER salvar · ESC voltar  —  toque o instrumento "
-                                     "para conferir", True, (130, 136, 160)), (62, 94))
-            y = 140
-            for i, o in enumerate(opts):
-                r = pygame.Rect(60, y, W - 120, 40)
-                if i == sel:
-                    pygame.draw.rect(screen, (60, 110, 200), r, border_radius=20)
-                label = o + ("   (salva)" if o == cur else "")
-                screen.blit(mid.render(label, True, (240, 242, 248)), (r.left + 20, r.top + 8))
-                y += 48
-            if len(opts) == 1:
-                screen.blit(small.render("Nenhum instrumento MIDI encontrado. Ligue o cabo USB (ou a "
-                                         "interface MIDI) e volte a esta tela.", True, (255, 150, 60)),
-                            (62, y + 6))
-            txt, when = last
-            if txt and time.perf_counter() - when < 3:
-                screen.blit(mid.render("Chegou: " + txt, True, (80, 220, 120)), (62, H - 90))
-            elif opts[sel] == COMPUTER:
-                screen.blit(small.render("Teclado: A W S E D F T G Y H U J K (Z/X muda a oitava) · "
-                                         "Bateria: Z bumbo, X caixa, C chimbal, J K L tons, U I pratos",
-                                         True, (130, 136, 160)), (62, H - 86))
-            pygame.display.flip()
-            clock.tick(60)
-    finally:
-        if live is not None:
-            live.stop()

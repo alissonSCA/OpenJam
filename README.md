@@ -433,7 +433,9 @@ python -m openjam --exercicio g-acordes-g-c-d
 ## Teclado e bateria (MIDI)
 
 **Primeira versão.** Ligue o teclado ou a bateria eletrônica pelo USB (ou por uma interface
-MIDI) e escolha **Teclado** ou **Bateria** no menu; `F8` escolhe a porta. Sem instrumento, o
+MIDI) e escolha **Teclado** ou **Bateria** no menu; `F8` abre a tela **Dispositivos MIDI**, que
+encontra o aparelho e testa ao vivo (o teclado acende as teclas; a bateria acende a peça e
+mostra a nota MIDI — e dá para ensinar a peça certa a um pad que manda outra nota). Sem instrumento, o
 **teclado do computador** toca (teclado: `A W S E D…`, `Z`/`X` oitava; bateria: `Z` bumbo,
 `X` caixa, `C` chimbal, `J K L` tons, `U I` pratos — aí os atalhos de letra viram `Ctrl+letra`).
 
@@ -442,6 +444,7 @@ python -m openjam --instrumento teclado --demo       # notas caindo sobre o tecl
 python -m openjam --instrumento bateria --demo       # pistas com o ícone de cada peça
 python -m openjam musica.mid --instrumento bateria   # trilha de bateria do MIDI (canal 10)
 python -m openjam --portas-midi                      # entradas MIDI encontradas
+python -m openjam --testar-midi --instrumento bateria   # encontrar e testar o aparelho
 ```
 
 ![teclado](exemplos/preview_teclado.png)
@@ -574,6 +577,8 @@ openjam/
   keyboard.py     teclado: mãos, geometria das teclas, som, demo
   drums.py        bateria: General MIDI → pistas, ícones, kit, síntese, grooves, demo
   midi_views.py   telas e leitura do teclado e da bateria (métodos do App)
+  midi_screen.py  tela "Dispositivos MIDI": encontrar e testar o aparelho, ensinar peças
+  drum_art.py     desenho da bateria em SVG → PNGs (assets/bateria)
   backing.py      acompanhamento sintetizado (bateria, baixo, teclado; 6 estilos) e metrônomo
   app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
