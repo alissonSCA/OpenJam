@@ -34,11 +34,16 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    certo na onda. O 1º arrasto desloca a partitura inteira; para corrigir só um trecho,
    **clique** antes nos compassos que já estão certos (eles ficam fixos) — entre dois
    compassos fixos a correção é gradual. Botão direito solta o compasso. `[` `]` deslocam a
-   partitura toda (10 ms; com `SHIFT`, 100 ms). A letra: arraste os blocos roxos ou use `,` `.`
-   (50 ms; `SHIFT` 500 ms). `A` refaz o automático; `Ctrl+Z` desfaz.
+   partitura toda (10 ms; com `SHIFT`, 100 ms). **A letra**: arraste uma linha (bloco roxo) e
+   ela **e todas as seguintes** se movem juntas, enquanto as anteriores ficam paradas — assim
+   dá para acertar do começo para o fim, linha a linha, ou esticar/encolher o espaço entre
+   duas linhas (a linha não passa para antes da anterior). Arrastar fora das linhas, ou `,` `.`
+   (50 ms; `SHIFT` 500 ms), desloca a letra toda. Linhas com correção própria ficam com
+   contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
 4. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
    no `openjam.toml`; a letra vai para o lado da música (`musica.lrc`) com o deslocamento no
-   `[offset:]` — o mesmo lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta
+   `[offset:]` e as correções por linha já gravadas nos tempos de cada linha — o mesmo
+   lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta
    traz o que foi salvo.
 
 No OpenJam, a música aparece no menu como sempre; as notas, a tablatura e as linhas de

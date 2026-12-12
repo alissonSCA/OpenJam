@@ -56,8 +56,9 @@ HELP = [
     "ESPAÇO tocar/pausar · clique: ir para · roda: rolar · Ctrl+roda ou + −: zoom · Z: visão geral"
     " · G guia · R só a faixa de referência · M metrônomo · TAB trilha",
     "arraste uma linha amarela (compasso) até o ataque certo · clique numa linha: fixar · botão"
-    " direito: soltar · [ ] partitura ±10 ms · , . letra ±50 ms (Shift ×10) · arraste a letra",
-    "A refazer automático · Ctrl+Z desfazer · Ctrl+S salvar · ESC sair",
+    " direito: soltar · [ ] partitura ±10 ms (Shift ×10)",
+    "letra: arraste uma linha — ela e as seguintes se movem, as anteriores ficam · arraste fora"
+    " das linhas: a letra toda · , . letra toda ±50 ms · A automático · Ctrl+Z · Ctrl+S · ESC",
 ]
 
 
@@ -542,13 +543,18 @@ class Tool:
         if not P.lyrics_raw:
             return
         t0, t1 = self.view_t0, self.t_of(r.right)
-        for ln in P.lyric_lines():
+        frm = self.drag[1][0] if self.drag and self.drag[0] == "line" else None
+        sh = P.line_shift
+        for i, ln in enumerate(P.lyric_lines()):
             if ln.end < t0 or ln.start > t1:
                 continue
             x0, x1 = float(self.x_of(ln.start)), float(self.x_of(ln.end))
             x0c, x1c = max(r.left, x0), min(r.right, x1)
             box = pg.Rect(x0c, r.y + 22, max(2, x1c - x0c), r.height - 28)
-            pg.draw.rect(s, (60, 46, 90), box, border_radius=4)
+            fill = (92, 66, 140) if frm is not None and i >= frm else (60, 46, 90)
+            pg.draw.rect(s, fill, box, border_radius=4)
+            if i < len(sh) and abs(sh[i]) > 1e-6:      # linha com correção própria
+                pg.draw.rect(s, LYR, box, 1, border_radius=4)
             pg.draw.line(s, LYR, (x0, box.top), (x0, box.bottom), 2) if x0 >= r.left else None
             for w in ln.words:
                 xw = float(self.x_of(w.start))
@@ -762,10 +768,22 @@ class Tool:
             return
         if L["Letra"].collidepoint(pos) and self.P.lyrics_raw:
             self.P._remember()
-            self.drag = ("lyrics", self.P.lyric_offset_ms, x, False)
+            k = self._hit_line(x)
+            if k is None:     # fora das linhas: a letra inteira
+                self.drag = ("lyrics", self.P.lyric_offset_ms, x, False)
+            else:             # numa linha: ela e as seguintes
+                self.drag = ("line", (k, list(self.P.line_shift)), x, False)
             return
         if L["régua"].top <= y <= L["Letra"].bottom:
             self.seek(self.t_of(x))
+
+    def _hit_line(self, x: float):
+        """Índice da linha da letra sob o x (None = espaço vazio)."""
+        t = self.t_of(x)
+        for i, ln in enumerate(self.P.lyric_lines()):
+            if ln.start <= t <= max(ln.end, ln.start + 6 / self.pps):
+                return i
+        return None
 
     def mouse_move(self, pos):
         kind, ref, x0, moved = self.drag
@@ -778,6 +796,10 @@ class Tool:
         if kind == "bar":
             self.P.pin(ref, self.t_of(x), remember=False)
             self.map_changed()
+        elif kind == "line":
+            k, base = ref
+            dt = round((x - x0) / self.pps * 100) / 100
+            self.P.shift_lines_from(k, dt, base)
         else:
             dms = int(round((x - x0) / self.pps * 100)) * 10
             self.P.lyric_offset_ms = ref - dms
@@ -797,6 +819,17 @@ class Tool:
                 self.notify("Trecho corrigido entre os compassos fixos — ouça com ESPAÇO; "
                             "botão direito solta o compasso", MUTED, 5)
             self.map_changed()
+        elif kind == "line":
+            k, base = ref
+            if not moved:
+                return
+            dt = self.P.line_shift[k] - base[k]
+            n = k + 1
+            last = n == len(self.P.lyrics_raw)
+            self.notify(f"Linha {n}" + ("" if last else " e as seguintes") +
+                        f" {abs(dt) * 1000:.0f} ms mais {'tarde' if dt > 0 else 'cedo'}"
+                        + ("; as anteriores ficaram no lugar" if n > 1 else "")
+                        + " (Ctrl+Z desfaz)", MUTED, 5)
         else:
             self.notify(f"Letra: deslocamento {self.P.lyric_offset_ms:+d} ms", MUTED, 2)
 

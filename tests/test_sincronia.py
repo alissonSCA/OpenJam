@@ -300,3 +300,46 @@ def test_janela_arrastar_compasso_e_salvar():
     tool.wait()
     assert tool.msg.startswith("Salvo"), tool.msg
     tool.draw()
+
+
+def test_letra_arrastar_linha_move_ela_e_as_seguintes():
+    from openjam.lyrics import load_lrc, song_lrc_path
+    song, zp, lrc = _pacote()
+    P = S.Projeto()
+    P.add(zp)
+    P.add(lrc)
+    antes = [ln.start for ln in P.lyric_lines()]
+    P._remember()
+    P.shift_lines_from(2, 0.5)                                   # da 3ª linha em diante
+    depois = [ln.start for ln in P.lyric_lines()]
+    assert depois[:2] == antes[:2]                               # as anteriores não mexem
+    assert np.allclose(np.array(depois[2:]) - antes[2:], 0.5)
+    assert P.shift_lines_from(2, -99.0) > -99.0                  # não passa da anterior
+    P.undo()
+    assert [ln.start for ln in P.lyric_lines()] == antes
+    P.shift_lines_from(2, 0.5)
+    P.save()
+    lidas, _ = load_lrc(song_lrc_path(zp))                      # o .lrc gravado ao lado
+    assert np.allclose([ln.start for ln in lidas], depois, atol=0.006)
+    assert not any(P.line_shift)                                 # correção já está no texto
+    assert np.allclose([ln.start for ln in load_song(zp).lyrics], depois, atol=0.006)
+
+
+def test_janela_arrastar_linha_da_letra():
+    import sincronizar as T
+    song, zp, lrc = _pacote()
+    tool = T.Tool([zp, lrc], headless=True, audio=False)
+    tool.wait()
+    lines = tool.P.lyric_lines()
+    antes = [ln.start for ln in lines]
+    tool.view_t0 = lines[1].start - 2
+    L = tool.lanes()
+    x, y = float(tool.x_of(lines[1].start + 0.3)), L["Letra"].centery
+    tool.mouse_down((x, y), 1)
+    tool.mouse_move((x + 0.4 * tool.pps, y))                     # 0,4 s mais tarde
+    tool.mouse_up((x + 0.4 * tool.pps, y))
+    depois = [ln.start for ln in tool.P.lyric_lines()]
+    assert depois[0] == antes[0]
+    assert np.allclose(np.array(depois[1:]) - antes[1:], 0.4, atol=0.011)
+    assert "as seguintes" in tool.msg and "anteriores ficaram" in tool.msg
+    tool.draw()

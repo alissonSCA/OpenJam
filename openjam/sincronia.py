@@ -860,6 +860,7 @@ class Projeto:
         self.lyrics_text = ""
         self.lyrics_raw: list = []             # linhas SEM o [offset:]
         self.lyric_offset_ms = 0               # [offset:] (positivo = letra mais cedo)
+        self.line_shift: list[float] = []      # correção de cada linha (s; + = mais tarde)
         self.lyric_saved_ms = 0
         self.lyric_align = None
         self.dirty = False
@@ -936,6 +937,7 @@ class Projeto:
         self.lyric_offset_ms = _offset_of(meta)
         self.lyrics_text = _OFFSET_RE.sub("", text).lstrip("\n")
         self.lyrics_raw, _ = parse_lrc(self.lyrics_text)
+        self.line_shift = [0.0] * len(self.lyrics_raw)
 
     def add(self, path: str, progress=lambda m: None) -> str:
         kind = classify(path)
@@ -964,6 +966,7 @@ class Projeto:
         if not (self.lyrics_raw and self.stems):
             return None
         progress("Ouvindo a voz para encaixar a letra…")
+        self.line_shift = [0.0] * len(self.lyrics_raw)   # o automático recomeça do arquivo
         a = align_lyrics(self.lyric_lines(), self.stems)
         self.lyric_align = a
         if a is not None:
@@ -974,9 +977,58 @@ class Projeto:
     def lyric_lines(self) -> list:
         from .lyrics import LyricLine, LyricWord
         d = self.lyric_offset_ms / 1000.0
-        return [LyricLine(ln.start - d, ln.end - d, ln.text,
-                          [LyricWord(w.start - d, w.text) for w in ln.words])
-                for ln in self.lyrics_raw]
+        sh = self.line_shift if len(self.line_shift) == len(self.lyrics_raw) else \
+            [0.0] * len(self.lyrics_raw)
+        return [LyricLine(ln.start + k - d, ln.end + k - d, ln.text,
+                          [LyricWord(w.start + k - d, w.text) for w in ln.words])
+                for ln, k in zip(self.lyrics_raw, sh)]
+
+    def shift_lines_from(self, idx: int, dt: float, base: Optional[list] = None) -> float:
+        """Move a linha `idx` e todas as SEGUINTES `dt` segundos (+ = mais tarde); as
+        anteriores ficam onde estão. Não deixa a linha passar para antes da anterior (nem a
+        1ª para antes do zero). `base`: correções de antes do gesto (ao arrastar). Devolve o
+        dt aplicado."""
+        base = list(self.line_shift if base is None else base)
+        lines = self.lyrics_raw
+        if not (0 <= idx < len(lines)):
+            return 0.0
+        start = lambda i: lines[i].start + base[i]
+        if idx > 0:
+            dt = max(dt, start(idx - 1) - start(idx) + 0.05)
+        else:
+            dt = max(dt, -start(0) + self.lyric_offset_ms / 1000.0)
+        self.line_shift = [b + (dt if i >= idx else 0.0) for i, b in enumerate(base)]
+        self.dirty = True
+        return dt
+
+    def _baked_lyrics(self) -> str:
+        """O texto do .lrc com as correções por linha já nos tempos (sem o [offset:])."""
+        from .lyrics import _LINE_TS, _WORD_TS, _secs
+        if not any(abs(k) > 1e-6 for k in self.line_shift):
+            return self.lyrics_text
+        starts = [ln.start for ln in self.lyrics_raw]
+
+        def shift_for(t: float) -> float:
+            i = int(np.searchsorted(starts, t + 1e-4, "right")) - 1
+            return self.line_shift[i] if i >= 0 else 0.0
+
+        def fmt(t: float, br: str) -> str:
+            t = max(0.0, t)
+            m, sec = divmod(round(t * 100) / 100, 60)
+            return f"{br[0]}{int(m):02d}:{sec:05.2f}{br[1]}"
+        out = []
+        for line in self.lyrics_text.splitlines():
+            stamps = list(_LINE_TS.finditer(line))
+            if not stamps:
+                out.append(line)
+                continue
+            k = shift_for(_secs(stamps[0].group(1), stamps[0].group(2)))
+            line = _LINE_TS.sub(lambda m: fmt(_secs(m.group(1), m.group(2))
+                                              + shift_for(_secs(m.group(1), m.group(2))), "[]"),
+                                line)
+            line = _WORD_TS.sub(lambda m: fmt(_secs(m.group(1), m.group(2)) + k, "<>"), line)
+            out.append(line)
+        return "\n".join(out) + "\n"
 
     # -------------------------------------------------- ajustes manuais/mapa
     def correction(self, s):
@@ -997,14 +1049,15 @@ class Projeto:
         return TimeMap((x, self.auto(x) + self.correction(x)) for x in xs)
 
     def _remember(self):
-        self.history.append(([list(p) for p in self.pins], self.lyric_offset_ms))
+        self.history.append(([list(p) for p in self.pins], self.lyric_offset_ms,
+                             list(self.line_shift)))
         del self.history[:-50]
 
     def undo(self) -> bool:
         if not self.history:
             return False
-        pins, off = self.history.pop()
-        self.pins, self.lyric_offset_ms = pins, off
+        pins, off, sh = self.history.pop()
+        self.pins, self.lyric_offset_ms, self.line_shift = pins, off, sh
         self.dirty = True
         return True
 
@@ -1054,7 +1107,7 @@ class Projeto:
 
     # ----------------------------------------------------------------- salvar
     def save(self) -> list[str]:
-        from .lyrics import set_song_lrc, set_song_offset
+        from .lyrics import _set_offset_text, _write, set_song_lrc, song_lrc_path
         if not self.stems_path:
             raise ValueError("arraste primeiro as faixas")
         done = []
@@ -1065,12 +1118,16 @@ class Projeto:
             where = "no zip" if self.stems_path.lower().endswith(".zip") else "na pasta"
             done.append(f"partitura {name} e sincronia gravadas {where}")
         if self.lyrics_raw:
-            if self.lyrics_src:
+            if self.lyrics_src:   # letra nova: a antiga ao lado da música vai para o cache
                 set_song_lrc(self.stems_path, self.lyrics_src)
                 self.lyrics_src = None
-            set_song_offset(self.stems_path, self.lyric_offset_ms)
+            moved = sum(1 for k in self.line_shift if abs(k) > 1e-6)
+            baked = self._baked_lyrics()
+            _write(song_lrc_path(self.stems_path), _set_offset_text(baked, self.lyric_offset_ms))
+            self._set_lyrics_text(_set_offset_text(baked, self.lyric_offset_ms))
             self.lyric_saved_ms = self.lyric_offset_ms
-            done.append(f"letra com deslocamento de {self.lyric_offset_ms:+d} ms")
+            done.append(f"letra com deslocamento de {self.lyric_offset_ms:+d} ms"
+                        + (f" e {moved} linha(s) corrigida(s)" if moved else ""))
         self.dirty = False
         return done
 
