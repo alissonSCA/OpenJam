@@ -77,36 +77,45 @@ def save_drum_map(port: str, mapping: dict[int, int]) -> None:
     settings.put(MAP_KEY, allm)
 
 
+def _inputs() -> list[tuple[int, str]]:
+    """(nº do PortMidi, nome único) de cada entrada. Aparelhos com o MESMO nome (ex.: dois
+    "USB Composite Device" de chips Jieli — comum em baterias e fones baratos) ganham
+    " #2", " #3"… para dar para escolher cada um."""
+    pm = _pm()
+    raw = []
+    for i in range(pm.get_count()):
+        _interf, nm, is_in, _o, _op = pm.get_device_info(i)
+        name = nm.decode("utf-8", "replace") if isinstance(nm, bytes) else str(nm)
+        if is_in and not name.lower().startswith("midi through"):   # eco do ALSA, não é aparelho
+            raw.append((i, name))
+    seen: dict[str, int] = {}
+    out = []
+    for i, nm in raw:
+        seen[nm] = seen.get(nm, 0) + 1
+        out.append((i, nm if seen[nm] == 1 else f"{nm} #{seen[nm]}"))
+    return out
+
+
 def list_ports() -> list[str]:
     """Nomes das portas de ENTRADA MIDI (vazio se não houver ou se o PortMidi falhar)."""
     try:
-        pm = _pm()
-        out = []
-        for i in range(pm.get_count()):
-            _interf, name, is_in, _is_out, _opened = pm.get_device_info(i)
-            if is_in:
-                out.append(name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name))
-        return out
+        return [nm for _i, nm in _inputs()]
     except Exception:
         return []
 
 
 def _port_id(name: Optional[str]) -> Optional[int]:
     pm = _pm()
-    ins = []
-    for i in range(pm.get_count()):
-        _interf, nm, is_in, _o, _op = pm.get_device_info(i)
-        if is_in:
-            ins.append((i, nm.decode("utf-8", "replace") if isinstance(nm, bytes) else str(nm)))
+    ins = _inputs()
     if not ins:
         return None
     if not name:
         did = pm.get_default_input_id()
         return did if did >= 0 else ins[0][0]
-    low = name.lower()
     for i, nm in ins:
         if nm == name:
             return i
+    low = name.lower()
     for i, nm in ins:
         if low in nm.lower():
             return i
@@ -152,9 +161,7 @@ class MidiInput:
         if pid is None:
             raise RuntimeError(f"Porta MIDI não encontrada: {name}" if name
                                else "Nenhuma entrada MIDI ligada")
-        info = pm.get_device_info(pid)
-        nm = info[1]
-        self.name = nm.decode("utf-8", "replace") if isinstance(nm, bytes) else str(nm)
+        self.name = next((nm for i, nm in _inputs() if i == pid), name or "MIDI")
         self._pm = pm
         try:
             self._dev = pm.Input(pid, 1024)
