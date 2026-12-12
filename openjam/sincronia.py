@@ -951,6 +951,7 @@ class Projeto:
         self.lyrics_raw: list = []             # linhas SEM o [offset:]
         self.lyric_offset_ms = 0               # [offset:] (positivo = letra mais cedo)
         self.line_shift: list[float] = []      # correção de cada linha (s; + = mais tarde)
+        self.line_dur: list = []               # duração escolhida de cada linha (None = a do .lrc)
         self.duet: list = []                   # [[início, fim, quem]] no tempo da gravação
         self.duet_saved: list = []
         self.duet_origin: Optional[str] = None # faixa de voz que é dividida
@@ -1045,6 +1046,7 @@ class Projeto:
         self.lyrics_text = _OFFSET_RE.sub("", text).lstrip("\n")
         self.lyrics_raw, _ = parse_lrc(self.lyrics_text)
         self.line_shift = [0.0] * len(self.lyrics_raw)
+        self.line_dur = [None] * len(self.lyrics_raw)
 
     def add(self, path: str, progress=lambda m: None) -> str:
         kind = classify(path)
@@ -1074,6 +1076,7 @@ class Projeto:
             return None
         progress("Ouvindo a voz para encaixar a letra…")
         self.line_shift = [0.0] * len(self.lyrics_raw)   # o automático recomeça do arquivo
+        self.line_dur = [None] * len(self.lyrics_raw)
         a = align_lyrics(self.lyric_lines(), self.stems)
         self.lyric_align = a
         if a is not None:
@@ -1082,13 +1085,42 @@ class Projeto:
         return a
 
     def lyric_lines(self) -> list:
+        """As linhas como vão aparecer: [offset:], correções de posição e de duração.
+        Com a duração mudada, as palavras se espalham na mesma proporção; nenhuma linha
+        passa do começo da seguinte."""
         from .lyrics import LyricLine, LyricWord
         d = self.lyric_offset_ms / 1000.0
-        sh = self.line_shift if len(self.line_shift) == len(self.lyrics_raw) else \
-            [0.0] * len(self.lyrics_raw)
-        return [LyricLine(ln.start + k - d, ln.end + k - d, ln.text,
-                          [LyricWord(w.start + k - d, w.text) for w in ln.words])
-                for ln, k in zip(self.lyrics_raw, sh)]
+        n = len(self.lyrics_raw)
+        sh = self.line_shift if len(self.line_shift) == n else [0.0] * n
+        du = self.line_dur if len(self.line_dur) == n else [None] * n
+        starts = [ln.start + k - d for ln, k in zip(self.lyrics_raw, sh)]
+        out = []
+        for i, (ln, s0) in enumerate(zip(self.lyrics_raw, starts)):
+            orig = max(1e-3, ln.end - ln.start)
+            dur = du[i] if du[i] is not None else orig
+            end = s0 + dur
+            if i + 1 < n:
+                end = min(end, starts[i + 1])
+            f = (end - s0) / orig
+            out.append(LyricLine(s0, max(end, s0 + 0.05), ln.text,
+                                 [LyricWord(s0 + (w.start - ln.start) * f, w.text)
+                                  for w in ln.words]))
+        return out
+
+    def set_line_end(self, idx: int, end: float) -> float:
+        """Faz a linha `idx` terminar em `end` (tempo mostrado); as outras não mexem. A
+        linha dura pelo menos 0,15 s e não passa do começo da seguinte. Devolve o fim."""
+        lines = self.lyric_lines()
+        if not (0 <= idx < len(lines)):
+            return 0.0
+        lo = lines[idx].start + 0.15
+        hi = lines[idx + 1].start if idx + 1 < len(lines) else lines[idx].start + 60
+        end = float(min(max(end, lo), hi))
+        if len(self.line_dur) != len(self.lyrics_raw):
+            self.line_dur = [None] * len(self.lyrics_raw)
+        self.line_dur[idx] = end - lines[idx].start
+        self.dirty = True
+        return end
 
     def shift_lines_from(self, idx: int, dt: float, base: Optional[list] = None) -> float:
         """Move a linha `idx` e todas as SEGUINTES `dt` segundos (+ = mais tarde); as
@@ -1109,32 +1141,30 @@ class Projeto:
         return dt
 
     def _baked_lyrics(self) -> str:
-        """O texto do .lrc com as correções por linha já nos tempos (sem o [offset:])."""
-        from .lyrics import _LINE_TS, _WORD_TS, _secs
-        if not any(abs(k) > 1e-6 for k in self.line_shift):
+        """O texto do .lrc com as correções já nos tempos (sem o [offset:]). Sem correção,
+        o texto original. Com correção, as linhas são reescritas exatamente como aparecem:
+        início, tempo de cada palavra e a marca de fim (`<mm:ss.xx>` no final, que o
+        OpenJam lê) — assim o que se vê na ferramenta é o que fica gravado."""
+        from .lyrics import _LINE_TS
+        moved = any(abs(k) > 1e-6 for k in self.line_shift)
+        sized = any(x is not None for x in self.line_dur)
+        if not (moved or sized):
             return self.lyrics_text
-        starts = [ln.start for ln in self.lyrics_raw]
+        d = self.lyric_offset_ms / 1000.0
 
-        def shift_for(t: float) -> float:
-            i = int(np.searchsorted(starts, t + 1e-4, "right")) - 1
-            return self.line_shift[i] if i >= 0 else 0.0
-
-        def fmt(t: float, br: str) -> str:
-            t = max(0.0, t)
-            m, sec = divmod(round(t * 100) / 100, 60)
-            return f"{br[0]}{int(m):02d}:{sec:05.2f}{br[1]}"
-        out = []
-        for line in self.lyrics_text.splitlines():
-            stamps = list(_LINE_TS.finditer(line))
-            if not stamps:
-                out.append(line)
-                continue
-            k = shift_for(_secs(stamps[0].group(1), stamps[0].group(2)))
-            line = _LINE_TS.sub(lambda m: fmt(_secs(m.group(1), m.group(2))
-                                              + shift_for(_secs(m.group(1), m.group(2))), "[]"),
-                                line)
-            line = _WORD_TS.sub(lambda m: fmt(_secs(m.group(1), m.group(2)) + k, "<>"), line)
-            out.append(line)
+        def ts(t: float) -> str:
+            m, sec = divmod(round(max(0.0, t + d) * 100) / 100, 60)
+            return f"{int(m):02d}:{sec:05.2f}"
+        out = [ln for ln in self.lyrics_text.splitlines()
+               if ln.strip() and not _LINE_TS.search(ln)]          # [ti:], [ar:], …
+        for ln in self.lyric_lines():
+            if ln.words:
+                body = "".join(f"<{ts(w.start)}>{w.text}" for w in ln.words)
+            else:
+                body = f"<{ts(ln.start)}>{ln.text} "
+            # sem espaço antes da marca de fim: ele contaria como letra e a "pintura" da
+            # linha terminaria antes da hora
+            out.append(f"[{ts(ln.start)}]{body.rstrip()}<{ts(ln.end)}>")
         return "\n".join(out) + "\n"
 
     # -------------------------------------------------- ajustes manuais/mapa
@@ -1157,14 +1187,16 @@ class Projeto:
 
     def _remember(self):
         self.history.append(([list(p) for p in self.pins], self.lyric_offset_ms,
-                             list(self.line_shift), [list(t) for t in self.duet]))
+                             list(self.line_shift), [list(t) for t in self.duet],
+                             list(self.line_dur)))
         del self.history[:-50]
 
     def undo(self) -> bool:
         if not self.history:
             return False
-        pins, off, sh, duet = self.history.pop()
+        pins, off, sh, duet, du = self.history.pop()
         self.pins, self.lyric_offset_ms, self.line_shift, self.duet = pins, off, sh, duet
+        self.line_dur = du
         self.dirty = True
         return True
 
@@ -1277,7 +1309,8 @@ class Projeto:
             if self.lyrics_src:   # letra nova: a antiga ao lado da música vai para o cache
                 set_song_lrc(self.stems_path, self.lyrics_src)
                 self.lyrics_src = None
-            moved = sum(1 for k in self.line_shift if abs(k) > 1e-6)
+            moved = sum(1 for k, du in zip(self.line_shift, self.line_dur)
+                        if abs(k) > 1e-6 or du is not None)
             baked = self._baked_lyrics()
             _write(song_lrc_path(self.stems_path), _set_offset_text(baked, self.lyric_offset_ms))
             self._set_lyrics_text(_set_offset_text(baked, self.lyric_offset_ms))

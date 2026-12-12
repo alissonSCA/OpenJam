@@ -419,3 +419,62 @@ def test_janela_marcar_cantor_clicando_embaixo_da_linha():
     assert tool.P.singer_at(ln.start + 0.5) == 2
     assert tool.P.singer_at(tool.P.lyric_lines()[0].start) == 0
     tool.draw()
+
+
+def test_letra_mudar_onde_a_linha_acaba():
+    from openjam.lyrics import load_lrc, song_lrc_path
+    song, zp, lrc = _pacote()
+    P = S.Projeto()
+    P.add(zp)
+    P.add(lrc)
+    antes = P.lyric_lines()
+    fim = antes[1].end + 1.2                                     # a cantora vai mais longe
+    assert abs(P.set_line_end(1, fim) - fim) < 1e-9
+    depois = P.lyric_lines()
+    assert abs(depois[1].end - fim) < 1e-9
+    assert [ln.start for ln in depois] == [ln.start for ln in antes]       # ninguém se mexe
+    assert [ln.end for ln in depois[2:]] == [ln.end for ln in antes[2:]]
+    assert P.set_line_end(1, 1e6) <= depois[2].start                        # não passa da próxima
+    assert P.set_line_end(1, 0) >= depois[1].start + 0.15                   # nem some
+    P.set_line_end(1, fim)
+    P.shift_lines_from(1, 0.3)                                   # mover depois de esticar
+    esperado = P.lyric_lines()
+    P.save()
+    lidas, _ = load_lrc(song_lrc_path(zp))                      # o .lrc gravado ao lado
+    for a, b in zip(lidas, esperado):
+        assert abs(a.start - b.start) < 0.006 and abs(a.end - b.end) < 0.006, (a, b)
+        assert a.text == b.text
+    app = load_song(zp).lyrics                                   # o OpenJam lê igual
+    assert abs(app[1].end - esperado[1].end) < 0.006
+    assert app[1].progress(esperado[1].end - 0.1) < 1.0          # ainda "pintando" perto do fim
+
+
+def test_letra_esticar_espalha_as_palavras():
+    P = S.Projeto()
+    P._set_lyrics_text("[00:10.00]<00:10.00>um <00:11.00>dois <00:12.00>tres <00:13.00>\n"
+                       "[00:20.00]outra linha\n")
+    P.set_line_end(0, 16.0)                                      # de 3 s para 6 s
+    w = [x.start for x in P.lyric_lines()[0].words]
+    assert np.allclose(w, [10, 12, 14])
+    from openjam.lyrics import parse_lrc
+    lidas, _ = parse_lrc(P._baked_lyrics())
+    assert np.allclose([x.start for x in lidas[0].words], [10, 12, 14])
+    assert abs(lidas[0].end - 16) < 1e-6 and lidas[1].text == "outra linha"
+
+
+def test_janela_arrastar_borda_da_linha():
+    import sincronizar as T
+    song, zp, lrc = _pacote()
+    tool = T.Tool([zp, lrc], headless=True, audio=False)
+    tool.wait()
+    ln = tool.P.lyric_lines()[0]
+    tool.view_t0 = ln.start - 1
+    L = tool.lanes()
+    x, y = float(tool.x_of(ln.end)), L["Letra"].centery
+    tool.mouse_down((x, y), 1)
+    tool.mouse_move((x + 0.8 * tool.pps, y))
+    tool.mouse_up((x + 0.8 * tool.pps, y))
+    novo = tool.P.lyric_lines()[0]
+    assert abs(novo.end - (ln.end + 0.8)) < 0.02 and novo.start == ln.start
+    assert "dura" in tool.msg
+    tool.draw()

@@ -57,8 +57,8 @@ HELP = [
     " · G guia · R só a faixa de referência · M metrônomo · TAB trilha",
     "arraste uma linha amarela (compasso) até o ataque certo · clique numa linha: fixar · botão"
     " direito: soltar · [ ] partitura ±10 ms (Shift ×10)",
-    "letra: arraste — a linha (ou a próxima, num espaço vazio) e as seguintes se movem; as"
-    " anteriores ficam · , . a letra toda ±50 ms · A automático · Ctrl+Z · Ctrl+S · ESC",
+    "letra: arraste o bloco — ele e os seguintes se movem (os anteriores ficam) · arraste a borda"
+    " direita: muda onde a linha acaba · , . a letra toda ±50 ms · A · Ctrl+Z · Ctrl+S · ESC",
     "dueto: 1 Cantor 1 · 2 Cantor 2 · 3 juntos · 0 apaga — clique na faixa CANTORES embaixo de"
     " uma linha da letra (marca até a próxima linha) ou arraste para marcar um trecho",
 ]
@@ -566,8 +566,13 @@ class Tool:
                 c = self.SING_COL[ln.singer]
                 fill = tuple(int(0.35 * v + 0.65 * f) for v, f in zip(c, fill))
             pg.draw.rect(s, fill, box, border_radius=4)
-            if i < len(sh) and abs(sh[i]) > 1e-6:      # linha com correção própria
+            du = P.line_dur[i] if i < len(P.line_dur) else None
+            if i < len(sh) and abs(sh[i]) > 1e-6 or du is not None:   # correção própria
                 pg.draw.rect(s, LYR, box, 1, border_radius=4)
+            if x1 <= r.right:          # alça: arraste para mudar onde a linha acaba
+                hot = self.drag and self.drag[0] == "end" and self.drag[1] == i
+                pg.draw.line(s, (255, 255, 255) if hot else LYR,
+                             (x1 - 2, box.top + 4), (x1 - 2, box.bottom - 4), 3)
             pg.draw.line(s, LYR, (x0, box.top), (x0, box.bottom), 2) if x0 >= r.left else None
             for w in ln.words:
                 xw = float(self.x_of(w.start))
@@ -827,12 +832,25 @@ class Tool:
             self.P._remember()
             # a linha sob o mouse (ou a próxima, num espaço vazio) e as seguintes; as
             # anteriores nunca mexem. A letra inteira: , e .
+            e = self._hit_end(x)
+            if e is not None:        # borda direita: onde a linha acaba
+                self.drag = ("end", e, x, False)
+                return
             k = self._hit_line(x)
             if k is not None:
                 self.drag = ("line", (k, list(self.P.line_shift)), x, False)
             return
         if L["régua"].top <= y <= L["Cantores"].bottom:
             self.seek(self.t_of(x))
+
+    def _hit_end(self, x: float):
+        """Linha cuja borda direita está sob o x (± 6 px)."""
+        best, bd = None, 6.0
+        for i, ln in enumerate(self.P.lyric_lines()):
+            d = abs(float(self.x_of(ln.end)) - x)
+            if d <= bd:
+                best, bd = i, d
+        return best
 
     def _hit_line(self, x: float):
         """Linha da letra sob o x; num espaço vazio, a próxima linha (None = depois da
@@ -856,6 +874,8 @@ class Tool:
             self.map_changed()
         elif kind == "paint":
             self.paint_preview = (self._snap(ref), self._snap(self.t_of(x)))
+        elif kind == "end":
+            self.P.set_line_end(ref, self.t_of(x))
         elif kind == "line":
             k, base = ref
             dt = round((x - x0) / self.pps * 100) / 100
@@ -887,6 +907,12 @@ class Tool:
     def mouse_up(self, pos):
         kind, ref, x0, moved = self.drag
         self.drag = None
+        if kind == "end":
+            if moved:
+                ln = self.P.lyric_lines()[ref]
+                self.notify(f"Linha {ref + 1} agora dura {ln.end - ln.start:.2f} s".replace(".", ",")
+                            + " — as outras não mexeram (Ctrl+Z desfaz)", MUTED, 4)
+            return
         if kind == "paint":
             self.paint_preview = None
             if moved:
@@ -936,12 +962,30 @@ class Tool:
         self.poll()
         if not self.drag:
             self.refresh_guide()
+        self._update_cursor()
         if self.engine.running:
             now = self.engine.now()
             vis = (self.W - 40) / self.pps
             if now > self.view_t0 + 0.85 * vis or now < self.view_t0:
                 self.view_t0 = now - 0.15 * vis
         self.draw()
+
+    def _update_cursor(self):
+        """Seta ↔ sobre a borda direita de uma linha da letra."""
+        pg = self.pg
+        try:
+            if not pg.display.get_surface() or not pg.mouse.get_focused():
+                return
+            x, y = pg.mouse.get_pos()
+            edge = (self.drag and self.drag[0] == "end") or (
+                self.P.lyrics_raw and self.lanes()["Letra"].collidepoint((x, y))
+                and self._hit_end(x) is not None)
+            want = pg.SYSTEM_CURSOR_SIZEWE if edge else pg.SYSTEM_CURSOR_ARROW
+            if getattr(self, "_cursor", None) != want:
+                pg.mouse.set_cursor(want)
+                self._cursor = want
+        except Exception:      # sem janela (testes) ou sistema sem esses cursores
+            pass
 
     def run(self):
         clock = self.pg.time.Clock()

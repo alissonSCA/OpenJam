@@ -39,7 +39,10 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    dá para acertar do começo para o fim, linha a linha, ou esticar/encolher o espaço entre
    duas linhas (a linha não passa para antes da anterior). Começar o arrasto num espaço
    vazio pega a próxima linha; as anteriores nunca mexem. A letra toda: `,` `.` (50 ms;
-   `SHIFT` 500 ms). Linhas com correção própria ficam com contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
+   `SHIFT` 500 ms). **Arrastar a borda direita** de um bloco (a alça; o cursor vira ↔) muda
+   onde a linha **acaba** — para quando a cantora ainda está no meio da frase e o bloco já
+   terminou. As outras linhas não mexem; com tempo por palavra, as palavras se espalham na
+   mesma proporção. Linhas com correção própria ficam com contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
 4. **Dois vocalistas** (opcional): na faixa **CANTORES**, embaixo da letra, marque quem canta
    cada trecho — `1` Cantor 1, `2` Cantor 2, `3` os dois juntos, `0` apaga. Um clique embaixo
    de uma linha da letra marca da linha até a próxima; arrastar marca um trecho qualquer (as
@@ -54,7 +57,8 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    tudo (volta a uma faixa só).
 5. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
    no `openjam.toml`; a letra vai para o lado da música (`musica.lrc`) com o deslocamento no
-   `[offset:]` e as correções por linha já gravadas nos tempos de cada linha — o mesmo
+   `[offset:]` e as correções por linha já gravadas nos tempos de cada linha (com a marca de
+   fim `<mm:ss.xx>` no final de cada linha, que o OpenJam lê) — o mesmo
    lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta
    traz o que foi salvo.
 
