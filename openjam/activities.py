@@ -57,7 +57,7 @@ ALLOWED_EXT = SCORE_EXT + AUDIO_EXT + (".pdf", ".lrc", ".toml", ".png", ".jpg", 
 MAX_FILES = 300
 MAX_BYTES = 500 * 1024 * 1024
 DEFAULT_META = 70
-INSTRUMENTS = {"guitarra": "Guitarra", "voz": "Canto"}
+INSTRUMENTS = {"guitarra": "Guitarra", "voz": "Canto", "teclado": "Teclado", "bateria": "Bateria"}
 ACTIVITY_COLOR = (120, 200, 255)
 
 FIGURAS = {"semibreve": 4, "minima": 2, "mínima": 2, "seminima": 1, "semínima": 1,
@@ -583,7 +583,10 @@ def make_exercise(sp: dict, where: str, default_instrument: str) -> Exercise:
         return guitar_exercise(sp, where, ex_id)
     if inst == "voz":
         return voice_exercise(sp, where, ex_id)
-    raise ActivityError(f"{where}: instrumento deve ser guitarra ou voz")
+    if inst in ("teclado", "bateria"):
+        raise ActivityError(f"{where}: no {inst}, por enquanto, use um exercício do OpenJam "
+                            f"pelo id (lista: python -m openjam --exercicios)")
+    raise ActivityError(f"{where}: instrumento deve ser guitarra, voz, teclado ou bateria")
 
 
 # -------------------------------------------------------------- manifesto
@@ -705,7 +708,7 @@ def _check_item(item: Item, where: str, check_files: bool) -> None:
                 raise ActivityError(f"{where}: bpm deve estar entre 30 e 260")
             inst = sp.get("instrumento") or item.activity.instrument
             if inst and inst not in INSTRUMENTS:
-                raise ActivityError(f"{where}: instrumento deve ser guitarra ou voz")
+                raise ActivityError(f"{where}: instrumento deve ser guitarra, voz, teclado ou bateria")
     elif item.kind == "exercicio":
         item.exercise = make_exercise(sp, where, item.activity.instrument or "guitarra")
         # gera as notas de verdade (pega forma/graus impossíveis), sem o áudio do acompanhamento
@@ -845,13 +848,19 @@ def _install(tmp: str, store) -> Activity:
 BUILTIN_PREFIX = "openjam:"
 _BUILTIN_TEXT = {
     "guitarra": {"iniciante": "Primeiras escalas: pentatônicas, maior aberta e palhetada "
-                              "alternada, em semínimas.",
+                              "alternada, em semínimas. Primeiros acordes: Em, Am, G, C, D.",
                  "intermediario": "Sequências, escala blues, menor natural e modo dórico, em "
-                                  "colcheias.",
+                                  "colcheias. Trocas de acorde em semínimas e o blues com sétimas.",
                  "avancado": "Grupos de 4, 3 notas por corda, arpejos e menor harmônica."},
     "voz": {"iniciante": "Notas longas, escala de 5 notas e terças.",
             "intermediario": "Arpejos, escala maior e menor, quintas e oitavas.",
             "avancado": "Agilidade (9 notas), salto de oitava e escala cromática."},
+    "teclado": {"iniciante": "Cinco dedos com cada mão e os acordes de Dó, Fá e Sol.",
+                "intermediario": "Escala de Dó maior (passagem do polegar) e arpejos."},
+    "bateria": {"iniciante": "Primeiras levadas (semínimas, rock básico, balada) e as primeiras "
+                             "viradas com tons e surdo.",
+                "intermediario": "Pop com bumbo sincopado e o blues de 12 compassos.",
+                "avancado": "Funk em semicolcheias com notas-fantasma."},
 }
 
 
@@ -860,9 +869,12 @@ def builtin_packs() -> list[dict]:
     aluno importa se quiser (a aba Estudar mostra só o que foi importado)."""
     from .exercises import exercises_for
     out = []
-    for inst, iname in (("guitarra", "guitarra"), ("voz", "canto")):
+    for inst, iname in (("guitarra", "guitarra"), ("voz", "canto"), ("teclado", "teclado"),
+                        ("bateria", "bateria")):
         for lvl in LEVEL_ORDER:
             exs = exercises_for(inst, lvl)
+            if not exs:
+                continue
             out.append({"key": f"{inst}-{lvl}", "path": BUILTIN_PREFIX + f"{inst}-{lvl}",
                         "id": f"openjam-{inst}-{lvl}",
                         "titulo": f"Exercícios de {iname} — {LEVEL_NAMES[lvl]}",

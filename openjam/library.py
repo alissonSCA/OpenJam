@@ -26,15 +26,15 @@ from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moise
 GP_EXT = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl") + GP_EXT
 MAX_DEPTH = 4
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 
 # instrumentos do menu: (id, nome, disponível)
 INSTRUMENTS = [
     ("voz", "Voz", True),
     ("guitarra", "Guitarra", True),
     ("baixo", "Baixo", True),
-    ("teclado", "Teclado", False),
-    ("bateria", "Bateria", False),
+    ("teclado", "Teclado", True),
+    ("bateria", "Bateria", True),
 ]
 
 KIND_LABEL = {"ultrastar": "UltraStar", "musicxml": "MusicXML", "midi": "MIDI",
@@ -50,7 +50,7 @@ class SongEntry:
     voices: int = 0              # 0 = desconhecido (só se sabe ao carregar)
     # qualquer melodia pode ser tocada na guitarra (etapa 1: notas soltas) e no baixo
     # (algumas oitavas abaixo: guitar.fit_to_range)
-    instruments: list[str] = field(default_factory=lambda: ["voz", "guitarra", "baixo"])
+    instruments: list[str] = field(default_factory=lambda: ["voz", "guitarra", "baixo", "teclado"])
     key: str = ""                # tom, andamento e afinação (ex.: do nome dado pelo Moises)
     bpm: float = 0.0
     a4_hz: float = 0.0
@@ -241,6 +241,17 @@ def describe(path: str, kind: str) -> SongEntry:
             title, artist, voices = song.title or title, song.artist or artist, len(song.voices)
             kinds = {v.instrument for v in song.voices}
             instruments = [i for i in ("voz", "guitarra", "baixo") if i in kinds] or ["guitarra"]
+            if kinds - {"bateria"}:
+                instruments.append("teclado")       # qualquer melodia/acorde dá para tocar
+            if "bateria" in kinds:
+                instruments.append("bateria")
+        elif kind == "midi":
+            from .importers.midi import load_midi
+            song = load_midi(path)
+            voices = len(song.voices)
+            instruments = ["voz", "guitarra", "baixo", "teclado"]
+            if any(v.instrument == "bateria" for v in song.voices):
+                instruments.append("bateria")
         elif kind == "audio":
             voices = 1
     except Exception:
@@ -314,6 +325,10 @@ def scan(dirs: list[str], cache_file: Optional[str] = None,
                              instruments=["guitarra"]))
         out.append(SongEntry(None, "Primeiros passos no baixo (demo)", "OpenJam", "demo", 1,
                              instruments=["baixo"]))
+        out.append(SongEntry(None, "Primeiros passos no teclado (demo)", "OpenJam", "demo", 1,
+                             instruments=["teclado"]))
+        out.append(SongEntry(None, "Primeiros passos na bateria (demo)", "OpenJam", "demo", 1,
+                             instruments=["bateria"]))
     return out
 
 

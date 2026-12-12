@@ -45,6 +45,14 @@ Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
   python -m openjam --afinador                             # afinador (Mi Lá Ré Sol Si Mi)
   python -m openjam --gravar teste.wav --segundos 20       # grava o canal 1 num WAV
   python -m openjam --analisar teste.wav                   # notas que o OpenJam ouviu na gravação
+
+Teclado e bateria (entrada MIDI; sem instrumento, o teclado do computador):
+  python -m openjam --instrumento teclado --demo           # notas caindo, mão direita/esquerda
+  python -m openjam --instrumento bateria --demo           # pistas com o ícone de cada peça
+  python -m openjam musica.mid --instrumento bateria       # toque a trilha de bateria (canal 10)
+  python -m openjam --portas-midi                          # lista as entradas MIDI
+  python -m openjam --testar-midi --instrumento bateria    # encontrar e testar o aparelho MIDI
+  python -m openjam --instrumento teclado --demo --midi teclado   # força o teclado do computador
 """
 from __future__ import annotations
 
@@ -74,7 +82,8 @@ def main(argv=None):
     ap.add_argument("--voz", type=int, default=None,
                     help="voz/trilha que você (ou o cantor 1) vai cantar ou tocar (1, 2, ...). "
                          "Padrão: 1 (na guitarra, a 1ª trilha de guitarra do arquivo)")
-    ap.add_argument("--instrumento", choices=["voz", "guitarra", "baixo"], default="voz",
+    ap.add_argument("--instrumento", choices=["voz", "guitarra", "baixo", "teclado", "bateria"],
+                    default="voz",
                     help="o que você vai praticar (padrão: voz)")
     ap.add_argument("--afinador", action="store_true",
                     help="abre o afinador (de guitarra; com --instrumento baixo, de baixo)")
@@ -99,6 +108,12 @@ def main(argv=None):
                     help="tolerância de afinação em cents (padrão: a do nível)")
     ap.add_argument("--transpor", type=int, default=0, help="transpor a música em semitons")
     ap.add_argument("--dispositivo", help="microfone (número ou nome; ver --dispositivos)")
+    ap.add_argument("--midi", metavar="PORTA",
+                    help="(teclado/bateria) entrada MIDI: parte do nome da porta, ou "
+                         "'teclado' para usar o teclado do computador (ver --portas-midi)")
+    ap.add_argument("--portas-midi", action="store_true", help="lista as entradas MIDI")
+    ap.add_argument("--testar-midi", action="store_true",
+                    help="tela para encontrar e testar o teclado/bateria MIDI (com --instrumento)")
     ap.add_argument("--dispositivos", action="store_true", help="lista dispositivos de áudio e sai")
     ap.add_argument("--info", action="store_true", help="mostra as vozes do arquivo e sai")
     ap.add_argument("--simular", metavar="WAV", help="usa um WAV como se fosse o microfone")
@@ -258,6 +273,25 @@ def main(argv=None):
         print(describe_all())
         return 0
 
+    if a.portas_midi:
+        from .midi_in import describe_devices, list_ports, open_port
+        print("Aparelhos MIDI que o sistema mostra (nº, tipo, nome, [interface]):")
+        print("\n".join("  " + d for d in describe_devices()) or "  (nenhum)")
+        ports = list_ports()
+        if not ports:
+            print("Nenhuma entrada MIDI encontrada (use --midi teclado para tocar no teclado do computador)")
+        for p in ports:                       # testa abrir cada entrada
+            try:
+                open_port(p).stop()
+                print(f"  ✔ abre: {p}")
+            except Exception as e:
+                print(f"  ✘ não abre: {p} — {type(e).__name__}: {e}")
+        return 0
+
+    if a.testar_midi:
+        _midi_screen(a, None, a.instrumento if a.instrumento in ("teclado", "bateria") else "teclado")
+        return 0
+
     if a.dispositivos:
         import sounddevice as sd
         print(sd.query_devices())
@@ -376,6 +410,12 @@ def _choose_profile(name=None, quiet: bool = False):
 
 
 def _demo(instrument: str):
+    if instrument == "teclado":
+        from .keyboard import keyboard_demo_song
+        return keyboard_demo_song()
+    if instrument == "bateria":
+        from .drums import drum_demo_song
+        return drum_demo_song()
     if instrument == "guitarra":
         from .guitar import guitar_demo_song
         return guitar_demo_song()
@@ -398,7 +438,7 @@ def _default_voice(a, song) -> int:
     if a.voz is not None:
         return a.voz
     inst = getattr(a, "instrumento", "voz")
-    if inst in ("guitarra", "baixo"):
+    if inst in ("guitarra", "baixo", "teclado", "bateria"):
         for i, v in enumerate(song.voices):
             if v.instrument == inst:
                 return i + 1
@@ -483,6 +523,9 @@ def _engine(a, sr):
 
 def _make_app(a, song, instrument=None, level=None, voice=None):
     from .app import App
+    from .midi_views import MIDI_INSTRUMENTS
+    if (instrument or a.instrumento) in MIDI_INSTRUMENTS:
+        return _make_midi_app(a, song, instrument or a.instrumento, level, voice)
     inp, inp2, sr, latency = _open_inputs(a)
     engine = _engine(a, sr)
     if song.stems:
@@ -497,6 +540,49 @@ def _make_app(a, song, instrument=None, level=None, voice=None):
               second_input=inp2, voice2=a.voz2 - 1, instrument=instrument)
     app.transpose = a.transpor
     return app
+
+
+def _make_midi_app(a, song, instrument, level=None, voice=None):
+    """Teclado/bateria: a entrada é MIDI (ou o teclado do computador), não áudio."""
+    from .app import App
+    from .midi_in import open_input
+    sr = 44100
+    inp = open_input(instrument, a.midi)
+    print(f"Entrada de {instrument}: {inp.name}")
+    a.instrumento = instrument
+    # a latência MIDI é só a da saída de som (o que você ouve): 0 por padrão, ou a calibrada
+    latency = (a.latencia / 1000.0 if a.latencia is not None else
+               _latency_ms(a, instrument) / 1000.0 if _calibrated(instrument) else 0.0)
+    v = voice if voice is not None and a.voz is None else _default_voice(a, song) - 1
+    app = App(song, inp, sample_rate=sr, latency=latency, voice=v,
+              guide_mode=None if a.guia is None else int(a.guia),
+              tolerance=a.tolerancia, engine=_engine(a, sr), level=level or _level(a),
+              instrument=instrument)
+    app.transpose = a.transpor
+    if getattr(inp, "computer", False):
+        app.notify("Sem instrumento MIDI: toque no teclado do computador "
+                   + ("(Z bumbo, X caixa, C chimbal…)" if instrument == "bateria"
+                      else "(A W S E D… · Z/X oitava)"), 6)
+    return app
+
+
+def _midi_screen(a, screen, instrument: str):
+    """Tela "Dispositivos MIDI" (com som, se der: S toca o que chega pela porta)."""
+    from .midi_screen import run_midi_screen
+    try:
+        engine = _engine(a, 44100)
+    except Exception:
+        engine = None
+    try:
+        return run_midi_screen(screen, instrument, engine)
+    finally:
+        if engine is not None:
+            engine.close()
+
+
+def _calibrated(instrument: str) -> bool:
+    from . import settings
+    return settings.get(settings.latency_key(instrument)) is not None
 
 
 def _menu(a) -> int:
@@ -560,6 +646,13 @@ def _menu(a) -> int:
                 if closed:
                     return 0
                 screen = pygame.display.get_surface()
+                continue
+            if entry == "entrada" and menu.instrument_id in ("teclado", "bateria"):
+                got = _midi_screen(a, screen, menu.instrument_id)
+                if got == "quit":
+                    return 0
+                if got:
+                    menu.notify(f"Entrada MIDI: {got}")
                 continue
             if entry == "entrada":
                 from .input_screen import run_input_picker, short_label

@@ -1,7 +1,9 @@
 """Importador MIDI (.mid/.midi) usando `mido`.
 
-Cada trilha (ou canal, em arquivos tipo 0) vira uma Voice. O canal 10
-(percussão) é ignorado por enquanto — será usado no módulo de bateria.
+Cada trilha (ou canal, em arquivos tipo 0) vira uma Voice. O canal 10 (percussão) vira
+uma voz "Bateria" (instrument="bateria", `Note.midi` = a nota General MIDI da peça), sempre
+a ÚLTIMA da lista — assim os índices das outras vozes não mudam em relação às versões que
+ignoravam a bateria (faixas e atividades guardam o índice da voz).
 Letras em eventos `lyrics` são associadas à nota que começa no mesmo instante.
 """
 from __future__ import annotations
@@ -49,6 +51,7 @@ def load_midi(path: str) -> Song:
         return 0.0
 
     song = Song(title=os.path.splitext(os.path.basename(path))[0])
+    drum_notes: list[Note] = []
     for ti, track in enumerate(mf.tracks):
         tick = 0
         name = None
@@ -65,7 +68,10 @@ def load_midi(path: str) -> Song:
             elif msg.type == "lyrics":
                 lyrics.append((tick, msg.text))
             elif msg.type == "note_on" and msg.velocity > 0:
-                if msg.channel == 9:
+                if msg.channel == 9:              # bateria: só o ataque importa
+                    t = t2s(tick)
+                    drum_notes.append(Note(start=t, end=t + 0.12, midi=float(msg.note),
+                                           velocity=int(msg.velocity)))
                     continue
                 active.setdefault((msg.channel, msg.note), []).append(tick)
             elif msg.type in ("note_off", "note_on"):
@@ -86,14 +92,21 @@ def load_midi(path: str) -> Song:
             for n in v.notes:
                 n.lyric = lyr_by_time.get(round(n.start, 3), "")
             song.voices.append(v)
+    if drum_notes:
+        v = Voice(name="Bateria", notes=drum_notes, instrument="bateria")
+        v.sort()
+        song.voices.append(v)
     song.beats = _beat_grid(meters, last_tick, tpb, t2s)
     return song
 
 
 def _instrument(program) -> str:
-    """Programa General MIDI → instrumento do OpenJam (24–31 guitarras, 32–39 baixos)."""
+    """Programa General MIDI → instrumento do OpenJam (0–23 pianos, teclados elétricos,
+    órgãos e acordeões; 24–31 guitarras; 32–39 baixos)."""
     if program is None:
         return "voz"
+    if 0 <= program <= 23:
+        return "teclado"
     if 24 <= program <= 31:
         return "guitarra"
     if 32 <= program <= 39:

@@ -4,7 +4,8 @@
 
 Programa **open source em Python** para estudar música, no estilo Yousician/SingStar.
 A meta é cobrir **canto, guitarra, baixo, teclado e bateria**; a versão atual é para **canto**,
-**guitarra (notas soltas)** e **baixo** (em teste) — veja [Guitarra](#guitarra) e [Baixo](#baixo).
+**guitarra (notas soltas e acordes)**, **baixo** (em teste) e, numa primeira versão, **teclado** e
+**bateria** via MIDI — veja [Guitarra](#guitarra), [Baixo](#baixo) e [Teclado e bateria](#teclado-e-bateria-midi).
 
 Funciona como um karaokê que mostra a **nota esperada** e o **tom que você está cantando** em tempo
 real, com pontuação, **várias vozes**, **faixas separadas** (você ouve o resto do grupo e a sua voz
@@ -133,7 +134,7 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 | `↑ ↓` `PgUp` `PgDn` | escolher a música (ou clique; duplo clique toca) |
 | `F1` | alternar **Tocar** (músicas) / **Estudar** (atividades) — abas no alto, à direita |
 | `ENTER` | cantar a música escolhida (ou começar o exercício) |
-| `← →` | trocar de instrumento (**Voz**, **Guitarra** ou **Baixo**; os outros estão no roteiro) |
+| `← →` | trocar de instrumento (**Voz**, **Guitarra**, **Baixo**, **Teclado** ou **Bateria**) |
 | `F2` | (Guitarra / Baixo) abrir o afinador |
 | `F3` | calibrar a latência do instrumento escolhido (botão "Latência" no alto, à direita) |
 | `F4` | exigência da pontuação: Iniciante → Intermediário → Avançado (botão "Exigência"; fica salvo) |
@@ -224,6 +225,8 @@ Para gerar o `atividade.toml` com uma IA (o professor descreve só a música), a
 | `O` | oitava livre (homem cantando melodia escrita para voz feminina e vice-versa) |
 | `[` `]` | transpor −/+ 1 semitom (não vale para faixas gravadas) |
 | `T` | (guitarra) tablatura ↔ piano-roll |
+| `H` | (teclado) só a mão direita → só a esquerda → as duas |
+| `S` | (teclado/bateria) som do OpenJam para o que você toca (controlador sem som próprio) |
 | `-` `=` | latência −/+ 10 ms (se a sua trilha aparecer atrasada em relação às notas) |
 | `,` `.` | letra `.lrc` 50 ms mais cedo / mais tarde (fica gravado) |
 | `ESC` | sair (ou voltar ao menu) |
@@ -258,8 +261,8 @@ entrada 2**. No modo solo o OpenJam escuta o canal 1 (mude com `--canais 2`).
 |---|---|---|---|---|
 | **UltraStar** | `.txt` | P1/P2 (duetos) | ✔ sílabas | Padrão aberto de karaokê; milhares de músicas na comunidade. Toca o `#MP3` da mesma pasta. |
 | **MusicXML** | `.musicxml` `.xml` `.mxl` | cada parte e cada `<voice>` | ✔ sílabas | Exportado por MuseScore, Finale, Sibelius, Dorico. Ideal para coral. |
-| **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) é ignorado por ora. |
-| **Guitar Pro** | `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | cada trilha (bateria ignorada) | — | Tablatura com corda/casa do arquivo, ritornelos, andamento, ligados, bends. Ver [Guitarra](#guitarra). |
+| **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) vira a voz "Bateria"; pianos/órgãos viram teclado. |
+| **Guitar Pro** | `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | cada trilha (bateria por último) | — | Tablatura com corda/casa do arquivo, ritornelos, andamento, ligados, bends. Ver [Guitarra](#guitarra). |
 | **Áudio** | `.wav` `.mp3` `.flac` `.ogg` | 1 (melodia extraída) | — | Só gravações **monofônicas** (voz a cappella, instrumento solo). |
 | **Faixas separadas** | pasta ou `.zip` de áudio | uma por faixa de voz | `.lrc` ou partitura | Ver a seção abaixo. |
 | **Letra sincronizada** | `.lrc` | — | ✔ linhas/palavras | Acompanha qualquer formato acima. |
@@ -403,13 +406,64 @@ python -m openjam --info musica.gp5                            # lista as trilha
 - **Ritornelos e casas de 1ª/2ª vez** são desdobrados; mudanças de **andamento** respeitadas.
 - **Ligados** (hammer-on, pull-off, slide ligado) valem cheio sem palhetada; **bends** valem da
   nota de partida até a de chegada.
-- **Acordes**: por enquanto só a nota mais aguda de cada acorde é avaliada (a palhetada vale
-  para todas); a verificação do acorde inteiro é a etapa 3.
+- **Acordes**: nome e diagrama na tela; a batida vale para o acorde inteiro e cada nota dele é
+  conferida (ver [Acordes](#acordes)).
 - As **outras trilhas** tocam como uma **banda sintetizada** (`B` ajusta o volume); a sua trilha
   fica de fora (a voz-guia `G` continua disponível).
 - O tipo do arquivo é reconhecido pelo conteúdo (um `.gp5` que na verdade é Guitar Pro 6 abre).
   GP3–GP5 são lidos com a [PyGuitarPro](https://pypi.org/project/PyGuitarPro/); GP6–GP8 (XML
   `score.gpif` dentro de um contêiner) com um leitor próprio.
+
+### Acordes
+
+O acorde aparece na tablatura como sempre — as notas no mesmo instante, cada uma na sua
+corda —, com o **nome em cima** (como numa cifra) e, no painel, **"Acorde esperado"** com o
+**diagrama** (tirado das próprias cordas e casas). A nota confere, na energia nova logo depois
+da batida, se cada nota do acorde soou (e se não soou outro acorde): cada nota da tablatura
+fica verde ou laranja. É uma primeira versão, crua de propósito ("verificar, não
+transcrever"); detalhes e números em [`docs/teclado-bateria.md`](docs/teclado-bateria.md).
+Exercícios de acordes (Em–Am, G–C–D, E–A–D, blues com sétimas) estão nos pacotes de guitarra.
+
+```bash
+python -m openjam --exercicio g-acordes-g-c-d
+```
+
+![acordes](exemplos/preview_acordes.png)
+
+## Teclado e bateria (MIDI)
+
+**Primeira versão.** Ligue o teclado ou a bateria eletrônica pelo USB (ou por uma interface
+MIDI) e escolha **Teclado** ou **Bateria** no menu; `F8` abre a tela **Dispositivos MIDI**, que
+encontra o aparelho e testa ao vivo (o teclado acende as teclas; a bateria acende a peça e
+mostra a nota MIDI — e dá para ensinar a peça certa a um pad que manda outra nota). Sem instrumento, o
+**teclado do computador** toca (teclado: `A W S E D…`, `Z`/`X` oitava; bateria: `Z` bumbo,
+`X` caixa, `C` chimbal, `J K L` tons, `U I` pratos — aí os atalhos de letra viram `Ctrl+letra`).
+
+```bash
+python -m openjam --instrumento teclado --demo       # notas caindo sobre o teclado
+python -m openjam --instrumento bateria --demo       # pistas com o ícone de cada peça
+python -m openjam musica.mid --instrumento bateria   # trilha de bateria do MIDI (canal 10)
+python -m openjam --portas-midi                      # entradas MIDI encontradas
+python -m openjam --testar-midi --instrumento bateria   # encontrar e testar o aparelho
+```
+
+![teclado](exemplos/preview_teclado.png)
+
+![bateria](exemplos/preview_bateria.png)
+
+- **Teclado**: notas caindo (como no Yousician), **azul = mão esquerda, roxo = direita**, nome
+  da nota na barra; a tecla acende na hora e fica verde quando você acerta. `H` estuda uma mão
+  de cada vez. MIDI com piano/órgão vira trilha de teclado; qualquer melodia também abre.
+- **Bateria**: uma pista por peça, na ordem da partitura (pratos em cima, bumbo embaixo), com
+  o ícone da peça; mão (D/E/P) dentro da batida, contagem "1 e 2 e", ◄ ► para adiantado e
+  atrasado e um kit (desenhado em vista de frente) que acende a peça tocada. O canal 10 do MIDI e as trilhas de bateria do Guitar Pro
+  viram a voz "Bateria"; nos outros instrumentos ela entra na banda sintetizada.
+- A nota é só **tempo** (a tecla/peça vem exata pelo MIDI), com a mesma régua de exigência
+  (`F4`) da guitarra. `S` liga o som do OpenJam para controladores sem som próprio.
+- Exercícios: pacotes "Exercícios de teclado" (cinco dedos, acordes, escala, arpejos) e
+  "Exercícios de bateria" (semínimas, rock, balada, viradas com tons e surdo, pop, blues, funk) no `F7`.
+
+Detalhes, decisões e limites em [`docs/teclado-bateria.md`](docs/teclado-bateria.md).
 
 ## Baixo
 
@@ -515,7 +569,16 @@ openjam/
   engine.py       motor de áudio multitrack: mistura as faixas em tempo real; é o relógio da música
   library.py      biblioteca: acha as músicas nas pastas, lê título/artista (com cache), busca
   menu.py         menu inicial: instrumento, abas Tocar/Estudar, lista, busca, painel do exercício
-  exercises.py    exercícios do modo Estudar (escalas de guitarra, vocalises) → Song
+  exercises.py    exercícios do modo Estudar (escalas e acordes de guitarra, vocalises,
+                  teclado, grooves de bateria) → Song
+  chords.py       acordes: nome a partir das notas, formas abertas, diagrama
+  midi_in.py      entrada MIDI (pygame.midi), teclado do computador, entrada simulada, tela F8
+  hits.py         pontuação por batida/tecla (teclado e bateria)
+  keyboard.py     teclado: mãos, geometria das teclas, som, demo
+  drums.py        bateria: General MIDI → pistas, ícones, kit, síntese, grooves, demo
+  midi_views.py   telas e leitura do teclado e da bateria (métodos do App)
+  midi_screen.py  tela "Dispositivos MIDI": encontrar e testar o aparelho, ensinar peças
+  drum_art.py     desenho da bateria em SVG → PNGs (assets/bateria)
   backing.py      acompanhamento sintetizado (bateria, baixo, teclado; 6 estilos) e metrônomo
   app.py          interface pygame: piano-roll, cantores, afinador, letra, painel de faixas, resultado
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
@@ -573,7 +636,9 @@ desafinado, oitava abaixo, voz errada; vibrato e escorregão tolerados, desafina
 zip, coral, mixagem, volume da sua faixa); letra `.lrc`; dueto (dois cantores, troca de vozes);
 leitura de notas numa sala simulada (atraso, caixa sem graves, eco, ruído; voz, fundamental fraca,
 vibrato e corda pinçada); guitarra (YIN do Mi2 ao Mi6, palhetadas, nota repetida, ruído/zumbido, pontuação por ataque,
-latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético; alunos (preferências
+latência, afinador, trilha de guitarra no MIDI) com um guitarrista sintético; acordes (nome, dedos,
+acorde certo × errado × sem batida); teclado e bateria com entrada MIDI simulada (tempo, tecla/peça
+errada, uma mão só, exigência, canal 10 e Guitar Pro com bateria, teclado do computador); alunos (preferências
 por aluno, migração), recordes (1º resultado, empate, recorde da máquina, trecho pulado),
 atividades (manifesto, exercícios novos, erros, zip malicioso, importação, progresso, entrega,
 criação interativa) e as telas de perfis e de atividade.
@@ -600,16 +665,21 @@ criação interativa) e as telas de perfis e de atividade.
 
 **Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`), o motor multitrack e o piano-roll:
 - [ ] **Baixo**: monofônico → o mesmo YIN funciona (ajustar `fmin` ≈ 35 Hz, quadro 4096); abaixar a faixa do baixo
-- [ ] **Teclado**: entrada **MIDI** (`mido` + `python-rtmidi`) — exato e sem latência; áudio polifônico como alternativa (CQT/chroma)
+- **Teclado** (detalhes em [`docs/teclado-bateria.md`](docs/teclado-bateria.md))
+  - [x] Entrada MIDI (`pygame.midi`) e teclado do computador; notas caindo com mão direita/esquerda; exercícios
+  - [ ] Modo espera, dedilhado na tela, duração/pedal; acordes do MusicXML; áudio polifônico (CQT/chroma)
 - **Guitarra** (detalhes em [`docs/guitarra.md`](docs/guitarra.md))
   - [x] Etapa 1 — notas soltas: YIN + detector de palhetadas, pontuação por ataque, afinador, gravar/analisar
   - [ ] Medir com gravações reais (DI) e calibrar limiares
   - [x] Etapa 2 — tablatura na tela (digitação automática) e Guitar Pro 3–8 com corda/casa do arquivo
   - [x] Sincronizar Guitar Pro/MIDI/MusicXML e letra com as faixas do Moises, com tempo variável (`ferramentas/sincronizar.py`)
   - [ ] MusicXML com corda/casa; enfeites (grace), harmônicos, tremolo
-  - [ ] Etapa 3 — acordes: verificar o acorde esperado com chroma/CQT (não transcrever); cifras ChordPro
+  - [x] Etapa 3 (1ª versão) — acordes: nome e diagrama, verificar o acorde esperado na energia nova (não transcrever)
+  - [ ] Acordes: calibrar com gravações reais; cifras ChordPro / texto
   - [ ] Etapa 4 — ritmo de batida; depois técnicas (bend, slide, hammer-on)
-- [ ] **Bateria**: detecção de ataques (onset) + classificação bumbo/caixa/prato por banda de frequência, ou bateria eletrônica via MIDI; pontuação por precisão de tempo (ms) em vez de altura
+- **Bateria**
+  - [x] Bateria eletrônica via MIDI: pistas com ícones, General MIDI, canal 10 do MIDI e Guitar Pro, grooves; pontuação por tempo
+  - [ ] Dinâmica (acentos, fantasmas), chimbal aberto/fechado; bateria acústica pelo microfone (ataques + bandas de frequência)
 
 ## Licença
 

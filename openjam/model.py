@@ -27,6 +27,8 @@ class Note:
     legato: bool = False   # chega sem palhetada (hammer-on, pull-off, slide ligado)
     bend: float = 0.0      # bend: quantos semitons a nota sobe
     scored: bool = True    # False = só aparece (ex.: notas de baixo de um acorde, por ora)
+    hand: Optional[str] = None   # teclado/bateria: "D" direita, "E" esquerda, "P" pé
+    velocity: int = 100    # força (MIDI); ainda não pontua
 
     @property
     def duration(self) -> float:
@@ -49,7 +51,7 @@ class Stem:
 class Voice:
     name: str
     notes: list[Note] = field(default_factory=list)
-    instrument: str = "voz"   # "voz", "guitarra", "baixo"; futuro: "teclado", "bateria"
+    instrument: str = "voz"   # "voz", "guitarra", "baixo", "teclado", "bateria", "outro"
     # guitarra/baixo: afinação das cordas soltas em MIDI, da mais grave à mais aguda (vinda
     # da partitura; None = a padrão do instrumento)
     tuning: Optional[tuple] = None
@@ -149,6 +151,8 @@ class Song:
 
     def transpose(self, semitones: float) -> None:
         for v in self.voices:
+            if v.instrument == "bateria":     # na bateria a "altura" é a peça: não transpõe
+                continue
             for n in v.notes:
                 n.midi += semitones
             if v.curve_m is not None:

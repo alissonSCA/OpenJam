@@ -1,4 +1,5 @@
-"""Exercícios do modo "Estudar": escalas com acompanhamento (guitarra) e vocalises (canto).
+"""Exercícios do modo "Estudar": escalas e acordes com acompanhamento (guitarra), vocalises
+(canto), cinco dedos/escalas/acordes (teclado) e grooves (bateria).
 
 Cada exercício vira uma `Song` como qualquer música — a interface, a pontuação, o nível de
 exigência e a latência funcionam do mesmo jeito. O que muda:
@@ -35,7 +36,8 @@ LEVEL_COLORS = {"iniciante": (90, 210, 120), "intermediario": (250, 200, 70),
 PRE = 0.5            # segundos de silêncio antes da contagem
 TARGET_SECONDS = 90  # a escala se repete até o exercício durar ~1,5 min
 # volume da guia sintetizada nos exercícios: baixo, para não encobrir o instrumento de verdade
-GUIDE_GAIN = {"guitarra": 0.22, "voz": 0.45}
+GUIDE_GAIN = {"guitarra": 0.22, "voz": 0.45, "teclado": 0.3, "bateria": 0.45}
+VOICE_NAMES = {"guitarra": "Guitarra", "voz": "Voz", "teclado": "Teclado", "bateria": "Bateria"}
 
 
 def fret_midi(string: int, fret: int) -> int:
@@ -49,7 +51,7 @@ class Exercise:
     """Um item do modo Estudar. Tem a mesma "cara" de `library.SongEntry` para o menu
     (title, artist, kind, kind_label, extra, matches...) e sabe se transformar em Song."""
     id: str
-    instrument: str                  # "voz" | "guitarra"
+    instrument: str                  # "voz" | "guitarra" | "teclado" | "bateria"
     level: str                       # iniciante | intermediario | avancado
     title: str
     subtitle: str                    # linha de baixo na lista (escala · acompanhamento)
@@ -62,6 +64,9 @@ class Exercise:
     root_pc: Optional[int] = None    # classe da tônica (0 = Dó) para destacar no desenho
     pattern: str = ""                # canto: o desenho melódico em texto
     order: int = 0
+    groove: str = ""                 # bateria: padrão (drums.groove_bar)
+    crash_every: int = 0             # bateria: prato de ataque a cada N compassos
+    fill_every: int = 0              # bateria: virada (tons e surdo) no fim de cada N compassos
     # campos que o menu espera de uma SongEntry
     path: Optional[str] = None
     kind: str = "exercicio"
@@ -107,6 +112,8 @@ class Exercise:
         """`seconds`: duração aproximada (na guitarra o ciclo se repete até chegar nela).
         `audio=False`: só as notas, sem sintetizar o acompanhamento (para conferir um
         exercício sem gastar tempo — é o acompanhamento que pesa)."""
+        if self.instrument == "bateria":
+            return make_drum_song(self, seconds, sr, audio)
         items, chords = self._build(seconds * self.bpm / 60.0)
         return make_song(self, items, chords, sr, audio)
 
@@ -122,10 +129,10 @@ def _close_on(items: list, min_beats: float = 2.0, bars_multiple: int = 1) -> li
     if not items:
         return items
     total = sum(it[1] for it in items)
-    m, d, s, f = items[-1]
+    m, d, *rest = items[-1]
     end = total + max(0.0, min_beats - d)
     end = math.ceil(end / (4 * bars_multiple) - 1e-9) * 4 * bars_multiple
-    items[-1] = (m, d + end - total, s, f)
+    items[-1] = (m, d + end - total, *rest)
     return items
 
 
@@ -137,15 +144,33 @@ def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100,
     notes: list[Note] = []
     t = 0.0
     guitar = ex.instrument == "guitarra"
-    for m, beats, string, fret in items:
-        if m is not None:
+    keys = ex.instrument == "teclado"
+    for it in items:
+        m, beats, string, fret = it[:4]
+        hand = it[4] if len(it) > 4 else None
+        if isinstance(m, (list, tuple)):          # acorde: várias notas ao mesmo tempo
             dur = beats * spb
-            gap = min(0.08 * dur, 0.06) if guitar else min(0.12 * dur, 0.1)
+            gap = min(0.08 * dur, 0.06)
+            t0 = start + t * spb
+            group = []
+            for cm, cs, cf, ch in m:
+                n = Note(t0, t0 + dur - gap, float(cm), string=cs, fret=cf)
+                n.hand = ch
+                group.append(n)
+            group.sort(key=lambda n: -n.midi)
+            for n in group[1:]:
+                n.scored = not guitar             # guitarra: a mais aguda vale pelo acorde
+            notes.extend(group)
+        elif m is not None:
+            dur = beats * spb
+            gap = min(0.08 * dur, 0.06) if (guitar or keys) else min(0.12 * dur, 0.1)
             name = NOTE_NAMES_PT[int(m) % 12]
             root = ex.root_pc is not None and int(m) % 12 == ex.root_pc
-            notes.append(Note(start + t * spb, start + t * spb + dur - gap, float(m), name,
-                              golden=root if guitar else beats >= 3,
-                              string=string, fret=fret))
+            n = Note(start + t * spb, start + t * spb + dur - gap, float(m), name,
+                     golden=root if guitar else (False if keys else beats >= 3),
+                     string=string, fret=fret)
+            n.hand = hand
+            notes.append(n)
         t += beats
     bars = max(1, math.ceil(t / 4 - 1e-9))
     chords = (list(chords) * (bars // max(1, len(chords)) + 1))[:bars] if chords else ["C"] * bars
@@ -158,8 +183,8 @@ def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100,
     for n in per_bar.values():
         n.phrase_end = True
 
-    inst = "guitarra" if guitar else "voz"
-    v = Voice("Guitarra" if guitar else "Voz", notes, instrument=inst)
+    inst = ex.instrument
+    v = Voice(VOICE_NAMES.get(inst, "Voz"), notes, instrument=inst)
     song = Song(title=ex.title, artist=f"Exercício · {ex.level_name}", voices=[v])
     song.bpm = ex.bpm
     song.beats = regular_beats(start, spb, 4, start + bars * 4 * spb, since=PRE)
@@ -175,6 +200,43 @@ def make_song(ex: Exercise, items: list, chords: list[str], sr: int = 44100,
     song.backing_fn = backing
     song.audio_tracks = backing(0) if audio else []
     song.guide_gain = GUIDE_GAIN.get(ex.instrument, 1.0)
+    return song
+
+
+def make_drum_song(ex: Exercise, seconds: float = TARGET_SECONDS, sr: int = 44100,
+                   audio: bool = True) -> Song:
+    """Groove de bateria: o padrão `ex.groove` repetido até ~`seconds`, fechando com prato
+    de ataque + bumbo no 1 do último compasso. O acompanhamento é só baixo e teclado (a
+    bateria é você); a voz-guia (G) toca a bateria escrita, baixinho."""
+    from .drums import groove_notes
+    spb = 60.0 / ex.bpm
+    start = PRE + 4 * spb
+    bars = max(2, round(seconds / (4 * spb)))
+    notes = groove_notes(ex.groove, bars - 1, start, spb, ex.crash_every, ex.fill_every)
+    t_end = start + (bars - 1) * 4 * spb
+    for gm, hand in ((49, "D"), (36, "P")):
+        n = Note(t_end, t_end + 0.3, float(gm)); n.hand = hand
+        notes.append(n)
+    notes.sort(key=lambda n: (n.start, n.midi))
+    prog = list(ex._build(0)[1]) if ex._build else ["C"]
+    chords = (prog * (bars // len(prog) + 1))[:bars]
+    chords[-1] = prog[0]
+    v = Voice("Bateria", notes, instrument="bateria")
+    song = Song(title=ex.title, artist=f"Exercício · {ex.level_name}", voices=[v])
+    song.bpm = ex.bpm
+    song.beats = regular_beats(start, spb, 4, start + bars * 4 * spb, since=PRE)
+    song.chords = [(start + i * 4 * spb, c) for i, c in enumerate(chords)]
+
+    def backing(semitones: int = 0):
+        from .backing import click_track, render_backing, transpose_chord
+        cs = [transpose_chord(c, semitones) for c in chords]
+        return [("Acompanhamento", render_backing(cs, ex.bpm, start, ex.style, sr, with_drums=False),
+                 "acompanhamento"),
+                ("Metrônomo", click_track(ex.bpm, start, bars, sr), "metronomo")]
+
+    song.backing_fn = backing
+    song.audio_tracks = backing(0) if audio else []
+    song.guide_gain = GUIDE_GAIN["bateria"]
     return song
 
 
@@ -369,6 +431,206 @@ def guitar_exercises() -> list[Exercise]:
     ]
 
 
+# -------------------------------------------------------- guitarra: acordes
+def _chord_item(name: str, beats: float) -> tuple:
+    from .chords import OPEN_SHAPES, shape_notes as chord_shape
+    return ([(m, c, f, None) for m, c, f in chord_shape(OPEN_SHAPES[name])], beats, None, None)
+
+
+def _cx(id, level, title, subtitle, goal, tips, bpm, style, prog, beats, order,
+        bars_multiple: int = 1) -> Exercise:
+    """Exercício de acordes: a progressão `prog` (um acorde por compasso), batendo o
+    acorde a cada `beats` tempos, repetida até a duração-alvo; fecha no 1º acorde."""
+    per_bar = int(round(4 / beats))
+
+    def build(target_beats: float):
+        cycles = max(1, round(target_beats / (4 * len(prog))))
+        if bars_multiple > 1:
+            cycles = max(1, cycles)
+        items = [_chord_item(c, beats) for c in prog * cycles for _ in range(per_bar)]
+        items.append(_chord_item(prog[0], 4.0))
+        return items, prog * cycles + [prog[0]]
+    from .chords import label
+    pattern = "  ·  ".join(dict.fromkeys(label(c) for c in prog))
+    return Exercise(id, "guitarra", level, title, subtitle, goal, tips, bpm, style, build,
+                    pattern="Acordes: " + pattern, order=order)
+
+
+def chord_exercises() -> list[Exercise]:
+    return [
+        _cx("g-acordes-em-am", "iniciante", "Acordes: Mi menor e Lá menor",
+            "Dois acordes abertos · uma batida a cada 2 tempos · rock",
+            "Os dois acordes mais fáceis: Em e Am têm o mesmo desenho, só mudam de corda.",
+            ["Em: dedos 2 e 3 na casa 2 (5ª e 4ª cordas). Toque as 6 cordas.",
+             "Am: o mesmo desenho uma corda abaixo + dedo 1 na 2ª corda, casa 1. Não toque a 6ª.",
+             "Troque no tempo 4, sem parar a mão direita: o acorde chega junto com o '1'."],
+            70, "rock", ["Em", "Am"], 2.0, 30),
+        _cx("g-acordes-g-c-d", "iniciante", "Acordes: Sol, Dó e Ré",
+            "Três acordes · mínimas · pop em Sol",
+            "A progressão de milhares de músicas (I–IV–V). Uma batida a cada 2 tempos.",
+            ["G: dedos 2 e 3 na 3ª casa das cordas graves, dedo 4 na 1ª corda.",
+             "C: não toque a 6ª corda. D: só as 4 cordas de baixo (Ré, Sol, Si, Mi).",
+             "O nome do acorde aparece em cima da tablatura e o desenho no painel à direita."],
+            75, "pop", ["G", "C", "G", "D"], 2.0, 31),
+        _cx("g-acordes-e-a-d", "intermediario", "Acordes: Mi, Lá e Ré em semínimas",
+            "Uma batida por tempo · rock em Mi",
+            "Trocas mais rápidas: quatro batidas por compasso, sem atrasar a primeira.",
+            ["Prepare o próximo acorde no tempo 4: levante os dedos um pouco antes.",
+             "A: dedos 1-2-3 juntos na casa 2 (4ª, 3ª e 2ª cordas).",
+             "Se a troca atrasa, o OpenJam mostra: a nota do acorde cai pelo tempo."],
+            90, "rock", ["E", "A", "D", "A"], 1.0, 32),
+        _cx("g-acordes-blues", "intermediario", "Blues de 12 compassos com sétimas",
+            "A7 · D7 · E7 · semínimas · blues em Lá",
+            "Os acordes com sétima do blues, na forma de 12 compassos.",
+            ["A7, D7 e E7 são as formas abertas: veja o desenho no painel.",
+             "Conte os compassos: 4 de A7, 2 de D7, 2 de A7, E7-D7-A7-E7.",
+             "A sétima (Sol no A7) é o que dá o 'tempero' de blues."],
+            85, "blues", ["A7", "A7", "A7", "A7", "D7", "D7", "A7", "A7", "E7", "D7", "A7", "E7"],
+            1.0, 33),
+    ]
+
+
+# -------------------------------------------------------------------- teclado
+KEY_RH, KEY_LH = "D", "E"
+
+
+def _kx(id, level, title, subtitle, goal, tips, bpm, style, chords, cycle, beats, order,
+        pattern="") -> Exercise:
+    """Exercício de teclado: `cycle` = [(midi | [midis], mão)] repetido até a duração-alvo."""
+    def build(target_beats: float):
+        per = len(cycle) * beats
+        n = max(1, round(target_beats / per))
+        items = []
+        for m, hand in cycle * n:
+            if isinstance(m, (list, tuple)):
+                items.append(([(x, None, None, hand) for x in m], beats, None, None))
+            else:
+                items.append((m, beats, None, None, hand))
+        last_m, last_h = cycle[0]
+        if isinstance(last_m, (list, tuple)):
+            items.append(([(x, None, None, last_h) for x in last_m], 4.0, None, None))
+        else:
+            items.append((last_m, 4.0, None, None, last_h))
+        return _close_on(items), chords
+    return Exercise(id, "teclado", level, title, subtitle, goal, tips, bpm, style, build,
+                    pattern=pattern, order=order)
+
+
+def keyboard_exercises() -> list[Exercise]:
+    up_down5 = [60, 62, 64, 65, 67, 65, 64, 62]
+    triads = {"C": [60, 64, 67], "F": [60, 65, 69], "G": [59, 62, 67]}
+    return [
+        _kx("k-cinco-dedos-d", "iniciante", "Cinco dedos — mão direita",
+            "Dó Ré Mi Fá Sol · semínimas · mão direita", "Um dedo para cada tecla, sem mover a mão.",
+            ["Polegar (1) no Dó central, mindinho (5) no Sol.",
+             "As barras roxas são da mão direita; o nome da nota está escrito nelas.",
+             "Solte a tecla quando a barra acabar."],
+            80, "balada", ["C", "G"], [(m, KEY_RH) for m in up_down5], 1.0, 40,
+            pattern="Dó Ré Mi Fá Sol Fá Mi Ré (dedos 1 2 3 4 5 4 3 2)"),
+        _kx("k-cinco-dedos-e", "iniciante", "Cinco dedos — mão esquerda",
+            "Dó Ré Mi Fá Sol uma oitava abaixo · mão esquerda",
+            "O mesmo desenho com a mão esquerda: agora o mindinho começa.",
+            ["Mindinho (5) no Dó abaixo do Dó central, polegar (1) no Sol.",
+             "As barras azuis são da mão esquerda.",
+             "Se quiser, toque com o teclado do computador: A S D F G (Z desce a oitava)."],
+            80, "balada", ["C", "G"], [(m - 12, KEY_LH) for m in up_down5], 1.0, 41,
+            pattern="Dó Ré Mi Fá Sol Fá Mi Ré (dedos 5 4 3 2 1 2 3 4)"),
+        _kx("k-acordes-cfg", "iniciante", "Acordes de Dó, Fá e Sol",
+            "Tríades na mão direita · um acorde por compasso",
+            "Os três acordes principais de Dó maior, com a mão quase parada (inversões).",
+            ["C: Dó-Mi-Sol (dedos 1-3-5). F: Dó-Fá-Lá (1-3-5). G: Si-Ré-Sol (1-2-5).",
+             "O Dó (ou o Si) fica sempre no polegar: a mão quase não anda.",
+             "Toque as três teclas juntas, no '1' de cada compasso."],
+            70, "balada", ["C", "F", "G", "C"],
+            [(triads[c], KEY_RH) for c in ("C", "F", "G", "C")], 4.0, 42,
+            pattern="C (Dó Mi Sol) · F (Dó Fá Lá) · G (Si Ré Sol)"),
+        _kx("k-escala-do", "intermediario", "Escala de Dó maior",
+            "Uma oitava, subindo e descendo · mão direita · passagem do polegar",
+            "A escala inteira com a passagem do polegar por baixo do dedo 3.",
+            ["Dedilhado: 1 2 3 · 1 2 3 4 5 (o polegar passa por baixo depois do Mi).",
+             "Na descida, o dedo 3 cruza por cima do polegar (5 4 3 2 1 · 3 2 1).",
+             "Mantenha o pulso solto; as barras marcam a duração."],
+            90, "pop", ["C", "F", "G", "C"],
+            [(m, KEY_RH) for m in [60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65, 64, 62]],
+            1.0, 43, pattern="Dó Ré Mi Fá Sol Lá Si Dó (1 2 3 1 2 3 4 5)"),
+        _kx("k-arpejos-cfg", "intermediario", "Arpejos de Dó, Fá e Sol",
+            "Colcheias · mão direita · acompanha os acordes",
+            "As notas de cada acorde uma de cada vez, seguindo o acompanhamento.",
+            ["C: Dó Mi Sol Mi. F: Dó Fá Lá Fá. G: Si Ré Sol Ré.",
+             "Conte '1 e 2 e': uma nota em cada.",
+             "O acorde do acompanhamento aparece em cima, à esquerda."],
+            80, "pop", ["C", "F", "G", "C"],
+            [(m, KEY_RH) for c in ("C", "F", "G", "C")
+             for m in (triads[c] + [triads[c][1]]) * 2], 0.5, 44,
+            pattern="C (Dó Mi Sol Mi) · F (Dó Fá Lá Fá) · G (Si Ré Sol Ré)"),
+    ]
+
+
+# -------------------------------------------------------------------- bateria
+def _dx(id, level, title, subtitle, goal, tips, bpm, style, groove, chords, order,
+        crash_every: int = 0, pattern="", fill_every: int = 0) -> Exercise:
+    return Exercise(id, "bateria", level, title, subtitle, goal, tips, bpm, style,
+                    lambda _tb: ([], chords), pattern=pattern, order=order, groove=groove,
+                    crash_every=crash_every, fill_every=fill_every)
+
+
+def drum_exercises() -> list[Exercise]:
+    return [
+        _dx("d-seminimas", "iniciante", "Primeira levada: semínimas",
+            "Chimbal em todos os tempos · bumbo no 1 e 3 · caixa no 2 e 4",
+            "A base de quase tudo: mão direita no chimbal, esquerda na caixa, pé no bumbo.",
+            ["Comece só com o chimbal (D) contando 1 2 3 4 em voz alta.",
+             "O bumbo (P = pé) cai junto com o chimbal no 1 e no 3; a caixa (E) no 2 e no 4.",
+             "Sem bateria? Use o teclado do computador: Z bumbo, X caixa, C chimbal."],
+            70, "rock", "seminimas", ["Am", "G", "F", "G"], 50,
+            pattern="1: chimbal+bumbo · 2: chimbal+caixa · 3: chimbal+bumbo · 4: chimbal+caixa"),
+        _dx("d-rock", "iniciante", "Rock básico (colcheias)",
+            "Chimbal em colcheias · bumbo no 1, 3 e '3 e' · caixa no 2 e 4",
+            "A levada de rock mais tocada: o chimbal conta '1 e 2 e 3 e 4 e'.",
+            ["A mão direita não para: 8 batidas por compasso no chimbal.",
+             "O bumbo extra no '3 e' dá o balanço — tente sem ele primeiro, se precisar.",
+             "A contagem aparece embaixo das pistas."],
+            80, "rock", "rock", ["Am", "G", "F", "G"], 51),
+        _dx("d-balada", "iniciante", "Balada",
+            "Chimbal em semínimas · bumbo no 1 e '3 e' · caixa leve no 2 e 4",
+            "Pouca coisa, muito espaço: a balada treina tocar devagar sem correr.",
+            ["Devagar é mais difícil que rápido: não adiante a caixa.",
+             "O bumbo no '3 e' cai entre o 3 e o 4 — conte em voz alta.",
+             "O resultado mostra se você está adiantado ou atrasado."],
+            68, "balada", "balada", ["C", "Am", "F", "G"], 52),
+        _dx("d-viradas", "iniciante", "Primeiras viradas: tons e surdo",
+            "Rock básico · virada no fim de cada 4 compassos · prato depois",
+            "A levada por 3 compassos e meio; nos tempos 3 e 4 do 4º, desça pelos tambores.",
+            ["Virada: tom 1, tom 1, tom 2, surdo — em colcheias, mãos alternadas (D E D E).",
+             "Depois da virada, o prato de ataque cai junto com o bumbo no '1'.",
+             "Não acelere na virada: ela tem o mesmo andamento da levada."],
+            75, "rock", "rock", ["Am", "G", "F", "G"], 53, fill_every=4,
+            pattern="Virada: Tom 1 · Tom 1 · Tom 2 · Surdo (tempos 3 e 4)"),
+        _dx("d-pop", "intermediario", "Pop com bumbo sincopado",
+            "Chimbal em colcheias · bumbo no 1, '2 e' e 3 · caixa no 2 e 4",
+            "O bumbo no contratempo ('2 e') é o que faz o pop 'andar'.",
+            ["Toque o bumbo do '2 e' junto com o chimbal, não sozinho.",
+             "Prato de ataque a cada 4 compassos, no lugar do chimbal do '1'.",
+             "Se o pé atrasar, o triângulo laranja aparece à direita da batida."],
+            95, "pop", "pop", ["G", "D", "Em", "C"], 60, crash_every=4, fill_every=8),
+        _dx("d-blues", "intermediario", "Blues (12 compassos)",
+            "Colcheias retas · bumbo no 1 e 3 · prato a cada 12 compassos",
+            "A forma de 12 compassos do blues: ouça a mudança de acorde enquanto toca.",
+            ["A levada é a do rock; o desafio é não se perder na forma.",
+             "O prato de ataque marca o começo de cada volta de 12.",
+             "Os acordes do acompanhamento aparecem no alto da tela."],
+            90, "blues", "blues", ["A7", "A7", "A7", "A7", "D7", "D7", "A7", "A7",
+                                   "E7", "D7", "A7", "E7"], 61, crash_every=12),
+        _dx("d-funk", "avancado", "Funk em semicolcheias",
+            "Chimbal em semicolcheias · notas-fantasma na caixa · bumbo sincopado",
+            "Mãos alternadas no chimbal e a caixa 'fantasma' entre os tempos.",
+            ["16 batidas por compasso no chimbal: conte '1 e e a'.",
+             "As notas-fantasma (no '2 a' e no '4 e') são bem leves — por enquanto a força não conta.",
+             "Comece com exigência Iniciante (F4 no menu) e vá subindo."],
+            90, "funk", "funk", ["Em7", "A7"], 70, crash_every=4),
+    ]
+
+
 # -------------------------------------------------------------------- canto
 MAJOR = (0, 2, 4, 5, 7, 9, 11)
 
@@ -511,7 +773,8 @@ def voice_exercises() -> list[Exercise]:
 
 
 def all_exercises() -> list[Exercise]:
-    return guitar_exercises() + voice_exercises()
+    return (guitar_exercises() + chord_exercises() + voice_exercises() + keyboard_exercises()
+            + drum_exercises())
 
 
 def exercises_for(instrument: str, level: Optional[str] = None) -> list[Exercise]:
@@ -527,7 +790,8 @@ def find(ex_id: str) -> Optional[Exercise]:
 def describe_all() -> str:
     """Lista para a linha de comando (--exercicios)."""
     lines = []
-    for inst, name in (("voz", "Canto"), ("guitarra", "Guitarra")):
+    for inst, name in (("voz", "Canto"), ("guitarra", "Guitarra"), ("teclado", "Teclado"),
+                       ("bateria", "Bateria")):
         lines.append(f"{name}:")
         for e in exercises_for(inst):
             lines.append(f"  {e.id:20s} [{e.level_name:13s}] {e.title} — {e.bpm:g} bpm")

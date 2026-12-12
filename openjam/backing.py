@@ -165,7 +165,7 @@ def _place(out: np.ndarray, x: np.ndarray, t: float, sr: int, gain: float) -> No
 
 def render_backing(chords: list[str], bpm: float, start: float, style: str = "rock",
                    sr: int = 44100, count_in: int = 4, tail: float = 2.5,
-                   seed: int = 7) -> np.ndarray:
+                   seed: int = 7, with_drums: bool = True) -> np.ndarray:
     """Bateria + baixo + teclado. `chords`: uma cifra por compasso (4/4), o 1º compasso
     começa em `start` (s); as `count_in` batidas anteriores são de baqueta. No estilo
     "piano" a contagem também soa o 1º acorde (o cantor ouve o tom antes de entrar)."""
@@ -189,14 +189,15 @@ def render_backing(chords: list[str], bpm: float, start: float, style: str = "ro
             _place(keys, keys_note(m, count_in * spb, sr, soft=True), start - count_in * spb,
                    sr, 0.32)
 
-    pat = _DRUMS[style]
+    pat = _DRUMS[style] if with_drums else {}   # sem bateria: exercício de bateria (você toca)
     last = len(chords) - 1
     for b, name in enumerate(chords):
         t0 = start + b * bar
         pc, q = parse_chord(name)
         final = b == last
         if final:                          # último compasso: um acorde só, deixando soar
-            _place(drums, k_, t0, sr, 0.9)
+            if pat:
+                _place(drums, k_, t0, sr, 0.9)
             if pat:
                 _place(drums, hihat(sr, rng, open_=True), t0, sr, 0.5)
             _place(bass, bass_note(36 + (pc - 36) % 12, 3.5 * spb, sr), t0, sr, 0.7)
