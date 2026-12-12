@@ -1,11 +1,53 @@
-# Ferramentas de desenvolvimento
+# Ferramentas
 
-Scripts para medir o caminho do som com equipamento de verdade. **Não fazem parte do
-aplicativo**: não são instalados com o pacote nem aparecem para o aluno. Os resultados
-(gravações, tabelas, gráficos) vão para `ferramentas/resultados/`, que fica fora do git;
-os números que valem a pena guardar vão para [`docs/deteccao.md`](../docs/deteccao.md).
+Scripts que **não fazem parte do aplicativo** — não são instalados com o pacote nem aparecem
+para o aluno: preparar músicas (sincronizar) e medir o caminho do som com equipamento de
+verdade. Os resultados das medições (gravações, tabelas, gráficos) vão para
+`ferramentas/resultados/`, que fica fora do git; os números que valem a pena guardar vão para
+[`docs/deteccao.md`](../docs/deteccao.md).
 
 Rode da raiz do repositório:
+
+## `sincronizar.py` — faixas do Moises + partitura + letra, no lugar certo
+
+![sincronizar](../exemplos/preview_sincronizar.png)
+
+Junta as **faixas separadas** (o zip ou a pasta que o Moises exporta), uma **partitura**
+(Guitar Pro `.gp3`–`.gp`, MIDI, MusicXML `.musicxml`/`.mxl` ou MuseScore `.mscz`) e uma **letra**
+`.lrc` (ou o YAML/JSON do LRCLIB), e acerta o tempo de tudo com a gravação — inclusive quando o
+andamento varia, a gravação tem introdução ou um trecho que a partitura não tem.
+
+```bash
+python ferramentas/sincronizar.py                                    # janela: arraste os arquivos
+python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc    # já abre com eles
+python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem janela: sincroniza e grava
+```
+
+1. **Arraste** para a janela o zip (ou a pasta) das faixas, a partitura e a letra, em qualquer
+   ordem (ou clique em cada quadro para escolher o arquivo). A sincronia é feita sozinha e a
+   linha de cima diz a confiança.
+2. **Ouça**: `ESPAÇO` toca as faixas com a **guia** — as notas da trilha escolhida em som de
+   corda — por cima. Se a guia cai junto com a gravação, está certo. Na tela, a onda da faixa
+   do mesmo instrumento fica em cima das notas, e as linhas amarelas são os compassos da
+   partitura. `TAB` troca a trilha, `R` deixa só a faixa de referência, `M` liga o metrônomo.
+3. **Corrija o que escorregou** (raro): arraste a linha amarela de um compasso até o ataque
+   certo na onda. O 1º arrasto desloca a partitura inteira; para corrigir só um trecho,
+   **clique** antes nos compassos que já estão certos (eles ficam fixos) — entre dois
+   compassos fixos a correção é gradual. Botão direito solta o compasso. `[` `]` deslocam a
+   partitura toda (10 ms; com `SHIFT`, 100 ms). A letra: arraste os blocos roxos ou use `,` `.`
+   (50 ms; `SHIFT` 500 ms). `A` refaz o automático; `Ctrl+Z` desfaz.
+4. **`Ctrl+S` grava**: a partitura e o mapa de tempo vão para **dentro** do zip (ou da pasta),
+   no `openjam.toml`; a letra vai para o lado da música (`musica.lrc`) com o deslocamento no
+   `[offset:]` — o mesmo lugar onde o `Ctrl+L` do menu a põe. Reabrir o zip na ferramenta
+   traz o que foi salvo.
+
+No OpenJam, a música aparece no menu como sempre; as notas, a tablatura e as linhas de
+compasso seguem a gravação, e a faixa do instrumento que você toca abaixa (V).
+
+Dicas: exporte do Moises **com o metrônomo** — os tempos ficam exatos (sem ele, são
+detectados na bateria). `.mscz` precisa do MuseScore instalado (ou exporte MusicXML no
+MuseScore: *Arquivo → Exportar*). Como funciona e a precisão medida:
+[`docs/guitarra.md`](../docs/guitarra.md#etapa-2c--sincronizar-com-as-faixas-do-moises).
 
 ## `testar_microfone.py` — o microfone funciona? o sinal é bom?
 

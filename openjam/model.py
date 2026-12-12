@@ -226,3 +226,58 @@ def regular_beats(anchor: float, sec_per_beat: float, beats_per_bar: int,
         if t >= since - 1e-9:
             out.append((t, k % beats_per_bar == 0))
         k += 1
+
+
+class TimeMap:
+    """Mapa de tempo partitura → gravação: pontos (tempo na partitura, tempo no áudio),
+    ambos crescentes. Entre os pontos é linear; fora deles segue a inclinação do
+    trecho da ponta. Um ponto só = deslocamento constante. Vem da `[sincronia]` do
+    openjam.toml (gerada por `ferramentas/sincronizar.py`)."""
+
+    def __init__(self, points=()):
+        pts = sorted((float(s), float(a)) for s, a in points)
+        clean: list[tuple[float, float]] = []
+        for s, a in pts:                       # descarta o que quebraria a ordem
+            if clean and (s <= clean[-1][0] + 1e-6 or a <= clean[-1][1] + 1e-6):
+                continue
+            clean.append((s, a))
+        self.points = clean
+        self._s = np.array([p[0] for p in clean], float)
+        self._a = np.array([p[1] for p in clean], float)
+
+    def __bool__(self) -> bool:
+        return bool(self.points)
+
+    def _map(self, x, xs, ys):
+        x = np.asarray(x, float)
+        if len(xs) == 0:
+            return x
+        if len(xs) == 1:
+            return x + (ys[0] - xs[0])
+        y = np.interp(x, xs, ys)
+        k0 = (ys[1] - ys[0]) / (xs[1] - xs[0])
+        k1 = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+        y = np.where(x < xs[0], ys[0] + (x - xs[0]) * k0, y)
+        return np.where(x > xs[-1], ys[-1] + (x - xs[-1]) * k1, y)
+
+    def __call__(self, t):
+        y = self._map(t, self._s, self._a)
+        return float(y) if np.ndim(y) == 0 else y
+
+    def inverse(self, t):
+        y = self._map(t, self._a, self._s)
+        return float(y) if np.ndim(y) == 0 else y
+
+    def apply(self, song: "Song") -> None:
+        """Leva a partitura para o tempo da gravação: notas, curvas, tempos e cifras.
+        A letra .lrc já está no tempo do áudio e não muda."""
+        if not self.points:
+            return
+        for v in song.voices:
+            for n in v.notes:
+                s, e = self(n.start), self(n.end)
+                n.start, n.end = s, max(e, s + 0.005)
+            if v.curve_t is not None:
+                v.curve_t = self(np.asarray(v.curve_t))
+        song.beats = [(self(t), b) for t, b in song.beats]
+        song.chords = [(self(t), c) for t, c in song.chords]

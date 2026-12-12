@@ -1,0 +1,302 @@
+"""Sincronia partitura/letra × faixas gravadas (openjam/sincronia.py e
+ferramentas/sincronizar.py). As "faixas do Moises" são sintetizadas aqui a partir de
+uma partitura conhecida, tocada com introdução, andamento que varia e imprecisão humana;
+assim sabemos exatamente onde cada nota deveria cair."""
+import glob
+import os
+import sys
+import tempfile
+import zipfile
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "ferramentas"))
+os.environ["OPENJAM_CACHE"] = tempfile.mkdtemp()
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import soundfile as sf  # noqa: E402
+
+from openjam import sincronia as S  # noqa: E402
+from openjam.backing import kick, snare, stick  # noqa: E402
+from openjam.demo import simulate_singer  # noqa: E402
+from openjam.guitar import synth_pluck  # noqa: E402
+from openjam.importers import load_song  # noqa: E402
+from openjam.importers.stems import _beats_cached, load_stems  # noqa: E402
+from openjam.model import Note, Song, TimeMap, Voice  # noqa: E402
+
+GP = os.path.join(ROOT, "exemplos", "groove_de_teste_baixo.gp5")
+SR = 44100
+PRE = "Artista - Groove de teste _Official Video_-"
+SUF = "-E minor-90bpm-440hz"
+
+
+def tempo_real(s):
+    """Partitura → gravação: 5,3 s de introdução, 2% mais lenta e um andamento que
+    oscila ±0,4 s (o baterista acelera e freia)."""
+    return 5.3 + np.asarray(s) * 0.98 + 0.4 * np.sin(2 * np.pi * np.asarray(s) / 30)
+
+
+def _put(buf, x, t):
+    i = int(round(t * SR))
+    if 0 <= i < len(buf):
+        x = x[: len(buf) - i]
+        buf[i:i + len(x)] += x
+
+
+def faixas(song, pasta, mapa=tempo_real, metronomo=True, voz=None, jitter=0.01):
+    """Grava faixas no padrão de nomes do Moises."""
+    os.makedirs(pasta, exist_ok=True)
+    rng = np.random.default_rng(0)
+    n = int((float(mapa(song.duration)) + 3) * SR)
+    for v, nome, kw in ((song.voices[0], "Guitar", {}),
+                        (song.voices[1], "Bass", dict(bright=0.4, click=0.03))):
+        buf = np.zeros(n, np.float32)
+        for nt in v.notes:
+            a, b = float(mapa(nt.start)) + rng.normal(0, jitter), float(mapa(nt.end))
+            _put(buf, synth_pluck(nt.midi, max(0.05, b - a), SR, amp=0.25, **kw), a)
+        sf.write(os.path.join(pasta, f"{PRE}{nome}{SUF}.wav"), buf, SR)
+    bat, clk = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    k, sn = kick(SR), snare(SR, rng)
+    for i, (t, down) in enumerate(song.beats):
+        a = float(mapa(t))
+        _put(bat, 0.6 * k if i % 2 == 0 else 0.4 * sn, a + rng.normal(0, jitter))
+        _put(clk, stick(SR, accent=down), a)
+    sf.write(os.path.join(pasta, f"{PRE}Drums{SUF}.wav"), bat, SR)
+    if metronomo:
+        sf.write(os.path.join(pasta, f"{PRE}Metronome{SUF}.wav"), clk, SR)
+    if voz is not None:
+        x = simulate_singer(voz, SR)
+        sf.write(os.path.join(pasta, f"{PRE}Vocals{SUF}.wav"),
+                 0.6 * np.pad(x, (0, max(0, n - len(x))))[:n], SR)
+    return pasta
+
+
+def _alinha(song, pasta):
+    st = load_stems(pasta, analyze=False, score=False).stems
+    audio = {x.path: S.load_mono(x.path) for x in st}
+    grade = "metrônomo" if any(x.kind == "metronomo" for x in st) else "bateria"
+    return S.align_score(song, st, audio, _beats_cached(st), grade)
+
+
+def _erro_ms(r, song, mapa=tempo_real):
+    on = np.array([n.start for v in song.voices for n in v.notes])
+    return np.abs(r.timemap(on) - mapa(on)) * 1000
+
+
+# ------------------------------------------------------------------- mapa
+def test_timemap():
+    tm = TimeMap([(0, 2), (10, 12), (20, 32)])
+    assert tm(5) == 7 and tm(15) == 22
+    assert abs(tm(-1) - 1) < 1e-9 and abs(tm(21) - 34) < 1e-9     # inclinação das pontas
+    assert abs(tm.inverse(22) - 15) < 1e-9
+    assert TimeMap([(3, 5)])(10) == 12                              # um ponto = deslocamento
+    assert len(TimeMap([(0, 1), (1, 0.5), (2, 3)]).points) == 2     # tira o que volta no tempo
+    s = Song(voices=[Voice("v", [Note(1, 2, 60)])])
+    s.beats = [(0.0, True), (10.0, True)]
+    tm.apply(s)
+    assert s.voices[0].notes[0].start == 3 and s.beats[1] == (12.0, True)
+
+
+def test_categorias_e_pares():
+    song = load_song(GP)
+    with tempfile.TemporaryDirectory() as d:
+        for nome in ("Guitar", "Bass", "Drums", "Vocals", "Metronome"):
+            sf.write(os.path.join(d, f"{PRE}{nome}{SUF}.wav"), np.zeros(SR, np.float32), SR)
+        st = load_stems(d, analyze=False).stems
+        cats = {x.name: S.stem_category(x) for x in st}
+        assert cats == {"Guitarras": "guitarra", "Baixo": "baixo", "Bateria": "bateria",
+                        "Voz": "voz", "Metrônomo": "metronomo"}
+        g = {x.label: x for x in S.pair_groups(song.voices, st)}
+        assert set(g) == {"guitarra", "baixo"}
+        assert [st[j].name for j in g["guitarra"].stems] == ["Guitarras"]
+
+
+# ------------------------------------------------------------- precisão
+def test_com_metronomo_e_andamento_variavel():
+    song = load_song(GP)
+    r = _alinha(song, faixas(song, tempfile.mkdtemp()))
+    e = _erro_ms(r, song)
+    assert r.confidence == "alta", r.describe()
+    assert np.median(e) < 3 and e.max() < 10, (np.median(e), e.max())
+
+
+def test_sem_metronomo_pela_bateria():
+    song = load_song(GP)
+    r = _alinha(song, faixas(song, tempfile.mkdtemp(), metronomo=False))
+    e = _erro_ms(r, song)
+    assert np.median(e) < 12 and np.percentile(e, 95) < 40, (np.median(e), np.percentile(e, 95))
+
+
+def _forma(secoes, bpm=100):
+    """Música sintética em seções (arpejo de guitarra + baixo), 2× cada progressão."""
+    prog = {"A": [(40, 3), (45, 3), (43, 4), (47, 4)], "B": [(48, 4), (43, 4), (45, 3), (40, 3)],
+            "C": [(41, 4), (43, 4), (45, 3), (47, 4)], "D": [(42, 4), (44, 3), (46, 4), (49, 3)]}
+    spb = 60 / bpm
+    g, b, beats, t = [], [], [], 0.0
+    for sec in secoes:
+        for _ in range(2):
+            for root, terca in prog[sec]:
+                for k in range(4):
+                    beats.append((t + k * spb, k == 0))
+                    for e in range(2):
+                        iv = [0, 7, 12, 12 + terca][(2 * k + e) % 4]
+                        g.append(Note(t + (2 * k + e) * spb / 2, t + (2 * k + e + 1) * spb / 2,
+                                      root + 12 + iv))
+                    b.append(Note(t + k * spb, t + (k + 0.9) * spb, root - 12 + (7 if k == 2 else 0)))
+                t += 4 * spb
+    s = Song(voices=[Voice("Guitarra", g, instrument="guitarra"),
+                     Voice("Baixo", b, instrument="baixo")])
+    s.beats, s.bpm = beats, bpm
+    return s
+
+
+def test_gravacao_com_trecho_a_mais():
+    """A gravação tem um solo (D) que a partitura não tem: o trecho é pulado e o resto
+    continua no lugar."""
+    partitura = _forma("ABABCB")
+    gravada = _forma("ABABDCB")
+    L = 32 * 0.6
+
+    def mapa(u):
+        return 12.0 + np.asarray(u) * 1.02 + 0.6 * np.sin(2 * np.pi * np.asarray(u) / 45)
+
+    def verdade(s):
+        s = np.asarray(s, float)
+        return mapa(np.where(s < 4 * L, s, s + L))
+    r = _alinha(partitura, faixas(gravada, tempfile.mkdtemp(), mapa=mapa))
+    e = _erro_ms(r, partitura, verdade)
+    assert e.max() < 60, e.max()
+    assert any("a mais" in n for n in r.notes), r.notes
+
+
+# ------------------------------------------------ ferramenta, pacote e app
+def _pacote():
+    """Zip do Moises com voz + letra .lrc 1,7 s adiantada."""
+    song = load_song(GP)
+    bar = 60 / 90 * 4
+    notas, linhas = [], []
+    frases = ["vou tocar junto com a banda", "sem pressa de chegar no fim",
+              "cada nota no seu lugar", "e a letra vem atrás de mim"]
+    for k, txt in enumerate(frases):
+        s0 = (2 + 3 * k) * bar
+        for j in range(6):
+            a = s0 + j * bar / 4
+            notas.append(Note(float(tempo_real(a)), float(tempo_real(a + bar / 4 * 0.9)),
+                              57 + [0, 2, 4, 5, 4, 2][j]))
+        linhas.append((float(tempo_real(s0)), txt))
+    work = tempfile.mkdtemp()
+    d = faixas(song, os.path.join(work, "faixas"), voz=Voice("voz", notas))
+    zp = os.path.join(work, f"{PRE[:-1]}{SUF}.zip")
+    with zipfile.ZipFile(zp, "w") as z:
+        for f in sorted(glob.glob(d + "/*.wav")):
+            z.write(f, os.path.basename(f))
+    lrc = os.path.join(work, "letra.lrc")
+    with open(lrc, "w") as f:
+        f.write("[ti:Groove de teste]\n[ar:Artista]\n")
+        for t, txt in linhas:
+            t -= 1.7
+            f.write(f"[{int(t // 60):02d}:{t % 60:05.2f}]{txt}\n")
+    return song, zp, lrc
+
+
+def test_projeto_grava_e_o_app_le():
+    song, zp, lrc = _pacote()
+    P = S.Projeto()
+    P.add(zp)
+    P.add(GP)
+    P.add(lrc)
+    r = P.sync_score()
+    a = P.sync_lyrics()
+    assert r.confidence == "alta"
+    assert a is not None and abs(a.shift - 1.7) < 0.06, a
+    P.save()
+    assert {"openjam.toml", os.path.basename(GP)} <= set(zipfile.ZipFile(zp).namelist())
+    assert os.path.exists(os.path.splitext(zp)[0] + ".lrc")      # letra ao lado do zip
+    s = load_song(zp)                                            # como o OpenJam abre
+    orig = np.array([n.start for n in song.voices[0].notes])
+    got = np.array([n.start for n in s.voices[0].notes])
+    assert np.abs(got - tempo_real(orig)).max() < 0.01
+    assert abs(s.beats[0][0] - 5.3) < 0.01                       # compassos também
+    ligado = {st.name: st.voice_idx for st in s.stems}
+    assert ligado["Guitarras"] == 0 and ligado["Baixo"] == 1 and ligado["Voz"] is None
+    assert abs(s.lyrics[0].start - linhas_esperadas()) < 0.06
+    # reabrir: a sincronia salva volta sem recalcular
+    P2 = S.Projeto()
+    P2.add(zp)
+    assert P2.score is not None and P2.auto is not None and P2.result is None
+    assert abs(P2.lyric_offset_ms - P.lyric_offset_ms) <= 1
+
+
+def linhas_esperadas():
+    return float(tempo_real(2 * 60 / 90 * 4))
+
+
+def test_ajustes_manuais():
+    P = S.Projeto()
+    P.score = load_song(GP)
+    P.auto = TimeMap([(0, 5), (40, 45)])
+    P.nudge_score(0.1)
+    assert abs(P.timemap(10) - 15.1) < 1e-9                       # tudo junto
+    P.pin(10, 15.1)                                              # fixa o compasso certo
+    P.pin(20, 26.0)                                              # corrige um mais à frente
+    assert abs(P.timemap(10) - 15.1) < 1e-9 and abs(P.timemap(20) - 26.0) < 1e-9
+    assert abs(P.timemap(15) - 20.55) < 1e-9                      # rampa entre os dois
+    assert abs(P.timemap(30) - 36.0) < 1e-9                       # depois: constante
+    P.undo()
+    assert abs(P.timemap(20) - 25.1) < 1e-9
+    P.lyrics_raw = [1]
+    P.nudge_lyrics(50)
+    assert P.lyric_offset_ms == -50                               # mais tarde = offset menor
+
+
+def test_manifesto_mantem_comentarios():
+    old = ('# minhas notas\ntitulo = "X"\npartitura = "velha.mid"\n\n[[faixa]]\n'
+           'arquivo = "a.wav"\ntipo = "voz"\n\n[sincronia]\npontos = [[0.0, 1.0]]\n')
+    txt = S.build_manifest(old, "nova.gp5", TimeMap([(0, 1.5), (2, 3.5)]),
+                           [{"arquivo": "b.wav", "nome": "B", "tipo": "acompanhamento"}])
+    try:
+        import tomllib
+    except ImportError:   # Python 3.10
+        import tomli as tomllib
+    d = tomllib.loads(txt)
+    assert "# minhas notas" in txt and d["titulo"] == "X" and d["partitura"] == "nova.gp5"
+    assert [f["arquivo"] for f in d["faixa"]] == ["a.wav"]       # as faixas do usuário ficam
+    assert d["sincronia"]["pontos"] == [[0.0, 1.5], [2.0, 3.5]]
+
+
+def test_guitar_pro_numa_pasta_de_faixas():
+    with tempfile.TemporaryDirectory() as d:
+        import shutil
+        shutil.copy(GP, d)
+        sf.write(os.path.join(d, "drums.wav"), np.zeros(SR, np.float32), SR)
+        sf.write(os.path.join(d, "bass.wav"), np.zeros(SR, np.float32), SR)
+        s = load_song(d)
+        assert [v.name for v in s.voices] == ["Guitarra base", "Baixo"]
+
+
+def test_janela_arrastar_compasso_e_salvar():
+    import sincronizar as T
+    song, zp, lrc = _pacote()
+    tool = T.Tool([zp, GP, lrc], headless=True, audio=False)
+    tool.wait()
+    tool.frame()
+    assert "confiança alta" in tool.msg, tool.msg
+    L = tool.lanes()
+    sc, a, num = tool.downbeats()[5]
+    tool.view_t0 = a - 3
+    x, y = float(tool.x_of(a)), L["Partitura"].centery
+    tool.mouse_down((x, y), 1)
+    tool.mouse_move((x + 35, y))
+    tool.mouse_up((x + 35, y))
+    assert abs(tool.P.timemap(sc) - a - 35 / tool.pps) < 1e-6
+    tool.key(tool.pg.K_z, tool.pg.KMOD_CTRL)                     # desfazer
+    assert not tool.P.pins
+    tool.refresh_guide(force=True)
+    assert any(t.kind == "guia" for t in tool.engine.tracks)
+    tool.key(tool.pg.K_s, tool.pg.KMOD_CTRL)
+    tool.wait()
+    assert tool.msg.startswith("Salvo"), tool.msg
+    tool.draw()
