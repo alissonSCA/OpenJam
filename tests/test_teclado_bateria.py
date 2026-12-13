@@ -305,16 +305,22 @@ def test_acorde_certo_errado_e_sem_batida():
         while t < s.duration + 0.5:
             app.update(t); t += 1 / 60
         sc = app.scorers[0]
-        return [sc.note_accuracy(n) or 0.0 for n in s.voices[0].notes if n.scored], sc, s
+        top = [n for n in s.voices[0].notes if n.scored]
+        return ([sc.note_accuracy(n) or 0.0 for n in top],
+                [sc.chord_reading(n) or 0.0 for n in top], sc, s)
 
     E = ["Em", "Am", "C", "G", "D", "E", "A", "Dm"]
-    ok, sc, s = run(E, E)
+    ok, read, sc, s = run(E, E)
     assert min(ok) > 0.95, ok
+    assert min(read) > 0.95, read
     # cada nota do acorde: soou (para pintar a tablatura)
     assert all(sc.chord_note_ok(n) for n in s.voices[0].notes)
-    wrong, _, _ = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
-    assert np.mean(wrong) < 0.35, wrong               # "não precisa ficar bom": a média cai bem
-    none, _, _ = run(E, [None] * len(E))
+    # acorde errado: a LEITURA cai bem ("não precisa ficar bom"), mas por enquanto não entra
+    # na nota — o acorde vale pela batida no tempo
+    wrong, wread, _, _ = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
+    assert np.mean(wread) < 0.35, wread
+    assert min(wrong) > 0.95, wrong
+    none, _, _, _ = run(E, [None] * len(E))      # sem batida: nada
     assert max(none) == 0.0, none
 
 
@@ -470,3 +476,23 @@ def test_midi_direto_pelo_alsa(tmp_path):
     inp.stop(); os.close(w)
     assert [(e.note, e.vel) for e in got] == [(38, 80), (43, 70)]
     assert inp.name == "AROMA DDRUM (hw:0,0)"
+
+
+def test_banda_sintetizada_com_bateria_e_outras_trilhas():
+    """Guitarra/teclado sobre uma partitura com bateria + outras trilhas: a banda soma
+    áudios de tamanhos diferentes (a bateria tem cauda maior) sem travar."""
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+    from openjam.midi_in import ScriptedInput
+    notes = [Note(1.0 + 0.5 * k, 1.4 + 0.5 * k, 52 + k % 5) for k in range(8)]
+    for inst in ("guitarra", "teclado", "baixo"):
+        s = Song("banda", voices=[Voice("Eu", list(notes), instrument=inst),
+                           Voice("Baixo", [Note(1.0, 4.0, 40)], instrument="baixo"),
+                           Voice("Cordas", [Note(1.0, 4.0, 64)], instrument="outro"),
+                           Voice("Bateria", [Note(1.0 + 0.5 * k, 1.1 + 0.5 * k, 36)
+                                             for k in range(8)], instrument="bateria")])
+        inp = (ScriptedInput([]) if inst == "teclado"
+               else FileInput(np.zeros(SR, np.float32), SR))
+        app = App(s, inp, latency=0.0, engine=AudioEngine(SR, "null"), instrument=inst)
+        assert any(t.kind == "acompanhamento" for t in app.engine.tracks)

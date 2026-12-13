@@ -128,7 +128,7 @@ Semana 3 — Ana: 4/6 (gerado 2026-12-15 19:02)
 ```toml
 titulo = "Semana 3 — pentatônica"
 professor = "Alisson"
-instrumento = "guitarra"     # guitarra ou voz (cada item pode trocar)
+instrumento = "guitarra"     # voz, guitarra, baixo, teclado ou bateria (cada item pode trocar)
 prazo = 2026-12-20           # opcional
 descricao = "Foco na palhetada alternada."
 meta = 70                    # nota para concluir (padrão 70; cada item pode trocar)
@@ -156,7 +156,7 @@ Os itens aparecem **na ordem do arquivo**. Campos que valem para todos os itens 
 | `titulo` | nome no roteiro (senão o do exercício/arquivo) |
 | `meta` | nota (0–100) para concluir |
 | `exigencia` | `iniciante` / `intermediario` / `avancado` — fixa a régua da pontuação |
-| `instrumento` | `guitarra` ou `voz` (senão o da atividade) |
+| `instrumento` | `voz`, `guitarra`, `baixo`, `teclado` ou `bateria` (senão o da atividade) |
 
 ### Exercício do OpenJam, com ajustes
 
