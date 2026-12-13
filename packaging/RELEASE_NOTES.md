@@ -18,30 +18,15 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-- **Teclado (via MIDI).** Notas caindo sobre um teclado, como no Yousician: azul é a mão
-  esquerda, roxo a direita, com o nome da nota na barra. A tecla acende na hora de tocar e
-  fica verde quando você acerta. `H` estuda uma mão de cada vez. Pianos e órgãos de arquivos
-  MIDI viram trilha de teclado, e qualquer melodia da biblioteca também abre.
-- **Bateria eletrônica (via MIDI).** Uma pista por peça, com o desenho da peça, na ordem da
-  partitura de bateria (pratos em cima, bumbo embaixo); a mão (D/E/P) dentro de cada batida,
-  contagem "1 e 2 e", setas para adiantado/atrasado e o kit desenhado que acende a peça
-  tocada. A bateria de arquivos MIDI e Guitar Pro agora é lida (antes era ignorada); tocando
-  outro instrumento, ela entra no acompanhamento.
-- **Dispositivos MIDI** (`F8` com Teclado ou Bateria): encontra o aparelho e testa ao vivo. Na
-  bateria, se um pad manda uma nota que o OpenJam não conhece, dá para **ensinar** a peça
-  certa (`A`, bata no pad, escolha a peça). No Linux, aparelhos que a biblioteca MIDI não
-  mostrava são lidos direto do sistema.
-- **Sem instrumento? O teclado do computador toca** (teclado: `A W S E D…`; bateria: `Z`
-  bumbo, `X` caixa, `C` chimbal…).
-- **Acordes na guitarra.** O nome do acorde aparece em cima da tablatura (só quando muda) e o
-  desenho no braço no painel. Por enquanto o acorde **vale pela batida no tempo**: o OpenJam
-  já lê se cada nota soou e mostra essa leitura, mas ela ainda não entra na nota (falta
-  calibrar com guitarra de verdade).
-- **Exercícios novos** (`F7` na aba Estudar): teclado (cinco dedos, acordes, escala,
-  arpejos), bateria (semínimas, rock, balada, viradas, pop, blues, funk) e acordes na guitarra
-  (Em–Am, G–C–D, E–A–D, blues com sétimas).
-- **Baixo nas atividades do professor.** Atividades de baixo agora são importadas (`F7`):
-  texto, vídeo, PDF e partituras com a trilha de baixo.
-- **Correções.** Guitarra, baixo e teclado não travam mais ao abrir uma partitura que tem
-  bateria e outras trilhas de acompanhamento (acontecia em muitos exercícios em Guitar Pro).
-  Nomes de trilhas e de acordes não ficam mais um por cima do outro no alto da tela.
+- **Acordes na guitarra valem pelo que soou.** O OpenJam confere se o acorde certo soou em
+  cada batida: tocar outro acorde (G no lugar de Am, A no lugar de Am…) não vale mais. Medido
+  com guitarra de verdade: acordes certos 100%, errados 0%, com batidas fortes e fracas.
+- **Batidas que o OpenJam perdia agora contam.** A batida lenta (a palheta passando pelas
+  cordas com o acorde anterior ainda soando) passou a ser detectada — numa gravação de batidas
+  seguidas, de 29 para 49 de 62. E se a batida ainda escapar, o acorde vale pelo **som** na
+  hora certa; deixar o acorde anterior soando sem tocar de novo não conta.
+- **Dica: não deixe a entrada saturar.** Som saturado inventa notas e atrapalha a leitura dos
+  acordes. Ajuste o ganho da interface para os picos ficarem bem abaixo do máximo.
+- **Correção.** O jogo não fecha mais ao abafar as cordas logo depois de uma batida.
+- **Para quem desenvolve:** `ferramentas/testar_acordes.py`, uma bancada para ver, batida a
+  batida, o que a conferência de acordes está lendo (e gravar para reanalisar).

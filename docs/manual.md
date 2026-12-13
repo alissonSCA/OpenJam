@@ -378,8 +378,12 @@ O acorde aparece na tablatura como sempre — as notas no mesmo instante, cada u
 corda —, com o **nome em cima** (como numa cifra) e, no painel, **"Acorde esperado"** com o
 **diagrama** (tirado das próprias cordas e casas). A nota confere, na energia nova logo depois
 da batida, se cada nota do acorde soou (e se não soou outro acorde): cada nota da tablatura
-fica verde ou laranja. É uma primeira versão, crua de propósito ("verificar, não
-transcrever"); detalhes e números em [`teclado-bateria.md`](teclado-bateria.md).
+fica verde ou laranja; embaixo do diagrama, **"soou"**, **"faltou nota"** ou **"outro
+acorde?"**. Tocar outro acorde não vale. Se o OpenJam não marcar a batida (▲), o acorde ainda
+vale pelo **som** na hora escrita — mas deixar o anterior soando, sem tocar de novo, não conta.
+**Não deixe a entrada saturar**: som saturado inventa notas e atrapalha a leitura (ajuste o
+ganho da interface; `ferramentas/testar_acordes.py` avisa). Detalhes e números em
+[`teclado-bateria.md`](teclado-bateria.md).
 Exercícios de acordes (Em–Am, G–C–D, E–A–D, blues com sétimas) estão nos pacotes de guitarra.
 
 ```bash
