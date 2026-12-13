@@ -148,3 +148,23 @@ Mostra, por trecho e no total: pontuação, voz pega, falso (altura inventada se
 sala), certo (±50 cents da anotação), oitava, ruído (o tremido que o detector põe por cima da
 voz) e saltos/s (saltos de >100 cents que a voz não deu). O gráfico mostra os 3 piores trechos
 com a anotação e as três curvas.
+
+## `testar_acordes.py` — o que a conferência de acordes está vendo?
+
+Bancada para calibrar os acordes da guitarra com a guitarra de verdade. Escolha o acorde
+(`←` `→` ou `1`–`9`, `0`), palhete, e a tela mostra as batidas detectadas (▲, as mesmas marcas
+da base da tela do jogo), corda por corda o que a conferência do app (`chord_presence`)
+concluiu e os números por trás (energia nova ≥ 0,30; força ≥ 0,08), o croma com os acordes
+mais parecidos e o castigo, e uma leitura **experimental** independente (notas achadas por
+estimativa e cancelamento de harmônicos, sem saber o acorde). Cada batida também sai numa
+linha no terminal. Acima de −3 dBFS avisa "SATURANDO": entrada saturada inventa notas e
+estraga a leitura (era a causa da leitura "aleatória" medida em dez/2026).
+
+```bash
+python ferramentas/testar_acordes.py                       # entrada do menu (F8)
+python ferramentas/testar_acordes.py --dispositivo 3 --canal 1 --acorde Am
+python ferramentas/testar_acordes.py --arquivo ferramentas/resultados/acordes/<data>.wav
+```
+
+Ao sair (`ESC`), grava `ferramentas/resultados/acordes/<data>.wav` + `.json` (acorde esperado
+em cada momento e a leitura de cada batida); `--arquivo` reanalisa sem tocar de novo.
