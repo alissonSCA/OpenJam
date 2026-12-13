@@ -516,6 +516,9 @@ class PluckScorer:
     last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
     # acordes: id(nota avaliada) → {palhetada (ou None): (presença, [encontrada?])}
     chord_eval: dict = field(default_factory=dict)
+    # a leitura dos acordes ainda não é confiável: por enquanto o acorde vale só pela batida
+    # no tempo (a leitura continua sendo feita e mostrada, sem entrar na nota)
+    score_chords: bool = False
 
     def reset(self) -> None:
         self.state.clear()
@@ -566,6 +569,19 @@ class PluckScorer:
         k = len(frames[0][1])
         found = [sum(f[1][i] for f in frames) * 2 >= len(frames) for i in range(k)]
         return pres, found
+
+    def chord_reading(self, note: Note) -> Optional[float]:
+        """Leitura do acorde na batida escolhida: presença 0–1 das notas (None = sem leitura).
+        Só para mostrar; com `score_chords` falso não entra na nota."""
+        self.chords()
+        top_id = getattr(self, "_member", {}).get(id(note))
+        if top_id is None:
+            return None
+        group = self._chord_cache[1][top_id]
+        top = next(m for m in group if id(m) == top_id)
+        _acc, on = self._best(top)
+        got = self._chord_result(top_id, on)
+        return None if got is None else min(1.0, got[0] / CHORD_FULL)
 
     def chord_note_ok(self, note: Note) -> Optional[bool]:
         """Nota de um acorde: soou na batida escolhida? (None = não é acorde / sem avaliação)."""
@@ -669,7 +685,12 @@ class PluckScorer:
         if id(note) in self.chords():
             # acorde: a "altura" é a presença das notas do acorde na energia nova
             got = self._chord_result(id(note), onset)
-            pitch = min(1.0, got[0] / CHORD_FULL) if got is not None else 0.0
+            if self.score_chords:
+                pitch = min(1.0, got[0] / CHORD_FULL) if got is not None else 0.0
+            elif onset is None:
+                return 0.0            # sem batida, o acorde não vale
+            else:
+                pitch = 1.0
         elif note.bend > 0:       # bend: vale da nota de partida até a nota de chegada
             hi = note.bend * 100 + self.tolerance_cents
             ok = sum(1 for c in fr if c is not None and -self.tolerance_cents <= c <= hi)

@@ -911,15 +911,7 @@ class App(MidiViews):
             chord_acc = {round(n.start, 3): sc.note_accuracy(n) for n in v.notes
                          if n.scored and t0 <= n.end and n.start <= t1}
             groups = self._chord_groups(vi)
-            for k, g in groups.items():         # nome do acorde em cima, como numa cifra
-                if k == "_member" or g[0].start > t1 or g[0].end < t0 - 1:
-                    continue
-                name = self._chord_name(g)
-                if name:
-                    from .chords import label
-                    lab = self.font.render(label(name), True, (240, 192, 32))
-                    x = self.x_of(g[0].start, now)
-                    s.blit(lab, (x - lab.get_width() / 2, self.string_y(1) - rad - 30))
+            self._draw_chord_names(groups, now, t0, t1, rad)
             for n in v.notes:
                 if n.end < t0 or n.start > t1 or n.string is None or n.string not in colors:
                     continue
@@ -950,6 +942,29 @@ class App(MidiViews):
                     pygame.draw.circle(s, res, c, rad + 4, 4)
                 num = self.font.render(str(n.fret), True, BG)
                 s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
+
+    def _draw_chord_names(self, groups: dict, now: float, t0: float, t1: float, rad: int):
+        """Nome do acorde em cima da tablatura, como numa cifra: só quando o acorde muda
+        (repetido não se escreve de novo) e sem encavalar com o nome anterior."""
+        from .chords import label
+        gs = sorted((g for k, g in groups.items() if k != "_member"), key=lambda g: g[0].start)
+        prev, right = None, -1e9
+        y = self.string_y(1) - rad - 30
+        for g in gs:
+            if g[0].start > t1:
+                break
+            name = label(self._chord_name(g) or "")
+            visible = self.x_of(g[0].start, now) >= self.roll.left
+            if not name or (name == prev and right > -1e9) or not visible:
+                prev = name or prev       # (o 1º visível sempre mostra o nome)
+                continue
+            prev = name
+            lab = self.font.render(name, True, (240, 192, 32))
+            x = max(self.roll.left, self.x_of(g[0].start, now) - lab.get_width() / 2)
+            if x < right + 8:            # cairia em cima do anterior: empurra para a direita
+                x = right + 8
+            self.screen.blit(lab, (x, y))
+            right = x + lab.get_width()
 
     def _chord_groups(self, vi: int) -> dict:
         """id(1ª nota) → notas de cada acorde da voz (e "_member": id(nota) → grupo)."""
@@ -1121,22 +1136,7 @@ class App(MidiViews):
         s.blit(title, (16, 10))
         if self.song.artist:
             s.blit(self.font.render(self.song.artist, True, MUTED), (20 + title.get_width() + 10, 18))
-        x = 16
-        for i, v in enumerate(self.song.voices):
-            if i in self.hidden:
-                continue
-            col = VOICE_COLORS[i % len(VOICE_COLORS)]
-            sel = i in self.sung_voices()
-            tag = self.singer_tag(i) if sel else ""
-            lab = self.font.render(f"{i + 1} {v.name}" + (f" · {tag}" if tag else ""), True,
-                                   BG if sel else col)
-            rect = pygame.Rect(x, 50, lab.get_width() + 18, 28)
-            if sel:
-                pygame.draw.rect(s, col, rect, border_radius=14)
-            else:
-                pygame.draw.rect(s, col, rect, 2, border_radius=14)
-            s.blit(lab, (x + 9, 54))
-            x += rect.width + 8
+        x = self._draw_voice_pills(W * 0.42)
         pills_end = x
         tt = now - self.latency
         if not self.duet:
@@ -1170,6 +1170,42 @@ class App(MidiViews):
         pygame.draw.rect(s, GRID, (0, H - 4, W, 4))
         if dur:
             pygame.draw.rect(s, VOICE_COLORS[self.voice_idx % 8], (0, H - 4, W * min(1, now / dur), 4))
+
+    def _draw_voice_pills(self, limit: float) -> float:
+        """As trilhas/vozes (1, 2, … — teclas para trocar). Cabendo, cada uma com o nome
+        (curto); não cabendo, a sua com o nome e as outras só com o número."""
+        s = self.screen
+        shown = [i for i in range(len(self.song.voices)) if i not in self.hidden]
+        sung = set(self.sung_voices())
+
+        def short(name: str, n: int) -> str:
+            name = name.split(" | ")[-1].strip() or name       # "Fulano | Guitarra" → "Guitarra"
+            return name if len(name) <= n else name[:n - 1].rstrip() + "…"
+
+        def text(i: int, full: bool) -> str:
+            tag = self.singer_tag(i) if i in sung else ""
+            t = f"{i + 1} {short(self.song.voices[i].name, 18)}" if full else str(i + 1)
+            return t + (f" · {tag}" if tag else "")
+
+        def width(full_all: bool) -> float:
+            return sum(self.font.size(text(i, full_all or i in sung))[0] + 26 for i in shown)
+
+        full_all = len(shown) <= 4 and 16 + width(True) <= limit
+        x = 16
+        for i in shown:
+            col = VOICE_COLORS[i % len(VOICE_COLORS)]
+            sel = i in sung
+            lab = self.font.render(text(i, full_all or sel), True, BG if sel else col)
+            rect = pygame.Rect(x, 50, max(28, lab.get_width() + 18), 28)
+            if x + rect.width > limit and not sel:
+                continue                                       # não cabe: some (as teclas valem)
+            if sel:
+                pygame.draw.rect(s, col, rect, border_radius=14)
+            else:
+                pygame.draw.rect(s, col, rect, 2, border_radius=14)
+            s.blit(lab, (rect.centerx - lab.get_width() / 2, 54))
+            x += rect.width + 8
+        return x
 
     def _draw_chord(self, now: float, x: float):
         """Exercícios: o acorde que está soando (e o próximo), ao lado das vozes."""
@@ -1428,10 +1464,12 @@ class App(MidiViews):
             draw_diagram(s, box, frets, self.n_strings, self.font_small)
         sc = self.scorers[self.voice_idx]
         top_n = next((n for n in group if n.scored), group[0])
-        acc = sc.note_accuracy(top_n) if hasattr(sc, "chord_note_ok") else None
+        acc = sc.chord_reading(top_n) if hasattr(sc, "chord_reading") else None
         if acc is not None:
             col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3))
-            word = "✔ soou o acorde" if acc >= 0.8 else ("~ faltou nota" if acc >= 0.3 else "✘ outro acorde?")
+            # leitura em teste: mostra, mas não entra na nota (guitar.PluckScorer.score_chords)
+            word = ("leitura: soou" if acc >= 0.8 else
+                    "leitura: faltou nota" if acc >= 0.3 else "leitura: outro acorde?")
             s.blit(self.font_small.render(word, True, col), (px, top + 300))
 
     def _draw_results(self):

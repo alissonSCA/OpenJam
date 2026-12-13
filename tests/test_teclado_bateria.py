@@ -305,16 +305,22 @@ def test_acorde_certo_errado_e_sem_batida():
         while t < s.duration + 0.5:
             app.update(t); t += 1 / 60
         sc = app.scorers[0]
-        return [sc.note_accuracy(n) or 0.0 for n in s.voices[0].notes if n.scored], sc, s
+        top = [n for n in s.voices[0].notes if n.scored]
+        return ([sc.note_accuracy(n) or 0.0 for n in top],
+                [sc.chord_reading(n) or 0.0 for n in top], sc, s)
 
     E = ["Em", "Am", "C", "G", "D", "E", "A", "Dm"]
-    ok, sc, s = run(E, E)
+    ok, read, sc, s = run(E, E)
     assert min(ok) > 0.95, ok
+    assert min(read) > 0.95, read
     # cada nota do acorde: soou (para pintar a tablatura)
     assert all(sc.chord_note_ok(n) for n in s.voices[0].notes)
-    wrong, _, _ = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
-    assert np.mean(wrong) < 0.35, wrong               # "não precisa ficar bom": a média cai bem
-    none, _, _ = run(E, [None] * len(E))
+    # acorde errado: a LEITURA cai bem ("não precisa ficar bom"), mas por enquanto não entra
+    # na nota — o acorde vale pela batida no tempo
+    wrong, wread, _, _ = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
+    assert np.mean(wread) < 0.35, wread
+    assert min(wrong) > 0.95, wrong
+    none, _, _, _ = run(E, [None] * len(E))      # sem batida: nada
     assert max(none) == 0.0, none
 
 
