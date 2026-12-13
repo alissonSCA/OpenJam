@@ -33,9 +33,15 @@ no OpenJam → *Abrir*, e autorize o microfone.
   mostrava são lidos direto do sistema.
 - **Sem instrumento? O teclado do computador toca** (teclado: `A W S E D…`; bateria: `Z`
   bumbo, `X` caixa, `C` chimbal…).
-- **Acordes na guitarra.** O nome do acorde aparece em cima da tablatura e o desenho no braço
-  no painel; o OpenJam confere se cada nota do acorde soou (primeira versão — ainda sem
+- **Acordes na guitarra.** O nome do acorde aparece em cima da tablatura (só quando muda) e o
+  desenho no braço no painel. Por enquanto o acorde **vale pela batida no tempo**: o OpenJam
+  já lê se cada nota soou e mostra essa leitura, mas ela ainda não entra na nota (falta
   calibrar com guitarra de verdade).
 - **Exercícios novos** (`F7` na aba Estudar): teclado (cinco dedos, acordes, escala,
   arpejos), bateria (semínimas, rock, balada, viradas, pop, blues, funk) e acordes na guitarra
   (Em–Am, G–C–D, E–A–D, blues com sétimas).
+- **Baixo nas atividades do professor.** Atividades de baixo agora são importadas (`F7`):
+  texto, vídeo, PDF e partituras com a trilha de baixo.
+- **Correções.** Guitarra, baixo e teclado não travam mais ao abrir uma partitura que tem
+  bateria e outras trilhas de acompanhamento (acontecia em muitos exercícios em Guitar Pro).
+  Nomes de trilhas e de acordes não ficam mais um por cima do outro no alto da tela.
