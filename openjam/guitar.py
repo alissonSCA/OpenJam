@@ -483,7 +483,10 @@ def chord_presence(hist: SpectrumHistory, onset: float, expected: list[float],
                 chroma[m % 12] += g * float(new[a:b].max())
     # o croma combina melhor com o acorde esperado do que com qualquer maior/menor?
     pcs = {int(round(m)) % 12 for m in expected}
-    ratio = _cos(chroma, _template(pcs)) / max(_cos(chroma, t) for t in _TRIADS)
+    best = max(_cos(chroma, t) for t in _TRIADS)
+    if best <= 1e-9:          # nada de energia nova (cordas abafadas logo depois da batida)
+        return 0.0, [False] * len(expected)
+    ratio = _cos(chroma, _template(pcs)) / best
     penalty = max(0.0, min(1.0, (ratio - 0.85) / 0.10))
     return frac * penalty, found
 
