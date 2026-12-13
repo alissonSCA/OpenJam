@@ -114,7 +114,11 @@ class InstrumentProfile:
 
 # guitarra: Mi2 (82 Hz) … Mi6 (1319 Hz). Quadro de 2048: no Mi2 cabem ~2 períodos além
 # da janela, o que basta (ver docs/guitarra.md)
-GUITAR = InstrumentProfile("guitarra", "Guitarra", STANDARD_TUNING)
+# batida lenta (acorde passando pelas cordas em 50–100 ms com o anterior ainda soando): ver
+# OnsetTracker.slow_db. Medido numa gravação de batidas seguidas: 29 → 49 de 62 batidas, sem
+# mudar nada nas gravações de notas soltas nem no silêncio
+GUITAR = InstrumentProfile("guitarra", "Guitarra", STANDARD_TUNING,
+                           onset=(("slow_db", 7.0), ("slow_gap", 0.2)))
 
 # baixo de 4 cordas: Mi1 (41 Hz) … Sol4 (392 Hz, 24ª casa). O período do Mi1 é 24 ms: o
 # quadro passa a 4096 amostras (93 ms) e, como ele olha para trás, a altura só é julgada de
@@ -187,12 +191,20 @@ class OnsetTracker:
     `smooth`: a energia de cada bloco é medida nos últimos `smooth` blocos. Com 1 (guitarra)
     é o bloco sozinho; no baixo, o período do Mi1 (24 ms) é bem maior que um bloco (6 ms) e
     a energia oscilaria dentro da própria onda, criando ataques falsos — lá ela é medida em
-    4 blocos (~23 ms), sem perder a resolução de tempo."""
+    4 blocos (~23 ms), sem perder a resolução de tempo.
+
+    `slow_db` (guitarra): também vale a subida LENTA — os agudos de agora contra o mínimo de
+    ~17–90 ms antes passam de `slow_db` e são o pico da vizinhança. Pega a batida de acorde
+    que passa pelas cordas devagar com o acorde anterior ainda soando, onde o salto de um
+    bloco só não chega a `rise_db`. `slow_gap`: distância mínima até a batida anterior (uma
+    batida lenta não vira duas)."""
 
     def __init__(self, sr: int = 44100, block: int = 256, rise_db: float = 9.0,
                  history: int = 6, min_gap: float = 0.06, floor_rms: float = 0.003,
                  refractory: float = 0.12, lookahead: int = 9, pretouch_db: float = 12.0,
-                 smooth: int = 1):
+                 smooth: int = 1, slow_db: Optional[float] = None, slow_back: tuple = (3, 16),
+                 slow_gap: float = 0.15):
+        self.slow_db, self.slow_back, self.slow_gap = slow_db, slow_back, slow_gap
         self.sr, self.block, self.rise_db = sr, block, rise_db
         self.smooth = max(1, int(smooth))
         self.history, self.min_gap, self.floor_rms = history, min_gap, floor_rms
@@ -228,6 +240,19 @@ class OnsetTracker:
             l2[:sm - 1] = l2[sm - 1]
         e = np.sqrt(e2) + 1e-9
         lvl = np.sqrt(l2) + 1e-9
+        slow = None
+        if self.slow_db is not None:
+            # subida LENTA: os agudos (3 blocos, ~17 ms) contra o MÍNIMO de ~17–90 ms antes.
+            # A batida de acorde passa pelas cordas em 50–100 ms e o acorde anterior ainda
+            # soa: o salto de um bloco só (acima) não chega a `rise_db`, mas a subida no todo
+            # chega (medido: mediana 12 dB; fora das batidas, até ~6 dB)
+            es = np.convolve(e2, np.ones(3) / 3)[:n]
+            es[:2] = es[2]                    # começo do buffer: a média ainda não está cheia
+            es = 10 * np.log10(es + 1e-14)
+            sb0, sb1 = self.slow_back
+            slow = np.zeros(n)
+            for i in range(sb1, n):
+                slow[i] = es[i] - es[i - sb1:i - sb0 + 1].min()
         out = []
         la = self.lookahead
         for i in range(h0, n - la):
@@ -243,12 +268,27 @@ class OnsetTracker:
             ref = float(np.median(e[j - self.history:j]))
             ref_l = float(np.median(lvl[j - self.history:j]))
             # sobe o "clique" (agudos) OU o volume geral (ajuda com ruído/zumbido de captador)
-            if (20 * math.log10(e[i] / ref) < self.rise_db
-                    and 20 * math.log10(lvl[i] / ref_l) < self.rise_db - 3):
-                continue
+            fast = (20 * math.log10(e[i] / ref) >= self.rise_db
+                    or 20 * math.log10(lvl[i] / ref_l) >= self.rise_db - 3)
             # encostar a palheta na corda antes de palhetar faz um ruidinho ~20 dB abaixo do
             # ataque de verdade: só vale se este bloco chegar perto do pico dos próximos ~50 ms
-            if e[i] < float(e[i:i + la + 1].max()) * self.pretouch:
+            if fast and e[i] < float(e[i:i + la + 1].max()) * self.pretouch:
+                fast = False
+            if not fast:
+                if (slow is None or i < self.slow_back[1] or slow[i] < self.slow_db
+                        or slow[i] < slow[max(0, i - la):i + la + 1].max()):
+                    continue
+                # batida lenta: o instante é o começo da subida (o bloco, para trás, em que a
+                # subida passa da metade da de agora)
+                k = i
+                while k > i - self.slow_back[1] and slow[k - 1] >= 0.5 * slow[i]:
+                    k -= 1
+                t_on = t_end - (i - k + 1) * b / self.sr
+                if t_on - self.last_onset < self.slow_gap:
+                    continue
+                out.append(t_on)
+                self.last_onset = t_on
+                self.last_peak = float(e[i])
                 continue
             # instante preciso: 1ª amostra (nos blocos medidos) que passa de 3× o nível anterior
             i0 = max(0, i - sm + 1)
@@ -331,7 +371,7 @@ class SpectrumHistory:
     N = 4096          # amostras por quadro: resolve semitons a partir do 2º harmônico no Mi2
     NFFT = 16384
 
-    def __init__(self, sr: int = 44100, keep: float = 0.6):
+    def __init__(self, sr: int = 44100, keep: float = 0.8):
         from collections import deque
         self.sr = sr
         self.items = deque()
@@ -519,9 +559,15 @@ class PluckScorer:
     last_fixed: Optional[float] = None   # altura corrigida no último feed (corda grave soando)
     # acordes: id(nota avaliada) → {palhetada (ou None): (presença, [encontrada?])}
     chord_eval: dict = field(default_factory=dict)
-    # a leitura dos acordes ainda não é confiável: por enquanto o acorde vale só pela batida
-    # no tempo (a leitura continua sendo feita e mostrada, sem entrar na nota)
-    score_chords: bool = False
+    # o acorde vale pela leitura (presença × tempo da batida). Desligado, vale só pela batida
+    # no tempo e a leitura é só mostrada. Ficou desligado enquanto a leitura parecia
+    # aleatória — a causa era a entrada saturando; com ganho certo, medido com guitarra de
+    # verdade (ferramentas/testar_acordes.py), certos deram 100% e errados 0%
+    score_chords: bool = True
+    # acorde sem palhetada detectada: vale pelo som na hora escrita (chord_eval[None]), com
+    # `chord_sound_credit` no lugar do tempo (não se sabe quando foi a batida)
+    chord_by_sound: bool = True
+    chord_sound_credit: float = 1.0
 
     def reset(self) -> None:
         self.state.clear()
@@ -553,7 +599,7 @@ class PluckScorer:
         if group is None or spectra is None:
             return
         st = self.state.get(id(n))
-        refs = list(st.onsets) if st and st.onsets else []   # acorde sem batida: não soou
+        refs = list(st.onsets) if st and st.onsets else []
         ev = self.chord_eval.setdefault(id(n), {})
         settle = SpectrumHistory.N / spectra.sr + 0.01
         for ref in refs:
@@ -562,6 +608,15 @@ class PluckScorer:
             got = chord_presence(spectra, ref, [m.midi for m in group], self.lowest)
             if got is not None:
                 ev.setdefault(ref, []).append(got)
+        # pelo SOM, sem palhetada (chave None): o detector pode perder a batida, mas o acorde
+        # novo aparece no espectro. Compara com o espectro de ~`window` antes da hora escrita
+        # (uma batida um pouco adiantada também conta) e olha um pouco mais longe depois
+        # (uma atrasada também). Acorde anterior deixado soando não é energia nova: não conta.
+        if self.chord_by_sound and n.start + settle <= t <= n.start + settle + self.judge + self.window:
+            got = chord_presence(spectra, n.start - self.window + 0.005,
+                                 [m.midi for m in group], self.lowest)
+            if got is not None:
+                ev.setdefault(None, []).append(got)
 
     def _chord_result(self, note_id: int, onset) -> Optional[tuple[float, list[bool]]]:
         """(presença mediana, notas encontradas na maioria dos quadros) de uma batida."""
@@ -575,7 +630,7 @@ class PluckScorer:
 
     def chord_reading(self, note: Note) -> Optional[float]:
         """Leitura do acorde na batida escolhida: presença 0–1 das notas (None = sem leitura).
-        Só para mostrar; com `score_chords` falso não entra na nota."""
+        Com `score_chords` falso, só para mostrar (não entra na nota)."""
         self.chords()
         top_id = getattr(self, "_member", {}).get(id(note))
         if top_id is None:
@@ -690,6 +745,8 @@ class PluckScorer:
             got = self._chord_result(id(note), onset)
             if self.score_chords:
                 pitch = min(1.0, got[0] / CHORD_FULL) if got is not None else 0.0
+                if onset is None:     # sem palhetada detectada: vale pelo som (ou 0)
+                    return pitch * self.chord_sound_credit if self.chord_by_sound else 0.0
             elif onset is None:
                 return 0.0            # sem batida, o acorde não vale
             else:

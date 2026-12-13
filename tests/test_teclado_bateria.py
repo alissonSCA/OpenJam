@@ -315,13 +315,42 @@ def test_acorde_certo_errado_e_sem_batida():
     assert min(read) > 0.95, read
     # cada nota do acorde: soou (para pintar a tablatura)
     assert all(sc.chord_note_ok(n) for n in s.voices[0].notes)
-    # acorde errado: a LEITURA cai bem ("não precisa ficar bom"), mas por enquanto não entra
-    # na nota — o acorde vale pela batida no tempo
+    # acorde errado: a leitura cai e entra na nota (PluckScorer.score_chords)
     wrong, wread, _, _ = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
     assert np.mean(wread) < 0.35, wread
-    assert min(wrong) > 0.95, wrong
+    assert np.mean(wrong) < 0.35, wrong
     none, _, _, _ = run(E, [None] * len(E))      # sem batida: nada
     assert max(none) == 0.0, none
+
+
+def test_acorde_pelo_som_sem_palhetada():
+    """O detector de palhetadas pode perder a batida (batida lenta, acorde anterior soando):
+    o acorde ainda vale pelo som na hora escrita — o certo vale, o errado e o anterior deixado
+    soando não."""
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+
+    def run(expected, played):
+        s, x = _strum_song(expected, played)
+        app = App(s, FileInput(x, SR), latency=0.0, engine=AudioEngine(SR, "null"),
+                  instrument="guitarra")
+        app.singers[0].onset_tracker.update = lambda buf, t: []     # nenhuma palhetada
+        app.clock.running = True
+        t = 0.0
+        while t < s.duration + 0.5:
+            app.update(t); t += 1 / 60
+        sc = app.scorers[0]
+        return [sc.note_accuracy(n) or 0.0 for n in s.voices[0].notes if n.scored]
+
+    E = ["Em", "Am", "C", "G", "D", "E", "A", "Dm"]
+    ok = run(E, E)
+    assert min(ok) > 0.95, ok
+    wrong = run(E, ["G", "C", "Am", "Em", "A", "Em", "D", "D"])
+    assert np.mean(wrong) < 0.35, wrong
+    # só o 1º acorde tocado, os outros ficam só soando: não valem
+    ring = run(["Em", "Em", "Am"], ["Em", None, None])
+    assert ring[0] > 0.95 and max(ring[1:]) == 0.0, ring
 
 
 def test_desenhos_da_bateria():

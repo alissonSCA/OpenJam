@@ -1467,9 +1467,8 @@ class App(MidiViews):
         acc = sc.chord_reading(top_n) if hasattr(sc, "chord_reading") else None
         if acc is not None:
             col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3))
-            # leitura em teste: mostra, mas não entra na nota (guitar.PluckScorer.score_chords)
-            word = ("leitura: soou" if acc >= 0.8 else
-                    "leitura: faltou nota" if acc >= 0.3 else "leitura: outro acorde?")
+            word = ("soou" if acc >= 0.8 else
+                    "faltou nota" if acc >= 0.3 else "outro acorde?")
             s.blit(self.font_small.render(word, True, col), (px, top + 300))
 
     def _draw_results(self):

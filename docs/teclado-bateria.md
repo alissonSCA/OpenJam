@@ -156,13 +156,32 @@ logo depois dela, a **energia nova** do espectro (agora − antes da batida, com
    presença cai (tocou C no lugar de Am);
 3. só conta de ~0,1 s depois da batida em diante (antes disso o quadro de 4096 amostras
    ainda tem o clique da palheta e o acorde anterior); vale a **mediana** dos quadros;
-4. nota do acorde = presença ÷ 0,6 (60% já é nota cheia) × tempo da batida; sem batida
-   detectada, 0. Cada nota da tablatura fica verde (soou) ou laranja (não soou).
+4. nota do acorde = presença ÷ 0,6 (60% já é nota cheia) × tempo da batida
+   (`PluckScorer.score_chords`). Cada nota da tablatura fica verde (soou) ou laranja (não soou);
+5. **sem palhetada detectada, vale pelo som** (`chord_by_sound`): a mesma conferência, com o
+   espectro de 0,15 s antes da hora escrita como "antes" e os quadros de ~0,1 a ~0,45 s
+   depois dela. O acorde novo é energia nova mesmo que o detector de batidas o perca; o
+   acorde anterior deixado soando não é (só decai) e não conta. Nota = presença ÷ 0,6 ×
+   `chord_sound_credit` (1,0: não se sabe a hora da batida). Só vale quando nenhuma
+   palhetada caiu na janela da nota — havendo, conta a palhetada (com o tempo dela).
 
 Com acordes sintetizados (`tests/test_teclado_bateria.py`): os 8 acordes abertos certos dão
 nota cheia (também com batida espalhada de 35 ms e o acorde anterior soando); 16 trocas
 erradas dão média ~0,15 — erros que sobram: Em × E e C × Em (diferem numa nota só); sem
-batida, 0. É o limite desta versão; falta medir com guitarra de verdade.
+batida, 0. Sem nenhuma palhetada detectada (detector desligado no teste), pelo som: certos
+cheios, errados ~0,15.
+
+**Com guitarra de verdade** (dez/2026, `ferramentas/testar_acordes.py`, DI na HD-II):
+
+- a leitura "aleatória" era a **entrada saturando** (pico −0,7 dBFS, lado negativo cortado):
+  a saturação inventa notas (Fá, Fá♯, Dó num Em). Com ganho certo, 31 batidas (Am e A
+  certos; G, Em, E, D e A/Am no lugar): **certos 100%, errados 0%**, fortes e fracas — por
+  isso o acorde voltou a valer pela leitura. Pelo som só, sem palhetadas: 30 de 31 iguais,
+  também com a batida 50–100 ms adiantada ou atrasada;
+- caso apertado: **Am × A** (só o Dó/Dó♯): o A errado ficou com razão 0,82–0,83 (corte
+  0,85); um Am certo caiu a 0,92;
+- o ✓ por corda quase não informa (≈98% ✓ mesmo com o acorde errado: os harmônicos de uma
+  corda cobrem as notas das outras); quem separa os acordes é o castigo do croma.
 
 **Exercícios** (pacote de guitarra): Em–Am e G–C–D em mínimas (Iniciante); E–A–D em
 semínimas e o blues de 12 com A7/D7/E7 (Intermediário).
@@ -171,5 +190,7 @@ semínimas e o blues de 12 com A7/D7/E7 (Intermediário).
 
 Modo espera no teclado; dinâmica (acentos, notas-fantasma) e chimbal aberto/fechado
 separados na bateria; teclado e bateria pelo microfone; acordes do MusicXML no teclado;
-calibrar a conferência de acordes com gravações reais; ritmo de batida (etapa 4 da guitarra);
+acordes: medir os pares parecidos (E × Em, C × Am, G × D) e as sétimas, refazer o verde/laranja
+por corda (hoje sai quase sempre verde; a leitura experimental da bancada é candidata);
+ritmo de batida (etapa 4 da guitarra);
 cifras em texto (ChordPro / estilo Cifra Club).
