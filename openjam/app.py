@@ -454,7 +454,15 @@ class App(MidiViews):
                     tb = "pluck" if v.instrument in ("guitarra", "baixo") else "soft"
                     cache[i] = synth_voice(v, self.song.duration, self.engine.sr, amp=0.12,
                                            timbre=tb)
-            mix = cache[i].copy() if mix is None else mix + cache[i]
+            # bateria e trilhas melódicas saem com caudas de tamanhos diferentes: soma
+            # no tamanho da maior
+            x = cache[i]
+            if mix is None:
+                mix = x.copy()
+            else:
+                if len(x) > len(mix):
+                    mix = np.concatenate([mix, np.zeros(len(x) - len(mix), mix.dtype)])
+                mix[:len(x)] += x
         self.engine.remove_kind("acompanhamento")
         if mix is not None:
             self.engine.add(Track("Banda (sintetizada)", mix, 1.0, kind="acompanhamento"))

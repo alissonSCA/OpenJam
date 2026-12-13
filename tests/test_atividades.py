@@ -866,3 +866,25 @@ def test_tracos_do_dicebear(st):
     finally:
         T._ok = None
         AV._cache.clear()
+
+
+def test_atividade_de_baixo(st):
+    """Baixo nas atividades: partitura com a trilha de baixo; exercício novo ainda não."""
+    d = tempfile.mkdtemp()
+    _atividade(d, items='''
+[[item]]
+tipo = "musica"
+titulo = "Ode no baixo"
+arquivo = "musicas/ode.mid"
+''')
+    path = os.path.join(d, A.MANIFEST)
+    txt = open(path, encoding="utf-8").read().replace('instrumento = "guitarra"',
+                                                       'instrumento = "baixo"')
+    open(path, "w", encoding="utf-8").write(txt)
+    act = A.load(d)
+    assert act.items[0].instrument == "baixo"
+    assert act.for_instrument("baixo") and not act.for_instrument("guitarra")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('\n[[item]]\ntipo = "exercicio"\nforma = { 4 = [5, 8], 3 = [5, 7] }\n')
+    with pytest.raises(A.ActivityError, match="no baixo"):
+        A.load(d)

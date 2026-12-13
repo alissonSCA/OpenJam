@@ -57,7 +57,9 @@ ALLOWED_EXT = SCORE_EXT + AUDIO_EXT + (".pdf", ".lrc", ".toml", ".png", ".jpg", 
 MAX_FILES = 300
 MAX_BYTES = 500 * 1024 * 1024
 DEFAULT_META = 70
-INSTRUMENTS = {"guitarra": "Guitarra", "voz": "Canto", "teclado": "Teclado", "bateria": "Bateria"}
+INSTRUMENTS = {"guitarra": "Guitarra", "voz": "Canto", "baixo": "Baixo", "teclado": "Teclado",
+               "bateria": "Bateria"}
+_INST_LIST = "voz, guitarra, baixo, teclado ou bateria"
 ACTIVITY_COLOR = (120, 200, 255)
 
 FIGURAS = {"semibreve": 4, "minima": 2, "mínima": 2, "seminima": 1, "semínima": 1,
@@ -586,7 +588,10 @@ def make_exercise(sp: dict, where: str, default_instrument: str) -> Exercise:
     if inst in ("teclado", "bateria"):
         raise ActivityError(f"{where}: no {inst}, por enquanto, use um exercício do OpenJam "
                             f"pelo id (lista: python -m openjam --exercicios)")
-    raise ActivityError(f"{where}: instrumento deve ser guitarra, voz, teclado ou bateria")
+    if inst == "baixo":
+        raise ActivityError(f"{where}: no baixo, por enquanto, use uma partitura "
+                            f"(tipo = \"musica\", ex.: um .gp5 com a trilha de baixo)")
+    raise ActivityError(f"{where}: instrumento deve ser {_INST_LIST}")
 
 
 # -------------------------------------------------------------- manifesto
@@ -607,7 +612,7 @@ def load(folder: str, imported: float = 0.0, check_files: bool = True) -> Activi
         errors.append("falta o titulo da atividade")
     instrument = str(data.get("instrumento", "")).lower().replace("canto", "voz")
     if instrument and instrument not in INSTRUMENTS:
-        errors.append(f"instrumento “{instrument}” — use guitarra ou voz")
+        errors.append(f"instrumento “{instrument}” — use {_INST_LIST}")
     due = data.get("prazo")
     if isinstance(due, str):
         try:
@@ -708,7 +713,7 @@ def _check_item(item: Item, where: str, check_files: bool) -> None:
                 raise ActivityError(f"{where}: bpm deve estar entre 30 e 260")
             inst = sp.get("instrumento") or item.activity.instrument
             if inst and inst not in INSTRUMENTS:
-                raise ActivityError(f"{where}: instrumento deve ser guitarra, voz, teclado ou bateria")
+                raise ActivityError(f"{where}: instrumento deve ser {_INST_LIST}")
     elif item.kind == "exercicio":
         item.exercise = make_exercise(sp, where, item.activity.instrument or "guitarra")
         # gera as notas de verdade (pega forma/graus impossíveis), sem o áudio do acompanhamento
@@ -1241,7 +1246,7 @@ TEMPLATE = '''# Atividade do OpenJam — edite e empacote com:
 
 titulo = "Semana 3 — pentatônica"
 professor = "Seu nome"
-instrumento = "guitarra"          # guitarra ou voz (cada item pode trocar)
+instrumento = "guitarra"          # voz, guitarra, baixo, teclado ou bateria (cada item pode trocar)
 prazo = 2026-12-20                # opcional
 descricao = "Foco na palhetada alternada."
 # exigencia = "intermediario"     # opcional: fixa a régua da pontuação para todos os itens

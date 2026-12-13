@@ -47,22 +47,23 @@ valor errado.
 
 ### O que cada instrumento aceita
 
-Instrumentos válidos em atividades: `"voz"` (canto), `"guitarra"`, `"teclado"`, `"bateria"`.
+Instrumentos válidos em atividades: `"voz"` (canto), `"guitarra"`, `"baixo"`, `"teclado"`, `"bateria"`.
 
-| item | voz | guitarra | teclado | bateria |
-|---|---|---|---|---|
-| `texto`, `video`, `pdf` | ✔ | ✔ | ✔ | ✔ |
-| exercício pronto (`id`) | ✔ `v-…` | ✔ `g-…` | ✔ `k-…` | ✔ `d-…` |
-| exercício novo: forma ou riff (`forma`/`notas`) | — | ✔ | — | — |
-| exercício novo: vocalise (`graus`/`semitons`) | ✔ | — | — | — |
-| música/partitura (`tipo = "musica"`) | ✔ | ✔ | ✔ | ✔ |
+| item | voz | guitarra | baixo | teclado | bateria |
+|---|---|---|---|---|---|
+| `texto`, `video`, `pdf` | ✔ | ✔ | ✔ | ✔ | ✔ |
+| exercício pronto (`id`) | ✔ `v-…` | ✔ `g-…` | — | ✔ `k-…` | ✔ `d-…` |
+| exercício novo: forma ou riff (`forma`/`notas`) | — | ✔ | — | — | — |
+| exercício novo: vocalise (`graus`/`semitons`) | ✔ | — | — | — | — |
+| música/partitura (`tipo = "musica"`) | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+No **baixo**, todo exercício é uma partitura (`tipo = "musica"`, ex.: um `.gp5` com a trilha
+de baixo) — ainda não há exercício pronto nem exercício novo de baixo.
 
 ### O que ainda não existe (não use)
 
-- **Baixo** em atividades (o baixo existe no programa, mas não em `atividade.toml`). Se pedirem,
-  use um item `musica` com a partitura e diga ao professor que, por enquanto, o aluno de baixo
-  abre o arquivo pelo menu (aba Tocar).
-- Exercício **novo** de teclado ou bateria — só os prontos, pelo `id`.
+- Exercício **novo** de baixo, teclado ou bateria (no teclado e na bateria, só os prontos, pelo
+  `id`; no baixo, só partituras).
 - `graus` na guitarra (só no canto); `forma`/`notas` no canto.
 - Vários instrumentos num item: `instrumento` é **um nome**, nunca uma lista nem `"todos"`.
 - Filtrar itens por instrumento: o aluno vê **todos** os itens da atividade. Para a turma
@@ -76,7 +77,7 @@ Instrumentos válidos em atividades: `"voz"` (canto), `"guitarra"`, `"teclado"`,
 ```toml
 titulo = "Semana 4 — blues"     # obrigatório
 professor = "Nome"              # opcional
-instrumento = "guitarra"        # padrão dos itens: voz | guitarra | teclado | bateria
+instrumento = "guitarra"        # padrão dos itens: voz | guitarra | baixo | teclado | bateria
 prazo = 2026-12-18              # opcional; data TOML sem aspas, AAAA-MM-DD
 descricao = "Texto curto para o aluno."   # opcional
 meta = 70                       # opcional; nota 0–100 para concluir cada exercício/música
@@ -302,7 +303,7 @@ bpm = 90
 tipo = "musica"
 titulo = "Turnaround em Mi"
 arquivo = "musicas/turnaround.gp"   # .gp .gp3 .gp4 .gp5 .gpx | .musicxml .mxl .xml | .mid .midi | .txt (UltraStar) | .wav .mp3 .ogg .flac | .zip de faixas
-trilha = 2                          # opcional: qual trilha/voz o aluno toca (1, 2, …)
+trilha = 2                          # qual trilha/voz o aluno toca (1, 2, …): a do instrumento dele
 andamento = 0.7                     # opcional: fração da velocidade (0.25–2.0)
 # bpm = 70                          # alternativa a andamento (se a partitura informa o andamento)
 meta = 70
@@ -376,8 +377,8 @@ sequência: `[1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 8]`.
 
 - [ ] Um único bloco TOML; `titulo` no cabeçalho; pelo menos um `[[item]]`.
 - [ ] Cada item tem `tipo` = `texto`, `video`, `pdf`, `exercicio` ou `musica`.
-- [ ] `instrumento` é **um** de `voz`, `guitarra`, `teclado`, `bateria` (nada de baixo, listas ou
-      `"todos"`).
+- [ ] `instrumento` é **um** de `voz`, `guitarra`, `baixo`, `teclado`, `bateria` (nada de listas
+      ou `"todos"`).
 - [ ] `prazo` como data sem aspas (`2026-12-18`); `meta` inteiro 0–100.
 - [ ] Exercício pronto: `id` da lista e do instrumento do item.
 - [ ] Exercício novo só na guitarra (`forma`/`notas`) ou no canto (`graus`/`semitons`).

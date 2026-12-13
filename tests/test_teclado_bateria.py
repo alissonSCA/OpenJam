@@ -470,3 +470,23 @@ def test_midi_direto_pelo_alsa(tmp_path):
     inp.stop(); os.close(w)
     assert [(e.note, e.vel) for e in got] == [(38, 80), (43, 70)]
     assert inp.name == "AROMA DDRUM (hw:0,0)"
+
+
+def test_banda_sintetizada_com_bateria_e_outras_trilhas():
+    """Guitarra/teclado sobre uma partitura com bateria + outras trilhas: a banda soma
+    áudios de tamanhos diferentes (a bateria tem cauda maior) sem travar."""
+    from openjam.app import App
+    from openjam.audio_io import FileInput
+    from openjam.engine import AudioEngine
+    from openjam.midi_in import ScriptedInput
+    notes = [Note(1.0 + 0.5 * k, 1.4 + 0.5 * k, 52 + k % 5) for k in range(8)]
+    for inst in ("guitarra", "teclado", "baixo"):
+        s = Song("banda", voices=[Voice("Eu", list(notes), instrument=inst),
+                           Voice("Baixo", [Note(1.0, 4.0, 40)], instrument="baixo"),
+                           Voice("Cordas", [Note(1.0, 4.0, 64)], instrument="outro"),
+                           Voice("Bateria", [Note(1.0 + 0.5 * k, 1.1 + 0.5 * k, 36)
+                                             for k in range(8)], instrument="bateria")])
+        inp = (ScriptedInput([]) if inst == "teclado"
+               else FileInput(np.zeros(SR, np.float32), SR))
+        app = App(s, inp, latency=0.0, engine=AudioEngine(SR, "null"), instrument=inst)
+        assert any(t.kind == "acompanhamento" for t in app.engine.tracks)
