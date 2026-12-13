@@ -138,6 +138,17 @@ vira ataque (o Si3 solto na 08) — a nota recebe 0,5 como "ligado". Baixar o li
 pega esse caso mas cria ataques falsos no palm mute e nas notas repetidas; fica para depois
 (detecção de ataque por nota esperada, no mesmo espírito do verify_expected).
 
+**Batida lenta (dez/2026).** Numa batida de acorde a palheta passa pelas cordas em 50–100 ms
+e o acorde anterior ainda soa: a energia sobe 7–12 dB no todo, mas nunca 9 dB num bloco só.
+Numa gravação de batidas seguidas o detector achava 29 de 62. Agora (`OnsetTracker.slow_db`,
+só na guitarra) também vale a subida lenta: os agudos (média de 3 blocos) contra o MÍNIMO de
+~17–90 ms antes passam de 7 dB e são o pico da vizinhança; a batida fica no começo da subida e
+precisa de 0,2 s da anterior (uma batida lenta não vira duas). Resultado: 49 de 62, sem mudar
+nada nas gravações de notas soltas (01–04, 06), no silêncio (07) nem no tempo (desvio mediano
+0 ms); nos ligados (05), 11 ataques em vez de 9. Medido: na subida lenta, as batidas têm
+mediana 12 dB; fora delas, até ~6 dB. Os acordes que ainda escapam valem pelo som (ver
+[teclado-bateria.md](teclado-bateria.md#guitarra-acordes-chordspy-guitarchord_presence)).
+
 Observações para depois: as notas saem sistematicamente +5 a +12 cents no ataque (palhetada forte;
 normal) e até +40 cents nas casas altas das cordas graves e nos ligados com força — perto da
 tolerância de 50 cents. Ruídos sem altura ("?") aparecem ao mexer a mão; não pontuam.
