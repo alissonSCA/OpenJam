@@ -218,7 +218,7 @@ entrada 2**. No modo solo o OpenJam escuta o canal 1 (mude com `--canais 2`).
 | Formato | Extensões | Vozes | Letra | Observações |
 |---|---|---|---|---|
 | **UltraStar** | `.txt` | P1/P2 (duetos) | ✔ sílabas | Padrão aberto de karaokê; milhares de músicas na comunidade. Toca o `#MP3` da mesma pasta. |
-| **MusicXML** | `.musicxml` `.xml` `.mxl` | cada parte e cada `<voice>` | ✔ sílabas | Exportado por MuseScore, Finale, Sibelius, Dorico. Ideal para coral. |
+| **MusicXML** | `.musicxml` `.xml` `.mxl` | canto: cada parte e cada `<voice>`; instrumentos: cada parte (bateria por último) | ✔ sílabas | Exportado por MuseScore, Finale, Sibelius, Dorico, TuxGuitar, Guitar Pro — e pelo [editor do professor](../ferramentas/editor_partituras/README.md). Ideal para coral. O tipo da parte (voz, guitarra, baixo, teclado, bateria) vem do timbre, da tablatura e do nome; guitarra/baixo trazem corda, casa e afinação; teclado com duas pautas = mão direita/esquerda. |
 | **MIDI** | `.mid` `.midi` | cada trilha/canal | ✔ (eventos *lyrics*) | Canal 10 (percussão) vira a voz "Bateria"; pianos/órgãos viram teclado. |
 | **Guitar Pro** | `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | cada trilha (bateria por último) | — | Tablatura com corda/casa do arquivo, ritornelos, andamento, ligados, bends. Ver [Guitarra](#guitarra). |
 | **Áudio** | `.wav` `.mp3` `.flac` `.ogg` | 1 (melodia extraída) | — | Só gravações **monofônicas** (voz a cappella, instrumento solo). |

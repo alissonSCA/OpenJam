@@ -8,6 +8,24 @@ verdade. Os resultados das medições (gravações, tabelas, gráficos) vão par
 
 Rode da raiz do repositório:
 
+## `editor_partituras.py` — o professor escreve as músicas e os exercícios
+
+![editor](../exemplos/preview_editor_partituras.png)
+
+Editor no navegador (roda no seu computador) para **voz, guitarra, baixo, teclado e bateria**:
+piano-roll para voz e teclado, tablatura para guitarra e baixo, pistas para a bateria. Grava em
+**MusicXML** (que o OpenJam, o MuseScore e o Guitar Pro abrem). Com as faixas do Moises, a
+partitura cai no tempo da gravação pelo **metrônomo** e é salva dentro do zip; a letra `.lrc`
+é importada e encaixada na faixa de voz.
+
+```bash
+python ferramentas/editor_partituras.py                                # música nova
+python ferramentas/editor_partituras.py exemplos/exercicio_editor.musicxml
+python ferramentas/editor_partituras.py "Musica - faixas.zip"
+```
+
+Manual completo: [`editor_partituras/README.md`](editor_partituras/README.md).
+
 ## `sincronizar.py` — faixas do Moises + partitura + letra, no lugar certo
 
 ![sincronizar](../exemplos/preview_sincronizar.png)

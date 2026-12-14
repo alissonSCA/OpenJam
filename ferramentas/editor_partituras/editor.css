@@ -1,0 +1,92 @@
+:root {
+  --fundo: #14161c; --painel: #1c1f27; --painel2: #242833; --linha: #2e3340;
+  --texto: #e6e8ee; --apagado: #9aa1b2; --acento: #ffb547; --acento2: #4fc3f7;
+  --bom: #6fdc8c; --ruim: #ff6b6b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto);
+  font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+button, input, select { font: inherit; color: var(--texto); }
+button { background: var(--painel2); border: 1px solid var(--linha); border-radius: 7px;
+  padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: #4a5164; background: #2b303c; }
+button.forte { background: #3a2f17; border-color: #6b5320; color: #ffd38a; }
+button.forte:hover { background: #4a3a1a; }
+button.tocar { min-width: 6.5em; background: #18331f; border-color: #2f6b3e; color: #a6f0b8; }
+button.ativo { background: #3d3420; border-color: var(--acento); color: #ffe0a8; }
+input, select { background: #11131a; border: 1px solid var(--linha); border-radius: 6px; padding: 4px 6px; }
+input:focus, select:focus { outline: 1px solid var(--acento2); }
+label { color: var(--apagado); display: inline-flex; gap: 5px; align-items: center; }
+label.chk { cursor: pointer; }
+
+#topo { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 8px 12px;
+  background: var(--painel); border-bottom: 1px solid var(--linha); }
+.marca { font-size: 18px; letter-spacing: .5px; }
+.marca b { color: var(--acento); }
+.marca span { color: var(--apagado); font-size: 13px; margin-left: 4px; }
+.grupo { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.campos label { font-size: 13px; }
+
+#meio { display: flex; flex: 1; min-height: 0; }
+#lado { width: 290px; min-width: 250px; background: var(--painel); border-right: 1px solid var(--linha);
+  overflow-y: auto; padding: 4px 10px 20px; }
+#lado h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--apagado);
+  margin: 14px 0 6px; }
+#trilhas { list-style: none; margin: 0; padding: 0; }
+#trilhas li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-bottom: 4px;
+  border-radius: 8px; background: var(--painel2); border: 1px solid transparent; cursor: pointer; }
+#trilhas li.sel { border-color: var(--acento); background: #2d2a22; }
+#trilhas li .cor { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+#trilhas li .nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#trilhas li .qtd { color: var(--apagado); font-size: 12px; }
+#trilhas li button { padding: 1px 6px; font-size: 12px; }
+#trilhas li button.mudo { opacity: .45; }
+.add { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+.add span { color: var(--apagado); font-size: 12px; width: 100%; }
+.add button { font-size: 12px; padding: 3px 7px; }
+#props { background: #181b22; border: 1px solid var(--linha); border-radius: 8px; padding: 8px;
+  display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+#props label { justify-content: space-between; }
+#props input, #props select { width: 160px; }
+.caixa { display: flex; flex-direction: column; gap: 6px; }
+.caixa .linha { display: flex; gap: 6px; align-items: center; }
+.faixa { display: grid; grid-template-columns: 22px 1fr 70px; gap: 6px; align-items: center; font-size: 13px; }
+.faixa input[type=range] { width: 70px; }
+.dica { color: var(--apagado); font-size: 12.5px; margin: 2px 0; }
+.dica b { color: var(--texto); }
+.info { font-size: 12.5px; color: #cfd5e2; background: #181b22; border-radius: 6px; padding: 6px 8px; }
+
+#area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#ferramentas { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 6px 10px;
+  border-bottom: 1px solid var(--linha); background: #181a21; }
+#figuras button { display: inline-flex; flex-direction: column; align-items: center; line-height: 1;
+  padding: 3px 8px; font-size: 19px; min-width: 58px; }
+#figuras button small { font-size: 10px; color: var(--apagado); margin-top: 2px; }
+#figuras button.ativo small { color: #ffe0a8; }
+.rot { color: var(--apagado); font-size: 13px; }
+#status { margin-left: auto; color: var(--apagado); font-size: 13px; }
+#tela { position: relative; flex: 1; min-height: 0; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+#silaba { position: absolute; display: none; z-index: 5; padding: 1px 4px; font-size: 13px;
+  border: 1px solid var(--acento); background: #0e1016; border-radius: 4px; width: 90px; }
+#dicas { padding: 6px 12px; font-size: 12.5px; color: var(--apagado); background: var(--painel);
+  border-top: 1px solid var(--linha); min-height: 30px; }
+#dicas kbd { background: #2a2f3b; border: 1px solid #3a4050; border-radius: 4px; padding: 0 4px;
+  font: 11.5px ui-monospace, monospace; color: var(--texto); }
+
+#modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex;
+  align-items: center; justify-content: center; z-index: 20; }
+#modal.oculto, #aviso.oculto { display: none; }
+.janela { background: var(--painel); border: 1px solid var(--linha); border-radius: 12px; padding: 16px 18px;
+  width: min(640px, 92vw); max-height: 86vh; overflow: auto; }
+.janela h2 { margin: 0 0 10px; font-size: 17px; }
+.janela textarea { width: 100%; height: 220px; background: #11131a; color: var(--texto);
+  border: 1px solid var(--linha); border-radius: 8px; padding: 8px; font: 14px/1.5 system-ui, sans-serif; }
+.janela input[type=text] { width: 100%; }
+.janela p { color: var(--apagado); margin: 6px 0; }
+.botoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+#aviso { position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); background: #2a2f3b;
+  border: 1px solid #4a5164; color: var(--texto); padding: 8px 16px; border-radius: 9px; z-index: 30;
+  max-width: 80vw; box-shadow: 0 6px 30px rgba(0,0,0,.4); }
+#aviso.erro { background: #3b1f22; border-color: #7a3036; }

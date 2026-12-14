@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>OpenJam — editor de partituras</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="editor.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header id="topo">
+  <div class="marca">Open<b>Jam</b> <span>editor</span></div>
+  <div class="grupo">
+    <button id="b-novo" title="Começar uma música nova">Novo</button>
+    <button id="b-abrir" title="Abrir uma partitura (.musicxml, Guitar Pro, MIDI) ou o zip de faixas do Moises">Abrir…</button>
+    <button id="b-pasta" title="Abrir uma pasta de faixas separadas">Pasta de faixas…</button>
+    <button id="b-salvar" class="forte" title="Salvar (Ctrl+S)">Salvar</button>
+    <button id="b-como" title="Salvar uma cópia em .musicxml">Salvar cópia…</button>
+  </div>
+  <div class="grupo campos">
+    <label>Título <input id="f-titulo" size="18"></label>
+    <label>Artista <input id="f-artista" size="12"></label>
+    <label title="Andamento: semínimas (♩) por minuto">Andamento <input id="f-bpm" type="number" min="20" max="300" step="1" style="width:4.2em"></label>
+    <label>Compasso <select id="f-compasso">
+      <option value="2/4">2/4</option><option value="3/4">3/4</option><option value="4/4">4/4</option>
+      <option value="5/4">5/4</option><option value="6/8">6/8</option><option value="12/8">12/8</option>
+    </select></label>
+    <label title="Quantos compassos a música tem">Compassos <input id="f-compassos" type="number" min="1" max="999" style="width:3.6em"></label>
+  </div>
+  <div class="grupo">
+    <button id="b-tocar" class="tocar" title="Tocar / parar (Espaço)">▶ Tocar</button>
+    <label class="chk" title="Clique do metrônomo ao tocar"><input type="checkbox" id="f-metro"> Metrônomo</label>
+    <button id="b-testar" class="forte" title="Salva e abre no OpenJam, no instrumento desta trilha">Testar no OpenJam</button>
+  </div>
+</header>
+
+<div id="meio">
+  <aside id="lado">
+    <h3>Trilhas</h3>
+    <ul id="trilhas"></ul>
+    <div class="add">
+      <span>Adicionar:</span>
+      <button data-add="voz">🎤 Voz</button>
+      <button data-add="guitarra">🎸 Guitarra</button>
+      <button data-add="baixo">🎸 Baixo</button>
+      <button data-add="teclado">🎹 Teclado</button>
+      <button data-add="bateria">🥁 Bateria</button>
+    </div>
+    <div id="props"></div>
+
+    <h3>Letra</h3>
+    <div class="caixa">
+      <button id="b-letra" title="Importar uma letra sincronizada (.lrc, ou o YAML/JSON do LRCLIB)">Importar letra .lrc…</button>
+      <button id="b-colar" title="Colar o texto da letra e espalhar pelas notas da voz">Escrever / colar letra…</button>
+    </div>
+
+    <h3>Faixas gravadas</h3>
+    <div id="faixas" class="caixa">
+      <p class="dica">Abra o zip (ou a pasta) que o <b>Moises</b> exporta para escrever por cima da gravação:
+      a partitura fica no tempo da música e é salva dentro do pacote.</p>
+    </div>
+  </aside>
+
+  <main id="area">
+    <div id="ferramentas">
+      <div class="grupo" id="figuras">
+        <span class="rot">Figura:</span>
+        <button data-fig="96" title="Semibreve (4 tempos)">𝅝<small>semibreve</small></button>
+        <button data-fig="48" title="Mínima (2 tempos)">𝅗𝅥<small>mínima</small></button>
+        <button data-fig="24" title="Semínima (1 tempo)">♩<small>semínima</small></button>
+        <button data-fig="12" title="Colcheia (½ tempo)">♪<small>colcheia</small></button>
+        <button data-fig="6" title="Semicolcheia (¼ de tempo)">𝅘𝅥𝅯<small>semicolcheia</small></button>
+        <button data-fig="8" title="Colcheia de tercina (3 por tempo)">³<small>tercina</small></button>
+      </div>
+      <div class="grupo">
+        <button id="b-zoom-" title="Diminuir (Ctrl+roda)">−</button>
+        <button id="b-zoom+" title="Aumentar (Ctrl+roda)">+</button>
+      </div>
+      <div class="grupo">
+        <button id="b-desfazer" title="Desfazer (Ctrl+Z)">↶</button>
+        <button id="b-refazer" title="Refazer (Ctrl+Y)">↷</button>
+        <button id="b-duplicar" title="Repetir a seleção logo depois dela (Ctrl+D)">Repetir seleção</button>
+      </div>
+      <div id="status"></div>
+    </div>
+    <div id="tela"><canvas id="cv"></canvas><input id="silaba" autocomplete="off" spellcheck="false"></div>
+    <footer id="dicas"></footer>
+  </main>
+</div>
+
+<div id="modal" class="oculto">
+  <div class="janela">
+    <h2 id="m-titulo"></h2>
+    <div id="m-corpo"></div>
+    <div class="botoes"><button id="m-cancelar">Cancelar</button><button id="m-ok" class="forte">OK</button></div>
+  </div>
+</div>
+<div id="aviso" class="oculto"></div>
+<script src="editor.js"></script>
+</body>
+</html>

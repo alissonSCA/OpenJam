@@ -51,6 +51,7 @@ Abre UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3 e pastas/zips de
 
 - [**Manual**](docs/manual.md) — teclas, formatos, faixas, letra, cada instrumento, arquitetura e testes
 - [Atividades do professor](docs/atividades.md) — e o [guia para gerar atividades com IA](docs/guia-atividades-para-ia.md)
+- [**Editor de partituras do professor**](ferramentas/editor_partituras/README.md) — escreva exercícios e músicas (voz, guitarra, baixo, teclado, bateria) em MusicXML, por cima das faixas do Moises
 - [Estudar](docs/estudar.md) · [Turma](docs/turma.md) · [Avatar](docs/avatar.md)
 - [Guitarra](docs/guitarra.md) · [Baixo](docs/baixo.md) · [Teclado e bateria](docs/teclado-bateria.md) · [Detecção](docs/deteccao.md)
 - [Gerar os instaladores](packaging/README.md) · [Ferramentas](ferramentas/README.md)
