@@ -881,6 +881,25 @@ function pickWave() {
     A.onda[kind] = i >= 0 ? i : -1;
   }
 }
+// A sincronia salva no pacote só vale se cobrir a música; uma que cobre um pedacinho (ex.: um
+// ajuste automático que falhou) jogaria o compasso 1 para fora da gravação.
+function checkSavedSync() {
+  const pts = A.pontos;
+  if (!pts || !pts.length) return "";
+  const dur = Math.max(0, ...A.faixas.map((f) => (f.atraso || 0) + (f.duracao || 0)));
+  const ref = A.batidas.length >= 2 ? A.batidas[A.batidas.length - 1][0] - A.batidas[0][0] : dur;
+  const span = pts[pts.length - 1][1] - pts[0][1];
+  ANCH = pts;
+  const start = lin(0, 0, 1);              // onde o compasso 1 cai na gravação
+  if (span >= 0.6 * ref && start > -5 && start < dur) return "";
+  A.pontos = null;
+  A.syncDropped = true;
+  const onde = A.batidas.length >= 2 ? (A.fonte === "metronomo" ? "a grade do metrônomo" : "a grade da bateria")
+                                      : "o andamento ♩";
+  return `A sincronia salva no pacote só cobria ${Math.round(span)} s dos ${Math.round(ref)} s da gravação `
+       + `(o compasso 1 cairia em ${start.toFixed(0)} s). Passei a usar ${onde}: confira ouvindo `
+       + `(◀ ▶ em “Compasso 1 começa no clique”) e salve para corrigir o pacote.`;
+}
 function gridFromClicks(setTempo) {
   const b = A.batidas;
   A.k0 = Math.max(0, b.findIndex((x) => x[1]));
@@ -1164,6 +1183,7 @@ function load(info) {
     A.pontos = info.pontos || null;
     const novo = !info.partitura && !info.partitura_outra;
     gridFromClicks(novo);
+    info.aviso = info.aviso || checkSavedSync();
     pickWave();
     $("f-metro").checked = false;      // a gravação já tem o ritmo; o clique liga aqui
   } else {
@@ -1174,6 +1194,7 @@ function load(info) {
   }
   refreshMap();
   cur = 0; sel.clear(); undoStack = []; redoStack = []; dirty = false;
+  if (A.syncDropped) dirty = true;      // a grade mudou: salvar corrige o pacote
   scrollX = 0; playQ = 0;
   extendBars();
   if (track() && mode(track()) === "piano") centerPiano(track());
@@ -1318,7 +1339,7 @@ function toast(msg, erro) {
   const a = $("aviso");
   a.textContent = msg; a.className = erro ? "erro" : "";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => a.classList.add("oculto"), erro ? 7000 : 4500);
+  toastTimer = setTimeout(() => a.classList.add("oculto"), Math.max(erro ? 7000 : 4500, msg.length * 60));
 }
 
 // ------------------------------------------------------------------ início
