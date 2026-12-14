@@ -515,7 +515,11 @@ function extendBars() {
 
 // ------------------------------------------------------------------ teclado
 document.addEventListener("keydown", (e) => {
-  const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  // só os campos de digitar ficam com as teclas; caixinhas, controles de volume e botões não
+  // (senão o Espaço desligava a faixa clicada por último em vez de tocar)
+  const el = document.activeElement;
+  const inField = el.tagName === "TEXTAREA" || el.tagName === "SELECT"
+    || (el.tagName === "INPUT" && !["checkbox", "range", "button", "radio"].includes(el.type));
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); save(false); return; }
   if (!$("modal").classList.contains("oculto")) {
@@ -749,26 +753,35 @@ function preview(tr, n) {
 }
 function clickStem() { return A.faixas.findIndex((f) => f.tipo === "metronomo"); }
 
-function play() {
+function stemOn(i) { return i === clickStem() ? $("f-metro").checked : A.ouvir[i]; }
+function startStem(i) {
+  // começa a faixa i no ponto certo da reprodução em curso
+  const p = playing, f = A.faixas[i];
+  if (!p || !A.buf[i] || !stemOn(i) || p.started.has(i)) return;
+  const s = AC.createBufferSource(), gn = AC.createGain();
+  s.buffer = A.buf[i]; gn.gain.value = A.vol[i];
+  s.connect(gn); gn.connect(master);
+  const now = Math.max(AC.currentTime + 0.02, p.t0);
+  const off = p.startA + (now - p.t0) - (f.atraso || 0);
+  if (off >= s.buffer.duration) return;
+  if (off >= 0) s.start(now, off); else s.start(now - off, 0);
+  p.srcs.push(s); p.started.add(i);
+  p.endA = Math.max(p.endA, (f.atraso || 0) + s.buffer.duration);
+}
+let playToken = 0;
+async function play() {
   const c = ac();
   stop();
+  const tok = ++playToken;
+  if (c.state !== "running") { try { await c.resume(); } catch (e) { /* segue */ } }
+  if (tok !== playToken) return;          // apertaram Parar enquanto o som acordava
   refreshMap();
   const startQ = playQ, startA = q2a(startQ), t0 = c.currentTime + 0.1;
-  const srcs = [];
   const metro = $("f-metro").checked, cs = clickStem();
-  let endA = q2a(totalTicks() / TPQ);
-  A.faixas.forEach((f, i) => {
-    const on = i === cs ? metro : A.ouvir[i];
-    if (!A.buf[i] || !on) return;
-    const s = c.createBufferSource(), gn = c.createGain();
-    s.buffer = A.buf[i]; gn.gain.value = A.vol[i];
-    s.connect(gn); gn.connect(master);
-    const off = startA - (f.atraso || 0);
-    if (off >= s.buffer.duration) return;
-    if (off >= 0) s.start(t0, off); else s.start(t0 - off, 0);
-    srcs.push(s);
-    endA = Math.max(endA, (f.atraso || 0) + s.buffer.duration);
-  });
+  const endA = Math.max(q2a(totalTicks() / TPQ),
+                        ...A.faixas.map((f, i) => (stemOn(i) ? (f.atraso || 0) + (f.duracao || 0) : 0)));
+  const pending = A.faixas.filter((f, i) => stemOn(i) && !A.buf[i]).length;
+  if (pending) toast(`Ainda carregando ${pending} faixa(s): elas entram assim que estiverem prontas.`);
   const evs = [];
   P.trilhas.forEach((tr) => {
     if (tr._mudo) return;
@@ -785,7 +798,9 @@ function play() {
     }
   }
   evs.sort((x, y) => x.a - y.a);
-  playing = { t0, startA, srcs, evs, i: 0, endA, timer: setInterval(schedule, 25) };
+  playing = { t0, startA, srcs: [], started: new Set(), evs, i: 0, endA,
+              timer: setInterval(schedule, 25) };
+  A.faixas.forEach((f, i) => startStem(i));
   schedule();
   $("b-tocar").textContent = "■ Parar";
   requestAnimationFrame(tick);
@@ -818,6 +833,7 @@ function followPlay() {
   if (x > W() * 0.85 || x < GUT) scrollX = Math.max(0, playQ * zoom - (W() - GUT) * 0.15);
 }
 function stop() {
+  playToken++;
   if (!playing) return;
   clearInterval(playing.timer);
   for (const s of playing.srcs) { try { s.stop(); } catch (e) { /* já parou */ } }
@@ -838,6 +854,7 @@ async function loadStems() {
       const r = await fetch(`/faixa/${i}`);
       const buf = await AC.decodeAudioData(await r.arrayBuffer());
       A.buf[i] = buf; A.env[i] = envelope(buf);
+      startStem(i);                       // já estava tocando? entra no ponto certo
     } catch (e) { console.warn("faixa", f.nome, e); }
     done++; msg(); draw();
   }));
@@ -1305,6 +1322,11 @@ function toast(msg, erro) {
 }
 
 // ------------------------------------------------------------------ início
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.matches("input[type=checkbox], input[type=range], select")) t.blur();
+});
+document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) b.blur(); });
 window.addEventListener("resize", resize);
 (async () => {
   const r = await api("/api/inicial", {});
@@ -1314,5 +1336,5 @@ window.addEventListener("resize", resize);
 })();
 // para os testes automáticos
 window.__editor = { get P() { return P; }, get sel() { return sel; }, get doc() { return doc; },
-                    get A() { return A; }, q2a, a2q, save, load, play, stop, get playing() { return playing; },
+                    get A() { return A; }, q2a, a2q, save, load, play, stop, startStem, get playing() { return playing; },
                     selectTrack, get cur() { return cur; } };
