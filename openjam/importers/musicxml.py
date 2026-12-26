@@ -4,14 +4,21 @@ MusicXML é o formato exportado por MuseScore, Finale, Sibelius, Dorico etc.,
 ideal para partituras corais (SATB). Cada <part> vira uma voz; se uma parte
 tiver várias <voice> (ex.: Soprano e Contralto na mesma pauta), cada uma
 vira uma Voice separada. Acordes: fica a nota mais aguda da voz.
+Parte com TABLATURA (Songsterr, Guitar Pro e MuseScore exportam assim) vira guitarra ou baixo,
+com a corda e a casa de cada nota e os acordes inteiros; a pauta que repete as mesmas notas é
+ignorada. Bateria vira a voz "bateria" (no fim da lista). O timbre (guitarra limpa ou com
+distorção) vem do instrumento de cada nota.
 Suporta ligaduras de prolongamento (tie), <backup>/<forward>, mudanças de
 andamento (<sound tempo>) e letras (<lyric>).
 """
 from __future__ import annotations
 
 import os
+import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
+from dataclasses import dataclass, field
 
 from ..model import Note, Song, Voice
 
@@ -44,6 +51,58 @@ def _read_root(path: str) -> ET.Element:
     return root
 
 
+# programas General MIDI (1–128) e palavras no nome do instrumento
+_CLEAN, _DIRTY = {25, 26, 27, 28, 29}, {30, 31}
+
+
+def tone_of(name: str, program: int | None) -> str:
+    """Timbre de guitarra pelo instrumento da partitura: "limpo", "distorcao" ou ""."""
+    n = name.lower()
+    if re.search(r"distor|overdriv|\bod\b|crunch|high ?gain", n):
+        return "distorcao"
+    if re.search(r"clean|acoustic|nylon|steel|jazz|limp|viol[aã]o", n):
+        return "limpo"
+    return "distorcao" if program in _DIRTY else "limpo" if program in _CLEAN else ""
+
+
+@dataclass
+class _Part:
+    """O que se sabe de uma parte antes de ler as notas."""
+    name: str
+    kind: str = ""                              # "guitarra", "baixo", "bateria" ou "" (voz/outro)
+    tab: bool = False
+    tones: dict = field(default_factory=dict)   # id do instrumento → timbre
+    drums: dict = field(default_factory=dict)   # id do instrumento → nota General MIDI
+
+
+def _read_part(sp: ET.Element, part: ET.Element) -> _Part:
+    name = (sp.findtext("part-name") or sp.get("id") or "").strip()
+    # "Rhythm Guitar | Rudolf Schenker | Gibson Flying V" (Songsterr): só a função interessa
+    p = _Part(name.split(" | ")[0].strip() or name)
+    names = {i.get("id"): i.findtext("instrument-name") or "" for i in sp.findall("score-instrument")}
+    progs = {}
+    for m in sp.findall("midi-instrument"):
+        for tag, out in (("midi-program", progs), ("midi-unpitched", p.drums)):
+            v = m.findtext(tag)
+            if v and v.strip().isdigit():
+                out[m.get("id")] = int(v)
+    p.drums = {k: v - 1 for k, v in p.drums.items()}         # no MusicXML vai de 1 a 128
+    p.tab = part.find(".//technical/fret") is not None
+    if part.find(".//note/unpitched") is not None:
+        p.kind = "bateria"
+        for i, n in names.items():                            # "Percussion 38" (Songsterr)
+            m = re.search(r"(\d+)$", n)
+            if m:
+                p.drums[i] = int(m.group(1))
+    elif p.tab:
+        strings = {int(s.text) for s in part.iter("string") if (s.text or "").isdigit()}
+        low = " ".join([name, *names.values()]).lower()
+        bass = "bass" in low or "baixo" in low or any(33 <= v <= 40 for v in progs.values())
+        p.kind = "baixo" if bass and max(strings, default=6) <= 6 else "guitarra"
+    p.tones = {i: tone_of(n, progs.get(i)) for i, n in names.items()} if p.kind == "guitarra" else {}
+    return p
+
+
 class _TempoMap:
     """Converte posição em semínimas (quarter notes) para segundos."""
 
@@ -70,8 +129,14 @@ def load_musicxml(path: str) -> Song:
              or os.path.splitext(os.path.basename(path))[0])
     artist = root.findtext("identification/creator[@type='composer']") or ""
 
-    part_names = {sp.get("id"): (sp.findtext("part-name") or sp.get("id"))
-                  for sp in root.findall("part-list/score-part")}
+    by_id = {part.get("id"): part for part in root.findall("part")}
+    parts = {sp.get("id"): _read_part(sp, by_id[sp.get("id")])
+             for sp in root.findall("part-list/score-part") if sp.get("id") in by_id}
+    names = [p.name for p in parts.values()]
+    for sp in root.findall("part-list/score-part"):           # nomes iguais: fica o nome inteiro
+        if sp.get("id") in parts and names.count(parts[sp.get("id")].name) > 1:
+            parts[sp.get("id")].name = (sp.findtext("part-name") or sp.get("id")).strip()
+    tabs: dict[str, list[dict]] = {}          # notas com corda e casa (ou peças da bateria)
 
     tempo = _TempoMap()
     # (part_id, voice) -> lista de [start_q, end_q, midi, lyric]
@@ -82,6 +147,8 @@ def load_musicxml(path: str) -> Song:
 
     for pi, part in enumerate(root.findall("part")):
         pid = part.get("id")
+        info = parts.get(pid) or _Part(pid or "")
+        hammer: dict = {}
         divisions = 1.0
         meter = (4, 4)
         pos = 0.0  # em semínimas
@@ -125,7 +192,11 @@ def load_musicxml(path: str) -> Song:
                     start = last_note_start if is_chord else pos
                     voice_id = el.findtext("voice") or "1"
                     p = el.find("pitch")
-                    if p is not None:
+                    if info.kind:
+                        ev = _tab_note(el, info, start, dur, tabs.setdefault(pid, []), hammer)
+                        if ev is not None:
+                            tabs[pid].append(ev)
+                    elif p is not None:
                         midi = (STEP[p.findtext("step")] + float(p.findtext("alter") or 0)
                                 + 12 * (int(p.findtext("octave")) + 1))
                         lyric = el.findtext("lyric/text") or ""
@@ -157,15 +228,92 @@ def load_musicxml(path: str) -> Song:
     for (pid, vid), notes in raw.items():
         if not notes:
             continue
-        name = part_names.get(pid, pid)
+        name = parts[pid].name if pid in parts else pid
         if voices_per_part[pid] > 1:
             name += f" (voz {vid})"
         v = Voice(name=name, notes=[Note(tempo.seconds(s), tempo.seconds(e), m, l)
                                     for s, e, m, l in notes])
         v.sort()
         song.voices.append(v)
+    order = list(parts)
+    done = {v.name: v for v in song.voices}
+    voices = []
+    for pid in order:                         # na ordem da partitura; a bateria no fim
+        if pid in tabs:
+            voices.append(_tab_voice(parts[pid], tabs[pid], tempo))
+        voices += [v for n, v in done.items() if n == parts[pid].name or n.startswith(parts[pid].name + " (voz ")]
+    if tabs:
+        song.voices = [v for v in voices if v.notes]
+        song.voices.sort(key=lambda v: v.instrument == "bateria")
     song.beats = _beat_grid(bars, tempo)
+    first = root.find("part")
+    for (start, *_), measure in zip(bars, first.findall("measure") if first is not None else []):
+        r = measure.find("direction/direction-type/rehearsal")
+        if r is not None and (r.text or "").strip():
+            song.sections.append((tempo.seconds(start), r.text.strip()))
     return song
+
+
+def _tab_note(el, info: _Part, start: float, dur: float, notes: list, hammer: dict) -> dict | None:
+    """Uma nota de tablatura (ou batida de bateria). None = pausa, cópia da pauta ou nota abafada."""
+    inst = el.find("instrument")
+    iid = inst.get("id") if inst is not None else None
+    only = next(iter(info.tones.values())) if len(set(info.tones.values())) == 1 else ""
+    if info.kind == "bateria":
+        gm = info.drums.get(iid)
+        if el.find("unpitched") is None or gm is None or any(t.get("type") == "stop" for t in el.findall("tie")):
+            return None
+        return {"start": start, "dur": min(dur, 0.25), "midi": gm}
+    tech = el.find("notations/technical")
+    p = el.find("pitch")
+    if p is None or tech is None or tech.find("fret") is None or tech.find("string") is None:
+        return None                           # a pauta de cima: as mesmas notas, sem corda
+    string = int(tech.findtext("string"))
+    midi = STEP[p.findtext("step")] + float(p.findtext("alter") or 0) + 12 * (int(p.findtext("octave")) + 1)
+    ties = {t.get("type") for t in el.findall("tie")}
+    if "stop" in ties:
+        last = next((n for n in reversed(notes) if n["string"] == string and n["midi"] == midi), None)
+        if last is not None and abs(last["start"] + last["dur"] - start) < 1e-3:
+            last["dur"] += dur
+            return None
+    legato = hammer.pop(string, False)
+    for tag in ("hammer-on", "pull-off"):
+        for h in tech.findall(tag):
+            if h.get("type") == "start":
+                hammer[string] = True
+    for h in el.findall("notations/slide"):
+        if h.get("type") == "start" and h.get("line-type") != "dashed":
+            hammer[string] = True
+    if (el.findtext("notehead") or "") == "x":
+        return None
+    bends = [float(b.findtext("bend-alter") or 0) for b in tech.findall("bend")]
+    return {"start": start, "dur": dur, "midi": midi, "string": string, "fret": int(tech.findtext("fret")),
+            "legato": legato, "bend": max(bends, default=0.0), "tone": info.tones.get(iid, only)}
+
+
+def _tab_voice(info: _Part, evs: list[dict], tempo: "_TempoMap") -> Voice:
+    notes = [Note(tempo.seconds(e["start"]), tempo.seconds(e["start"] + e["dur"]), e["midi"],
+                  string=e.get("string"), fret=e.get("fret"), legato=e.get("legato", False),
+                  bend=e.get("bend", 0.0), tone=e.get("tone", "")) for e in evs]
+    tuning = None
+    if info.kind != "bateria":
+        notes.sort(key=lambda n: (n.start, -n.midi))
+        for a, b in zip(notes, notes[1:]):    # como no Guitar Pro: no acorde, avalia-se a mais aguda
+            if abs(a.start - b.start) < 1e-4:
+                b.scored = False
+        # afinação: a corda solta que as próprias notas dizem (altura − casa)
+        open_ = {}
+        for n in notes:
+            open_.setdefault(n.string, Counter())[int(round(n.midi)) - n.fret] += 1
+        std = (dict(zip(range(1, 7), (64, 59, 55, 50, 45, 40))) if info.kind == "guitarra" else
+               dict(zip(range(1, 5), (43, 38, 33, 28))))
+        got = {s: c.most_common(1)[0][0] for s, c in open_.items()}
+        drop = Counter(got[s] - std[s] for s in got if s in std).most_common(1)
+        tuning = tuple(sorted(got.get(s, m + (drop[0][0] if drop else 0)) for s, m in std.items())) \
+            if set(got) <= set(std) else tuple(sorted(got.values()))
+    v = Voice(info.name, notes, instrument=info.kind, tuning=tuning)
+    v.sort()
+    return v
 
 
 def _beat_grid(bars, tempo: "_TempoMap") -> list[tuple[float, bool]]:

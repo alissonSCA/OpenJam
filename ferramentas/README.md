@@ -51,10 +51,33 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    "Cantor 1", "Cantor 2"…), e a letra aparece na cor de quem canta. A faixa original continua no pacote:
    reabrindo, dá para mudar ou juntar de novo. (Separar o que soa **ao mesmo tempo** na mesma faixa exige
    separação por IA; aqui se divide no tempo.)
-7. **Gravar** (`Ctrl+S`) põe tudo **num arquivo só**, no lugar onde o zip está: é ele que você manda para
+7. **Juntar trilhas…** (embaixo da lista) — o contrário de dividir. Partituras costumam separar o mesmo
+   guitarrista em duas trilhas, a limpa e a com distorção. Marque as duas, diga qual vale quando tocam ao
+   mesmo tempo e clique em **Juntar**: viram uma guitarra só, e cada nota guarda o seu **timbre** (azul =
+   limpa, laranja = distorção). No jogo, uma faixa no alto mostra a hora de trocar. O timbre vem da
+   partitura; se vier errado, clique na etiqueta ao lado do nome da trilha. Para desfazer: **Juntar
+   trilhas… → Separar de novo**. Se a gravação também separou a guitarra em duas faixas, use o **+** na
+   lista de faixas para ligar as duas à mesma trilha.
+8. **Gravar** (`Ctrl+S`) põe tudo **num arquivo só**, no lugar onde o zip está: é ele que você manda para
    os alunos. O aluno põe o zip numa pasta da biblioteca (`~/Músicas/OpenJam`) e a música aparece no menu.
    Um `.lrc` solto ao lado do zip vai para `~/.cache/openjam/letras_removidas`, para não passar na frente
    da letra do zip.
+
+### Quando a gravação não é igual à partitura
+
+O encaixe automático percebe três casos e avisa na mensagem do alto:
+
+- **Tom diferente** ("tom da gravação: +2"): a partitura sobe ou desce para o tom da gravação. As casas da
+  tablatura não mudam; muda a afinação que o instrumento precisa ter.
+- **Afinação fora do Lá 440** ("Lá = 430 Hz"): entra na comparação, mas o áudio **não** é alterado. Com meio
+  semitom de diferença a guitarra do aluno soa desafinada: corrija o áudio antes de separar as faixas.
+- **Trecho que a gravação não tem** (videoclipe, versão de rádio): aparece como uma linha **corte: N
+  compassos**, e as notas dele não entram no jogo. Em **Ajustar trechos**, os botões **◂ corte** e **corte ▸**
+  mudam o lugar, um compasso por vez.
+
+Letra (`.lrc`) feita para uma versão mais longa costuma vir com linhas amontoadas onde falta música:
+**Ajustar trechos → Tirar N linhas espremidas** apaga só essas. Se a partitura já traz a letra nas notas da
+voz, o `.lrc` nem é necessário.
 
 `Ctrl+Z` desfaz qualquer passo. `F1` mostra todos os atalhos.
 

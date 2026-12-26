@@ -29,6 +29,7 @@ class Note:
     scored: bool = True    # False = só aparece (ex.: notas de baixo de um acorde, por ora)
     hand: Optional[str] = None   # teclado/bateria: "D" direita, "E" esquerda, "P" pé
     velocity: int = 100    # força (MIDI); ainda não pontua
+    tone: str = ""         # guitarra: timbre ("limpo", "distorcao" ou "" = não se sabe)
 
     @property
     def duration(self) -> float:
@@ -62,6 +63,18 @@ class Voice:
 
     def sort(self) -> None:
         self.notes.sort(key=lambda n: n.start)
+
+    def tone_runs(self) -> list[tuple[float, float, str]]:
+        """[(início, fim, timbre)]: os trechos de guitarra limpa e com distorção, na ordem."""
+        out: list[tuple[float, float, str]] = []
+        for n in self.notes:
+            if not n.tone:
+                continue
+            if out and out[-1][2] == n.tone:
+                out[-1] = (out[-1][0], max(out[-1][1], n.end), n.tone)
+            else:
+                out.append((n.start, n.end, n.tone))
+        return out
 
     def note_at(self, t: float) -> Optional[Note]:
         """Nota ativa no tempo t (busca binária)."""
@@ -130,6 +143,7 @@ class Song:
     backing_fn: Optional[Callable[[int], list]] = None
     chords: list = field(default_factory=list)       # (tempo em s, cifra), se houver
     guide_gain: float = 1.0   # volume da guia sintetizada (exercícios: baixo)
+    sections: list = field(default_factory=list)     # (tempo em s, nome): Intro, Verse, Chorus…
 
     def beats_between(self, t0: float, t1: float) -> list[tuple[float, bool]]:
         i = bisect_left(self.beats, (t0, False))
@@ -256,6 +270,23 @@ class TimeMap:
     def __bool__(self) -> bool:
         return bool(self.points)
 
+    @property
+    def skips(self) -> list[tuple[float, float]]:
+        """Trechos da partitura que a gravação não tem (um vídeo mais curto, por exemplo): vários
+        segundos espremidos num instante. As notas dali não têm onde soar."""
+        out: list[tuple[float, float]] = []
+        for (s0, a0), (s1, a1) in zip(self.points, self.points[1:]):
+            if s1 - s0 > 0.4 and a1 - a0 < 0.2 * (s1 - s0):
+                if out and s0 - out[-1][1] < 1e-3:
+                    out[-1] = (out[-1][0], s1)
+                else:
+                    out.append((s0, s1))
+        return out
+
+    def has_place(self, t: float) -> bool:
+        """O tempo `t` da partitura existe na gravação?"""
+        return not any(a - 1e-6 <= t < b - 0.02 for a, b in self.skips)
+
     def _map(self, x, xs, ys):
         x = np.asarray(x, float)
         if len(xs) == 0:
@@ -281,6 +312,14 @@ class TimeMap:
         A letra .lrc já está no tempo do áudio e não muda."""
         if not self.points:
             return
+        cut = self.skips
+        if cut:
+            ok = lambda t: not any(a - 1e-6 <= t < b - 0.02 for a, b in cut)       # noqa: E731
+            for v in song.voices:
+                v.notes = [n for n in v.notes if ok(n.start)]
+            song.beats = [x for x in song.beats if ok(x[0])]
+            song.chords = [x for x in song.chords if ok(x[0])]
+            song.sections = [x for x in song.sections if ok(x[0])]
         for v in song.voices:          # todas as notas de uma vez (rápido em músicas longas)
             if v.notes:
                 st = self(np.array([n.start for n in v.notes], float))
@@ -295,6 +334,45 @@ class TimeMap:
         if song.chords:
             ct = self(np.array([t for t, _ in song.chords], float))
             song.chords = [(t, c) for t, (_, c) in zip(np.atleast_1d(ct).tolist(), song.chords)]
+        song.sections = [(float(self(t)), c) for t, c in song.sections]
+
+
+TONES = {"limpo": "Limpa", "distorcao": "Distorção"}      # timbre da guitarra → nome na tela
+
+
+def merge_voices(voices: list["Voice"], prefer: Optional[int] = None, name: str = "") -> "Voice":
+    """Junta trilhas numa só (ex.: a guitarra limpa e a com distorção do mesmo guitarrista). Cada
+    nota guarda o seu timbre. `prefer`: qual delas vale quando duas tocam ao mesmo tempo (None = as
+    notas de todas ficam)."""
+    from dataclasses import replace
+    busy: list[list[float]] = []
+    if prefer is not None:
+        for n in voices[prefer].notes:         # pausas de até 1,5 s ainda são "está tocando"
+            if busy and n.start - busy[-1][1] < 1.5:
+                busy[-1][1] = max(busy[-1][1], n.end)
+            else:
+                busy.append([n.start, n.end])
+    keep = []
+    for k, v in enumerate(voices):
+        for n in v.notes:
+            if prefer is not None and k != prefer and any(n.start < b and n.end > a for a, b in busy):
+                continue
+            m = replace(n)
+            if hasattr(n, "_orig"):
+                m._orig = n._orig              # type: ignore[attr-defined]
+            keep.append(m)
+    keep.sort(key=lambda n: (n.start, -n.midi))
+    for a, b in zip(keep, keep[1:]):
+        if abs(a.start - b.start) < 1e-4:
+            b.scored = False
+    return replace(voices[0], name=name or merged_name([v.name for v in voices]), notes=keep,
+                   curve_t=None, curve_m=None)
+
+
+def merged_name(names: list[str]) -> str:
+    """"Clean Lead Guitar" + "Lead Guitar" → "Lead Guitar"; nomes diferentes → "A + B"."""
+    short = min(names, key=len)
+    return short if all(short.lower() in n.lower() for n in names) else " + ".join(dict.fromkeys(names))
 
 
 def apply_note_edits(song: "Song", edits) -> None:

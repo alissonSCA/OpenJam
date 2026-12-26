@@ -40,7 +40,7 @@ from typing import Optional
 
 import numpy as np
 
-from .model import Note, Song, Stem, TimeMap, Voice, apply_note_edits
+from .model import TONES, Note, Song, Stem, TimeMap, Voice, apply_note_edits, merge_voices
 from .i18n import decimal_mark, tt
 
 SR = 22050
@@ -124,11 +124,16 @@ def auto_links(voices: list[Voice], stems: list[Stem]) -> dict[int, Optional[str
     return out
 
 
+def linked_files(f) -> tuple:
+    """As faixas de uma ligação: nenhuma, uma ("Guitarras.wav") ou várias (a limpa e a distorcida)."""
+    return () if not f else (f,) if isinstance(f, str) else tuple(f)
+
+
 def link_groups(voices: list[Voice], stems: list[Stem], links: dict) -> list[Group]:
     """Os grupos a comparar quando o professor disse que faixa é cada trilha."""
     out = []
     for j, st in enumerate(stems):
-        vi = [i for i, f in sorted(links.items()) if f == os.path.basename(st.path)
+        vi = [i for i, f in sorted(links.items()) if os.path.basename(st.path) in linked_files(f)
               and i < len(voices) and voice_category(voices[i]) != "bateria"]
         if vi and stem_category(st) not in ("bateria", "metronomo"):
             lo, hi = (30.0, 1200.0) if voice_category(voices[vi[0]]) == "baixo" else (70.0, 4000.0)
@@ -193,15 +198,32 @@ def _frames(x: np.ndarray, n_fft: int, hop: int):
     return n
 
 
+def tuning_of(x: np.ndarray, sr: int = SR) -> float:
+    """Quanto a gravação foge do Lá = 440 Hz, em semitons (−0,5 a 0,5): −0,4 ≈ 430 Hz."""
+    n, pad = 8192, 4
+    if len(x) < n:
+        return 0.0
+    win = np.hanning(n)
+    f = np.fft.rfftfreq(n * pad, 1 / sr)
+    lo, hi = np.searchsorted(f, [110.0, 900.0])
+    z = 0j
+    for i in np.linspace(0, len(x) - n, min(400, len(x) // n + 1)).astype(int):
+        m = np.abs(np.fft.rfft(x[i:i + n] * win, n * pad))[lo:hi]
+        k = np.flatnonzero((m[1:-1] > m[:-2]) & (m[1:-1] >= m[2:]) & (m[1:-1] > 0.15 * m.max())) + 1
+        z += np.sum(m[k] * np.exp(2j * np.pi * 12 * np.log2(f[lo + k] / 440.0)))
+    return float(np.angle(z) / (2 * np.pi)) if abs(z) else 0.0
+
+
 def chroma(x: np.ndarray, fmin: float, fmax: float, sr: int = SR,
-           n_fft: int = 4096, hop: int = 1024) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(tempos dos quadros, croma (n, 12), volume em dB (n,))."""
+           n_fft: int = 4096, hop: int = 1024, tuning: float = 0.0
+           ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(tempos dos quadros, croma (n, 12), volume em dB (n,)). `tuning`: ver tuning_of."""
     n = _frames(x, n_fft, hop)
     if len(x) < n_fft:
         return np.zeros(0), np.zeros((0, 12)), np.zeros(0)
     f = np.fft.rfftfreq(n_fft, 1 / sr)
     sel = np.flatnonzero((f >= fmin) & (f <= fmax))
-    pc = (np.round(12 * np.log2(f[sel] / 440.0) + 69).astype(int)) % 12
+    pc = (np.round(12 * np.log2(f[sel] / 440.0) + 69 - tuning).astype(int)) % 12
     M = np.zeros((len(sel), 12), np.float32)
     M[np.arange(len(sel)), pc] = 1.0
     win = np.hanning(n_fft).astype(np.float32)
@@ -323,6 +345,168 @@ def cost_matrix(blocks) -> np.ndarray:
     return (total / len(blocks)).astype(np.float32)
 
 
+def _center(F: np.ndarray) -> np.ndarray:
+    """Croma em raiz e sem a média: o que todas as células têm em comum não conta."""
+    F = np.sqrt(F / (F.sum(axis=1, keepdims=True) + 1e-9))
+    F = F - F.mean(axis=1, keepdims=True)
+    return F / (np.linalg.norm(F, axis=1, keepdims=True) + 1e-9)
+
+
+def long_runs(blocks, jump: float = 6.0, slip: float = 0.9, base: float = 0.3
+              ) -> list[tuple[int, int, int]]:
+    """O encaixe para músicas que repetem muito os mesmos acordes, para mixagens e para vídeos com
+    um trecho cortado. Segue a partitura tempo a tempo pela gravação; escorregar um tempo (a
+    detecção perdeu ou inventou um) custa `slip` e pular adiante custa `jump`, qualquer que seja o
+    tamanho do pulo. Assim um corte de 16 compassos vira UM pulo, e não dezenas de pulinhos. O
+    começo e o fim são livres dos dois lados. Mesmo formato de `dtw`."""
+    M = sum(As[:, None] * (_center(Fs) @ _center(Fa).T) for Fs, As, Fa, _Aa in blocks) / len(blocks) - base
+    n, m = M.shape
+    V = np.full(n, -np.inf)
+    back = np.full((n, m), -1, np.int32)        # célula da partitura no tempo anterior; -1 = começa aqui
+    best, end = -np.inf, (0, 0)
+    for j in range(m):
+        prev = np.concatenate([[-np.inf], V[:-1]])
+        cand, frm = np.zeros(n), np.full(n, -1)
+        for v, i0 in ((prev, np.arange(n) - 1), (V - slip, np.arange(n)),
+                      (np.concatenate([[-np.inf] * 2, V[:-2]]) - slip, np.arange(n) - 2)):
+            up = v > cand
+            cand[up], frm[up] = v[up], i0[up]
+        top = np.maximum.accumulate(V)          # o melhor de todos os que ficaram para trás
+        arg = np.maximum.accumulate(np.where(V >= top, np.arange(n), 0))
+        far = np.concatenate([[-np.inf], top[:-1]]) - jump
+        up = far > cand
+        cand[up], frm[up] = far[up], np.concatenate([[0], arg[:-1]])[up]
+        V = cand + M[:, j]
+        back[:, j] = frm
+        i = int(np.argmax(V))
+        if V[i] > best:
+            best, end = float(V[i]), (i, j)
+    path, (i, j) = [], end
+    while j >= 0 and i >= 0:
+        path.append((i, j, 0))
+        i, j = int(back[i, j]), j - 1
+    path.reverse()
+    return [(i, j, 0 if not k or (i, j) == (path[k - 1][0] + 1, path[k - 1][1] + 1) else 3)
+            for k, (i, j, _s) in enumerate(path)]
+
+
+def _steady(s: np.ndarray, a: np.ndarray, half: float = 14.0) -> np.ndarray:
+    """O andamento de uma banda muda devagar, mas a detecção de tempos às vezes perde ou inventa um.
+    Cada ponto vira o valor de uma reta ajustada aos vizinhos (±`half` tempos), sem atravessar os
+    cortes: some o degrau de meio tempo que cada escorregão deixa."""
+    out = a.astype(float).copy()
+    per = float(np.median(np.diff(s))) if len(s) > 1 else 0.5
+    cuts = [0] + [i + 1 for i in range(len(s) - 1) if s[i + 1] - s[i] > 3.5 * per or a[i + 1] - a[i] > 3.5 * per]
+    for i0, i1 in zip(cuts, cuts[1:] + [len(s)]):
+        S_, A_ = s[i0:i1], a[i0:i1]
+        if len(S_) < 6:
+            continue
+        for i in range(i0, i1):
+            w = np.clip(1 - np.abs((S_ - s[i]) / (half * per)) ** 3, 0, None) ** 3
+            x = S_ - s[i]
+            sw, sx, sy = w.sum(), (w * x).sum(), (w * A_).sum()
+            det = sw * (w * x * x).sum() - sx * sx
+            out[i] = (((w * x * x).sum() * sy - sx * (w * x * A_).sum()) / det) if det > 1e-9 else a[i]
+    return np.maximum.accumulate(out + np.arange(len(out)) * 1e-6)
+
+
+def move_cut(tm: TimeMap, cut: tuple[float, float], delta: float) -> TimeMap:
+    """Muda ONDE um corte acontece, sem mudar o tamanho: com `delta` < 0 a gravação pula mais cedo
+    na partitura. Serve quando os acordes se repetem e mais de um lugar soa igual."""
+    s0, s1 = cut
+    L = s1 - s0
+    if delta < 0:
+        pts = [(s + L if s0 + delta <= s <= s0 + 1e-6 else s, a) for s, a in tm.points]
+    else:
+        pts = [(s - L if s1 - 1e-6 <= s <= s1 + delta else s, a) for s, a in tm.points]
+    edge = s0 + delta
+    at = float(tm(edge)) if delta < 0 else float(tm(s1 + delta))
+    pts = [(s, a) for s, a in pts if not edge < s < edge + L and abs(s - edge) > 0.02 and abs(s - edge - L) > 0.02]
+    return TimeMap(pts + [(edge, at - 0.0005), (edge + L, at + 0.0005)])
+
+
+def lyric_anchors(song: Song, lines) -> list[tuple[float, float]]:
+    """[(tempo na partitura, tempo na gravação)] das linhas da letra (.lrc) que a partitura também
+    canta, casando as palavras. Dá só uma ideia do tempo (±0,5 s), mas não se confunde quando os
+    acordes se repetem."""
+    import difflib
+    clean = lambda w: re.sub(r"[^a-z0-9à-ÿ]", "", w.lower())     # noqa: E731
+    best: list = []
+    for v in song.voices:
+        words, buf, t0 = [], "", 0.0
+        for n in v.notes:
+            if not n.lyric:
+                continue
+            t0 = n.start if not buf else t0
+            buf += n.lyric.rstrip("-")
+            if not n.lyric.endswith("-"):
+                words += [(t0, clean(w)) for w in buf.split()]
+                buf = ""
+        words = [w for w in words if w[1]]
+        flat = [(i, clean(w), k) for i, ln in enumerate(lines) for k, w in enumerate(ln.text.split()) if clean(w)]
+        if len(words) < 8 or len(flat) < 8:
+            continue
+        sm = difflib.SequenceMatcher(None, [w for _t, w in words], [w for _i, w, _k in flat], autojunk=False)
+        got: dict[int, tuple[float, float]] = {}
+        for x, y, size in sm.get_matching_blocks():
+            for q in range(size if size >= 3 else 0):
+                i, _w, k = flat[y + q]
+                if k == 0 and i not in got:
+                    got[i] = (words[x + q][0], lines[i].start)
+        if len(got) > len(best):
+            best = [got[i] for i in sorted(got)]
+    return best
+
+
+def place_cuts(tm: TimeMap, bars: list[float], anchors: list, sections=()) -> TimeMap:
+    """Escolhe o lugar de cada corte que mais combina com a letra (de compasso em compasso)."""
+    if len(anchors) < 6 or not bars:
+        return tm
+    bars_ = np.array(bars)
+
+    def err(m: TimeMap) -> float:
+        d = [abs(float(m(s)) - a) for s, a in anchors]
+        # empate (±1 compasso): o corte costuma começar ou acabar na virada de uma parte da música
+        edge = any(abs(t - x) < 0.1 for t in sections for x in m.skips[k])
+        return float(np.mean(np.minimum(d, 4.0))) - (0.1 if edge else 0.0)
+    for k in range(len(tm.skips)):             # `err` olha para o corte `k`
+        best, best_e = tm, err(tm)
+        base = tm.skips[k]
+        for b in bars_[np.abs(bars_ - base[0]) < 40]:
+            try:
+                m = move_cut(tm, base, float(b - base[0]))
+            except (ValueError, IndexError):
+                continue
+            if len(m.skips) == len(tm.skips) and err(m) < best_e - 0.02:
+                best, best_e = m, err(m)
+        tm = best
+    return tm
+
+
+def find_key_shift(blocks, min_gain: float = 0.12) -> int:
+    """Quantos semitons a gravação está acima (+) ou abaixo (−) da partitura. Compara 16 tempos
+    seguidos de cada vez, em qualquer lugar da partitura: não depende do encaixe estar certo. Só
+    sai do zero quando a diferença é clara."""
+    L = 16
+    score = np.zeros(12)
+    for Fs, As, Fa, Aa in blocks:
+        A, B = _center(Fs) * (As[:, None] > 0.2), _center(Fa)
+        n, m = len(A), len(B)
+        if n < 2 * L or m < 2 * L:
+            continue
+        for k in range(12):
+            M = np.roll(A, k, axis=1) @ B.T
+            c = np.zeros((n + 1, m + 1))
+            for i in range(n):
+                c[i + 1, 1:] = c[i, :-1] + M[i]
+            score[k] += float(np.median((c[L:, L:] - c[:-L, :-L]).max(axis=0))) / L
+    k = int(np.argmax(score))
+    if k == 0 or score[k] < score[0] + min_gain * len(blocks) or \
+            score[k] < np.sort(score)[-2] + 0.05 * len(blocks):
+        return 0
+    return k - 12 if k > 6 else k
+
+
 def dtw(C: np.ndarray, pen_v: float = 0.4, pen_h: float = 0.4) -> list[tuple[int, int, int]]:
     """Caminho de menor custo pela matriz (partitura × áudio). A partitura é percorrida
     inteira; no áudio o começo e o fim são livres (introdução, final a mais).
@@ -388,6 +572,9 @@ class SyncResult:
     score_bpm: float = 0.0
     audio_bpm: float = 0.0
     notes: list[str] = field(default_factory=list)
+    transpose: int = 0      # semitons: a gravação acima (+) ou abaixo (−) da partitura
+    tuning: float = 0.0     # afinação da gravação em relação ao Lá 440 (semitons)
+    lost: float = 0.0       # segundos da partitura que a gravação não tem
 
     @property
     def confidence(self) -> str:
@@ -499,7 +686,7 @@ def _solid_runs(path, s_grid: np.ndarray, min_secs: float = 1.5, min_cells: int 
 
 def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
                 beats: Optional[list] = None, grid_name: str = "",
-                progress=lambda msg: None, links: Optional[dict] = None) -> SyncResult:
+                progress=lambda msg: None, links: Optional[dict] = None, anchors: Optional[list] = None) -> SyncResult:
     """Acha o mapa partitura → gravação. `audio`: caminho → mono a 22 050 Hz (já lido);
     `beats`: grade da gravação [(t, compasso?)] (None = detectar)."""
     groups = pair_groups(song.voices, stems, links)
@@ -518,10 +705,13 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
         return out
 
     progress(tt("Lendo as notas das faixas…"))
+    tuning = tuning_of(mix(sorted({j for g in groups for j in g.stems})))
+    if abs(tuning) < 0.08:
+        tuning = 0.0
     feats = []
     for g in groups:
         x = mix(g.stems)
-        feats.append(chroma(x, g.fmin, g.fmax))
+        feats.append(chroma(x, g.fmin, g.fmax, tuning=tuning))
 
     sb = _score_beats(song)
     ab = np.array([t for t, _ in beats], float) if beats else np.zeros(0)
@@ -553,6 +743,9 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
         Fa, Aa = audio_cells(t, Cg, db, ae)
         blocks.append((Fs, As, Fa, Aa))
     progress(tt("Procurando o encaixe…"))
+    shift = find_key_shift(blocks) if use_beats else 0
+    if shift:
+        blocks = [(np.roll(Fs, shift, axis=1), As, Fa, Aa) for Fs, As, Fa, Aa in blocks]
     C = cost_matrix(blocks)
     path = dtw(C, pen, pen)
     act_s = np.max([b[1] for b in blocks], axis=0)
@@ -564,20 +757,41 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
     active = act_s > 0.2
     matched = float(np.mean(np.isin(np.flatnonzero(active), ii))) if active.any() else 0.0
     cost = float(np.mean(C[ii, jj][active[ii]])) if len(ii) and active[ii].any() else 1.0
+    steady = False
+    if use_beats and (matched < 0.6 or cost > 0.55):
+        # música que repete os acordes, mixagem ou vídeo cortado: poucos trechos, e longos
+        alt = [(i, j) for i, j, st in _solid_runs(long_runs(blocks), s_grid, 6.0, 8) if act_s[i] > 0.2]
+        m2 = len({i for i, _ in alt}) / max(1, min(int(active.sum()), len(a_grid)))
+        if m2 > matched + 0.1:
+            steady, matched = True, m2
+            keep = {i: j for i, j in alt}               # um tempo da gravação para cada um
+            ii = np.array(sorted(keep), int)
+            jj = np.array([keep[i] for i in ii], int)
+            F = sum(As[ii] * (1 - np.sum(_center(Fs)[ii] * _center(Fa)[jj], axis=1)) for Fs, As, Fa, _ in blocks)
+            cost = float(np.mean(F)) / len(blocks) * 0.8
     # cada célula casada dá dois pontos: o começo e (quase) o fim. O fim importa onde o
     # caminho pula um trecho: sem ele, as notas do último tempo antes do pulo seriam
     # esticadas por cima do trecho pulado
     se_, ae_ = _edges(s_grid), _edges(a_grid)
     eps = 1e-3
+    if steady:
+        a_mid = _steady(s_grid[ii], a_grid[jj])
+        per = np.median(np.diff(a_mid)) if len(a_mid) > 1 else 0.5
+        # onde a gravação pula, o trecho anterior vai até o fim da sua última célula
+        gap = np.flatnonzero(np.diff(s_grid[ii]) > 2.5 * np.median(np.diff(s_grid)))
+        s_grid_pts = np.concatenate([s_grid[ii], se_[ii[gap] + 1] - eps])
+        a_grid_pts = np.concatenate([a_mid, np.minimum(a_mid[gap] + per, a_mid[gap + 1]) - eps])
     s_pts = np.concatenate([s_grid[ii], se_[ii + 1] - eps])
     a_pts = np.concatenate([a_grid[jj], ae_[jj + 1] - eps * (ae_[jj + 1] - a_grid[jj])
                             / np.maximum(1e-6, se_[ii + 1] - s_grid[ii])])
+    if steady:
+        s_pts, a_pts = s_grid_pts, a_grid_pts
     o = np.argsort(s_pts, kind="stable")
     s_pts, a_pts = s_pts[o], a_pts[o]
     period = float(np.median(np.diff(a_grid))) if len(a_grid) > 1 else 0.5
     s_pts, a_pts = _clean_anchors(s_pts, a_pts, period)
     exact = grid_name == "metrônomo"
-    if not exact:
+    if not exact and not steady:
         a_pts = _smooth(s_pts, a_pts)
     jumps: list = []
     s_pts, a_pts = _bridge_jumps(s_pts, a_pts, jumps)
@@ -590,6 +804,13 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
             notes_out.append(tt("a gravação não tem {0:.0f} s da partitura depois {1} (esse "
                                  "trecho fica sem lugar)", -extra, where))
     tm = TimeMap(zip(s_pts, a_pts))
+    if steady and anchors:
+        moved = place_cuts(tm, [t for t, d in song.beats if d], anchors, [t for t, _ in song.sections])
+        if moved is not tm:
+            tm, notes_out = moved, [n for n in notes_out if "gravação" not in n or "divid" in n]
+            for a, b in tm.skips:
+                notes_out.append(tt("a gravação não tem {0:.0f} s da partitura depois {1} (esse "
+                                     "trecho fica sem lugar)", b - a, tt("do compasso {0}", _bar_number(song, a + 0.05))))
 
     # ajuste fino pelos ataques
     progress(tt("Ajuste fino pelos ataques…"))
@@ -602,13 +823,17 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
                                          + np.pad(e, (0, max(0, len(env) - len(e)))))
         onsets = sorted({round(n.start, 4) for ns in notes_by_group for n in ns
                          if not n.legato})
+        if steady:                     # os tempos vieram de uma média: procura mais longe antes
+            onsets = [t for t in onsets if tm.has_place(t)]
+            tm = follow(tm, np.array(onsets), env)
+            tm, _ = refine(tm, np.array(onsets), env, max_lag=0.22, win=10.0, hop=5.0)
         tm, fine = refine(tm, np.array(onsets), env)
     except Exception as e:   # o ajuste fino é um bônus: sem ele o mapa já serve
         notes_out.append(tt("sem ajuste fino ({0})", e))
     sbpm = song.bpm or (60 / float(np.median(np.diff(sb))) if len(sb) > 1 else 0.0)
     abpm = 60 / float(np.median(np.diff([t for t, _ in beats]))) if beats and len(beats) > 1 else 0.0
     return SyncResult(tm, grid_name, [g.label for g in groups], matched, cost,
-                      fine * 1000, sbpm, abpm, notes_out)
+                      fine * 1000, sbpm, abpm, notes_out, shift, tuning, sum(b - a for a, b in tm.skips))
 
 
 def refine(tm: TimeMap, onsets: np.ndarray, env: np.ndarray, max_lag: float = 0.08,
@@ -649,6 +874,43 @@ def refine(tm: TimeMap, onsets: np.ndarray, env: np.ndarray, max_lag: float = 0.
     cen = np.array(centers)
     pts = [(s, a + float(np.interp(a, cen, sh))) for s, a in tm.points]
     return TimeMap(pts), float(np.median(sh))
+
+
+def follow(tm: TimeMap, onsets: np.ndarray, env: np.ndarray, max_lag: float = 0.4) -> TimeMap:
+    """Ajuste fino de quem ainda pode estar longe (tempos detectados sem metrônomo). Em janelas curtas
+    mede quanto adiantar ou atrasar e escolhe o caminho que mais acerta os ataques SEM dar trancos: um
+    desvio de uma colcheia, que casa quase tão bem, não compensa o salto que exigiria."""
+    k = 3
+    sm = np.convolve(env, np.exp(-0.5 * (np.arange(-3 * k, 3 * k + 1) / k) ** 2), "same")
+    t_on = np.asarray(tm(onsets)) + ONSET_DELAY
+    t_on = t_on[(t_on > 0) & (t_on < len(sm) / ONSET_FPS)]
+    if len(t_on) < 20:
+        return tm
+    lags = np.arange(-max_lag, max_lag + 1e-9, 0.01)
+    cen = np.arange(t_on.min(), t_on.max() + 2.0, 2.0)
+    G = np.zeros((len(cen), len(lags)))
+    for i, c in enumerate(cen):
+        d = np.abs(t_on - c)
+        sel, w = t_on[d < 6], 1 - d[d < 6] / 6
+        if len(sel) < 4:
+            continue
+        fr = np.clip(np.round((sel[:, None] + lags) * ONSET_FPS).astype(int), 0, len(sm) - 1)
+        g = (w[:, None] * sm[fr]).sum(axis=0) / w.sum()
+        G[i] = (g - g.mean()) / (g.std() + 0.05)
+    step = np.abs(lags[:, None] - lags)                    # mudar 0,1 s em 2 s custa 2 desvios
+    V, back = G[0] - 0.5 * np.abs(lags) / max_lag, []
+    for i in range(1, len(cen)):
+        T = V[:, None] - 20.0 * step
+        back.append(T.argmax(axis=0))
+        V = T.max(axis=0) + G[i] - 0.5 * np.abs(lags) / max_lag
+    j = int(V.argmax())
+    path = [j]
+    for b in reversed(back):
+        j = int(b[j])
+        path.append(j)
+    lag = lags[np.array(path[::-1])]
+    lag = np.convolve(np.pad(lag, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
+    return TimeMap([(s, a + float(np.interp(a, cen, lag))) for s, a in tm.points])
 
 
 # ------------------------------------------------------------------- letra
@@ -772,7 +1034,8 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
                    faixas: Optional[list[dict]] = None, replace_faixas: bool = False,
                    dueto: Optional[dict] = None, keep_sync: bool = False,
                    notas: Optional[list] = None, letra: Optional[str] = None,
-                   divisoes: Optional[list] = None) -> str:
+                   divisoes: Optional[list] = None, transpor: int = 0, juncoes: Optional[list] = None,
+                   timbres: Optional[dict] = None) -> str:
     """Atualiza o texto do openjam.toml mantendo o resto (e os comentários).
     `replace_faixas`: troca as [[faixa]] existentes (o vocal foi dividido ou juntado de
     novo). `dueto`: a tabela [dueto] (None = tirar). `keep_sync`: não mexe na partitura
@@ -784,6 +1047,8 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
         text = _strip_section(text, "sincronia")
     text = _strip_section(text, "dueto")
     text = _strip_section(text, "[divisao]")
+    text = _strip_section(text, "[juncao]")
+    text = _strip_section(text, "[timbre]")
     if replace_faixas:
         text = _strip_section(text, "[faixa]")
     if notas is not None:
@@ -806,8 +1071,17 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
             if fx.get("atraso_ms"):
                 text += f"atraso_ms = {fx['atraso_ms']:g}\n"
     if tm and score_name and not keep_sync:
-        text += ("\n[sincronia]\n# tempo na partitura (s) → tempo nas faixas (s); entre os "
+        text += "\n[sincronia]\n"
+        if transpor:
+            text += f"transpor = {int(transpor)}   # semitons: a gravação está noutro tom\n"
+        text += ("# tempo na partitura (s) → tempo nas faixas (s); entre os "
                  "pontos é linear\n" + format_points(tm.points))
+    for j in juncoes or []:
+        text += (f"\n[[juncao]]   # trilhas da partitura que viram uma só\ntrilhas = {[int(t) for t in j['trilhas']]}\n"
+                 f"nome = {_toml_str(j['nome'])}\n"
+                 f"prioridade = {int(j['prioridade'])}   # a que vale quando tocam juntas (0 = todas)\n")
+    for i, tone in sorted((timbres or {}).items()):
+        text += f"\n[[timbre]]\ntrilha = {int(i)}\ntimbre = {_toml_str(tone)}\n"
     for e in notas or []:
         text += (f"\n[[nota]]   # correção feita na ferramenta de sincronia\n"
                  f"trilha = {int(e['trilha'])}\ntempo = {e['tempo']:.4f}\n"
@@ -846,7 +1120,7 @@ def stem_entries(stems: list[Stem], voices: list[Voice], links: Optional[dict] =
     links = auto_links(voices, stems) if links is None else links
     out = []
     for st in stems:
-        partes = [i + 1 for i, f in sorted(links.items()) if f == os.path.basename(st.path)]
+        partes = [i + 1 for i, f in sorted(links.items()) if os.path.basename(st.path) in linked_files(f)]
         parte = partes[0] if partes else 0 if stem_category(st) not in ("bateria", "metronomo",
                                                                         "outro") else None
         if voices and st.kind != "metronomo":
@@ -906,7 +1180,8 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
                  faixas: Optional[list[dict]] = None, *, replace_faixas: bool = False,
                  dueto: Optional[dict] = None, extra: Optional[dict] = None,
                  remove=(), keep_sync: bool = False, notas: Optional[list] = None,
-                 letra_text: Optional[str] = None, divisoes: Optional[list] = None) -> str:
+                 letra_text: Optional[str] = None, divisoes: Optional[list] = None, transpor: int = 0,
+                 juncoes: Optional[list] = None, timbres: Optional[dict] = None) -> str:
     """Grava a partitura, a sincronia e o dueto junto das faixas (dentro do zip ou na
     pasta). `extra`: arquivos novos {nome: caminho} (as faixas de cada cantor); `remove`:
     nomes a apagar do pacote. `letra_text`: o .lrc final; num zip vai para dentro dele
@@ -919,7 +1194,8 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
     score_name = os.path.basename(score_src) if score_src else None
     is_zip = not os.path.isdir(stems_path)
     text = build_manifest(old, score_name, tm, faixas, replace_faixas, dueto, keep_sync,
-                          notas, "letra.lrc" if (letra_text and is_zip) else None, divisoes)
+                          notas, "letra.lrc" if (letra_text and is_zip) else None, divisoes,
+                          transpor, juncoes, timbres)
     extra = extra or {}
     if os.path.isdir(stems_path):
         if score_src and not keep_sync and \
@@ -1053,6 +1329,7 @@ class Projeto:
         self.lyric_offset_ms = 0               # [offset:] (positivo = letra mais cedo)
         self.line_shift: list[float] = []      # correção de cada linha (s; + = mais tarde)
         self.line_dur: list = []               # duração escolhida de cada linha (None = a do .lrc)
+        self.lyrics_cut = False                # linhas foram tiradas: o .lrc é reescrito
         # faixas divididas entre alunos: {arquivo: {"n": partes, "segs": [[início, fim, quem]]}},
         # no tempo da gravação (`quem`: ver paint_segments)
         self.splits: dict[str, dict] = {}
@@ -1062,6 +1339,9 @@ class Projeto:
         self.links: dict[int, Optional[str]] = {}
         self.links_saved: Optional[dict] = None
         self.links_manual = False              # o professor ligou à mão: vale na sincronia
+        self.merges: list[dict] = []           # trilhas juntadas: {"ids": [1, 2], "prefer": 2 ou None}
+        self.tones: dict[int, str] = {}        # timbre marcado à mão, por trilha
+        self.transpose = 0                     # semitons entre a partitura e a gravação
         self.score_orig: Optional[Song] = None # partitura como está no arquivo
         self.note_edits: dict = {}             # (trilha, início, altura) → correção
         self.lyric_saved_ms = 0
@@ -1106,7 +1386,8 @@ class Projeto:
             manual = manual or ps is not None
             for p in ps if ps is not None else [getattr(st, "_parte", None)]:
                 if isinstance(p, int) and not isinstance(p, bool) and p > 0:
-                    links_file.setdefault(p - 1, os.path.basename(st.path))
+                    f, had = os.path.basename(st.path), linked_files(links_file.get(p - 1))
+                    links_file[p - 1] = f if not had else had if f in had else had + (f,)
         self.title = song.title + (f" — {song.artist}" if song.artist else "")
         self.audio = {}
         for i, st in enumerate(self.stems):
@@ -1132,6 +1413,14 @@ class Projeto:
                 for i in self.links if manual else links_file:   # sem `partes`: completa o palpite
                     if i in self.links:
                         self.links[i] = links_file.get(i)
+                n = len(self.score.voices)
+                self.transpose = int((man.get("sincronia") or {}).get("transpor", 0))
+                self.merges = [{"ids": [t - 1 for t in j["trilhas"]],
+                                "prefer": j["prioridade"] - 1 if j.get("prioridade") else None}
+                               for j in man.get("juncao") or [] if all(0 < t <= n for t in j.get("trilhas", []))]
+                self.tones = {t["trilha"] - 1: t.get("timbre", "") for t in man.get("timbre") or []
+                              if 0 < t.get("trilha", 0) <= n}
+                self._rebuild_score()
                 self.links_manual = manual
                 self.links_saved = dict(self.links)
             except Exception as e:
@@ -1160,7 +1449,7 @@ class Projeto:
             for n in v.notes:
                 n._orig = (vi + 1, round(n.start, 4), n.midi)   # type: ignore[attr-defined]
         self.score_orig = song
-        self.note_edits = {}
+        self.note_edits, self.merges, self.tones, self.transpose = {}, [], {}, 0
         for e in edits or []:
             key = (int(e["trilha"]), round(float(e["tempo"]), 4), float(e["altura"]))
             self.note_edits[key] = {k: e[k] for k in ("apagar", "mover", "duracao") if k in e}
@@ -1178,17 +1467,28 @@ class Projeto:
 
     def stem_of(self, voice: int) -> Optional[int]:
         """Índice da faixa ligada a uma trilha."""
-        f = self.links.get(voice)
-        return next((j for j, st in enumerate(self.stems) if os.path.basename(st.path) == f), None)
+        return next(iter(self.stems_of(voice)), None)
+
+    def stems_of(self, voice: int, group: bool = False) -> list[int]:
+        """As faixas ligadas a uma trilha (`group`: e às que foram juntadas a ela)."""
+        fs = [f for i in (self.group_of(voice) if group else [voice]) for f in linked_files(self.links.get(i))]
+        names = [os.path.basename(st.path) for st in self.stems]
+        return list(dict.fromkeys(names.index(f) for f in fs if f in names))
 
     def voices_of(self, stem: int) -> list[int]:
         f = os.path.basename(self.stems[stem].path)
-        return [i for i, x in sorted(self.links.items()) if x == f]
+        return [i for i, x in sorted(self.links.items()) if f in linked_files(x)]
 
-    def link(self, voice: int, stem: Optional[int]) -> None:
-        """"Esta trilha é aquela faixa" (None = nenhuma)."""
+    def link(self, voice: int, stem: Optional[int], also: bool = False) -> None:
+        """"Esta trilha é aquela faixa" (None = nenhuma). `also`: liga (ou desliga) mais uma faixa,
+        quando a gravação separou o mesmo instrumento em duas, como a limpa e a distorcida."""
         self._remember()
-        self.links[voice] = None if stem is None else os.path.basename(self.stems[stem].path)
+        f = None if stem is None else os.path.basename(self.stems[stem].path)
+        if also and f:
+            had = linked_files(self.links.get(voice))
+            fs = tuple(x for x in had if x != f) if f in had else had + (f,)
+            f = None if not fs else fs[0] if len(fs) == 1 else fs
+        self.links[voice] = f
         self.links_manual = True
         if stem is not None and voice_category(self.score.voices[voice]) == "voz" and \
                 self.stems[stem].kind == "acompanhamento":
@@ -1204,7 +1504,72 @@ class Projeto:
         """A partitura mostrada = a do arquivo + as correções (o arquivo não muda)."""
         song = copy.deepcopy(self.score_orig)
         apply_note_edits(song, self.edits_list())
+        for i, tone in self.tones.items():
+            for n in song.voices[i].notes:
+                n.tone = tone
         self.score = song
+        self._shown: dict = {}
+
+    # ------------------------------------------------- trilhas juntadas e timbre
+    def group_of(self, voice: int) -> list[int]:
+        """As trilhas do arquivo que formam a trilha mostrada (só ela, se não foi juntada)."""
+        return next((m["ids"] for m in self.merges if voice in m["ids"]), [voice])
+
+    def shown(self, voice: int) -> Voice:
+        """A trilha como o aluno vai ver: já juntada com as outras do grupo."""
+        ids = self.group_of(voice)
+        if len(ids) == 1:
+            return self.score.voices[voice]
+        if ids[0] not in self._shown:
+            m = next(m for m in self.merges if m["ids"] == ids)
+            self._shown[ids[0]] = merge_voices([self.score.voices[i] for i in ids],
+                                               ids.index(m["prefer"]) if m["prefer"] in ids else None)
+        return self._shown[ids[0]]
+
+    def join(self, ids: list[int], prefer: Optional[int]) -> None:
+        """Junta trilhas numa só. `prefer`: a que vale quando tocam ao mesmo tempo (None = todas)."""
+        self._remember()
+        ids = sorted({k for i in ids for k in self.group_of(i)})
+        self.merges = [m for m in self.merges if not set(m["ids"]) & set(ids)] + [{"ids": ids, "prefer": prefer}]
+        self._shown = {}
+        self.dirty = True
+
+    def separate(self, voice: int) -> None:
+        self._remember()
+        self.merges = [m for m in self.merges if voice not in m["ids"]]
+        self._shown = {}
+        self.dirty = True
+
+    def tone_label(self, voice: int) -> str:
+        """Os timbres de uma trilha: "limpo", "distorcao", "limpo+distorcao" ou ""."""
+        return "+".join(t for t in TONES if any(n.tone == t for n in self.score.voices[voice].notes))
+
+    def set_tone(self, voice: int, tone: str) -> None:
+        self._remember()
+        self.tones[voice] = tone
+        self._rebuild_score()
+        self.dirty = True
+
+    # ------------------------------------------------------------ trechos cortados
+    def cuts(self) -> list[tuple[float, float]]:
+        return self.timemap.skips if self.auto is not None else []
+
+    def shift_cut(self, k: int, bars: int) -> bool:
+        """Muda o corte `k` de lugar, `bars` compassos para a frente ou para trás."""
+        cut = self.cuts()[k]
+        ds = np.array([t for t, d in self.score.beats if d])
+        if len(ds) < 2:
+            return False
+        i = int(np.argmin(np.abs(ds - cut[0]))) + bars
+        if not 0 <= i < len(ds):
+            return False
+        m = move_cut(self.timemap, cut, float(ds[i] - cut[0]))
+        if len(m.skips) != len(self.cuts()):
+            return False
+        self._remember()
+        self.auto, self.pins = m, []
+        self.dirty = True
+        return True
 
     def edit_note(self, note, *, delete: bool = False, start: Optional[float] = None,
                   end: Optional[float] = None, remember: bool = True) -> None:
@@ -1257,6 +1622,25 @@ class Projeto:
         self.lyrics_raw, _ = parse_lrc(self.lyrics_text)
         self.line_shift = [0.0] * len(self.lyrics_raw)
         self.line_dur = [None] * len(self.lyrics_raw)
+        self.lyrics_cut = False
+
+    def crushed_lines(self) -> list[int]:
+        """Linhas espremidas umas sobre as outras (mais rápido do que se canta): sobras de um
+        trecho que a gravação não tem. A 1ª de cada grupo está no lugar e fica."""
+        raw = self.lyrics_raw
+        fast = [i + 1 < len(raw) and raw[i + 1].start - raw[i].start < min(1.2, 0.2 * len(raw[i].text.split()))
+                for i in range(len(raw))]
+        out = [i for i in range(1, len(raw)) if fast[i - 1] and (fast[i] or i + 1 == len(raw))]
+        # uma ou duas linhas "normais" no meio de um monte espremido também são sobra
+        full = {j for a, b in zip(out, out[1:]) if b - a <= 3 for j in range(a, b + 1)} | set(out)
+        return sorted(full) if len(out) >= 2 else []
+
+    def drop_lines(self, idx: list[int]) -> None:
+        self._remember()
+        keep = [i for i in range(len(self.lyrics_raw)) if i not in set(idx)]
+        for k in ("lyrics_raw", "line_shift", "line_dur"):
+            setattr(self, k, [getattr(self, k)[i] for i in keep])
+        self.lyrics_cut = self.dirty = True
 
     def add(self, path: str, progress=lambda m: None) -> str:
         kind = classify(path)
@@ -1279,8 +1663,10 @@ class Projeto:
         if self.auto is not None:
             self._remember()
         r = align_score(self.score, self.stems, self.audio, self.beats, self.grid, progress,
-                        self.links if self.links_manual else None)
+                        self.links if self.links_manual else None,
+                        lyric_anchors(self.score, self.lyric_lines()) if self.lyrics_raw else None)
         self.result, self.auto, self.pins = r, r.timemap, []
+        self.transpose = r.transpose
         self.dirty = True
         return r
 
@@ -1367,7 +1753,7 @@ class Projeto:
         from .lyrics import _LINE_TS
         moved = any(abs(k) > 1e-6 for k in self.line_shift)
         sized = any(x is not None for x in self.line_dur)
-        if not (moved or sized):
+        if not (moved or sized or self.lyrics_cut):
             return self.lyrics_text
         d = self.lyric_offset_ms / 1000.0
 
@@ -1410,7 +1796,9 @@ class Projeto:
             "line_shift": list(self.line_shift), "line_dur": list(self.line_dur),
             "splits": copy.deepcopy(self.splits), "note_edits": dict(self.note_edits),
             "auto": self.auto, "result": self.result, "links": dict(self.links),
-            "links_manual": self.links_manual, "_kinds": [st.kind for st in self.stems]})
+            "links_manual": self.links_manual, "merges": copy.deepcopy(self.merges), "tones": dict(self.tones),
+            "transpose": self.transpose, "lyrics_raw": list(self.lyrics_raw), "lyrics_cut": self.lyrics_cut,
+            "_kinds": [st.kind for st in self.stems]})
         del self.history[:-50]
 
     def undo(self) -> bool:
@@ -1419,9 +1807,10 @@ class Projeto:
         old = self.history.pop()
         for st, kind in zip(self.stems, old.pop("_kinds")):
             st.kind = kind
-        edited = old["note_edits"] != self.note_edits
+        edited = old["note_edits"] != self.note_edits or old["tones"] != self.tones
         for k, v in old.items():
             setattr(self, k, v)
+        self._shown = {}
         if edited:
             self._rebuild_score()
         self.dirty = True
@@ -1441,7 +1830,7 @@ class Projeto:
 
     def voice_span(self, voice: int) -> Optional[tuple[float, float]]:
         """Começo da primeira e da última nota de uma trilha (tempo da partitura)."""
-        ns = [n.start for n in self.score.voices[voice].notes] if self.score else []
+        ns = [n.start for n in self.shown(voice).notes] if self.score else []
         return (min(ns), max(ns)) if ns else None
 
     def start_at(self, voice: int, t: float) -> float:
@@ -1521,9 +1910,10 @@ class Projeto:
         sp["segs"] = paint_segments(sp["segs"], a, b, who)
         self.dirty = True
 
-    def alternate(self, stem: int, spans: list) -> int:
+    def alternate(self, stem: int, spans: list, remember: bool = True) -> int:
         """Reveza: cada trecho de `spans` [(início, fim)] vai para a parte seguinte."""
-        self._remember()
+        if remember:
+            self._remember()
         if self.split_of(stem) is None:
             self.set_parts(stem, 2, remember=False)
         sp = self.split_of(stem)
@@ -1544,8 +1934,8 @@ class Projeto:
         elif self.score is not None and self.timemap is not None:
             vs = self.voices_of(stem)
             v = voice if voice in vs else vs[0] if vs else None
-            if v is not None and self.score.voices[v].notes:
-                ns = self.score.voices[v].notes
+            if v is not None and self.shown(v).notes:
+                ns = [n for n in self.shown(v).notes if self.timemap.has_place(n.start)]
                 on = np.asarray(self.timemap(np.array([n.start for n in ns])))
                 off = np.maximum.accumulate(np.asarray(self.timemap(np.array([n.end for n in ns]))))
                 gap = on[1:] - off[:-1]
@@ -1609,7 +1999,7 @@ class Projeto:
             paths = split_stem(st.path, sp["segs"], tmpd, os.path.splitext(origin)[0], sp["n"], names_k,
                                st.offset)
             names = [os.path.basename(p) for p in paths]
-            mine = [i for i, f in sorted(self.links.items()) if f == origin] if voices else []
+            mine = [i for i, f in sorted(self.links.items()) if origin in linked_files(f)] if voices else []
             # a partitura já tem uma trilha para cada cantor: cada um fica com a sua; senão a
             # trilha é dividida nos mesmos trechos ao abrir a música
             own = vocal and len(mine) >= sp["n"]
@@ -1629,6 +2019,10 @@ class Projeto:
                 divs.append(d)
             extra.update(zip(names, paths))
             self.split_files[origin] = names
+        if voices:
+            kw.update(transpor=self.transpose, timbres={i + 1: t for i, t in self.tones.items()},
+                      juncoes=[{"trilhas": [i + 1 for i in m["ids"]], "nome": self.shown(m["ids"][0]).name,
+                                "prioridade": 0 if m["prefer"] is None else m["prefer"] + 1} for m in self.merges])
         kw.update(dueto=dueto, divisoes=divs, extra=extra, remove=[f for f in gone if f not in extra])
         if self.score_orig is not None:
             kw["notas"] = self.edits_list()
@@ -1645,6 +2039,8 @@ class Projeto:
             done.append(tt("partitura {0} e sincronia", name))
         if self.note_edits:
             done.append(tt("{0} nota(s) corrigida(s)", len(self.note_edits)))
+        if voices and self.merges:
+            done.append(tt("{0} trilha(s) juntada(s)", len(self.merges)))
         if voices and self.links_manual and self.links != self.links_saved:
             done.append(tt("ligação entre trilhas e faixas"))
         if split_changed:

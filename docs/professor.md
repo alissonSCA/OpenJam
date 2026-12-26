@@ -32,6 +32,8 @@ atividade, um PDF ou uma partitura abrem no editor.
   **Começa aqui**.
 - **Ajustar trechos:** arraste um compasso, uma linha da letra ou uma nota.
 - **Dividir faixa:** reparte qualquer faixa entre 2 a 4 alunos, por frase, a cada 4 compassos ou à mão.
+- **Juntar trilhas…** (embaixo da lista): transforma a guitarra limpa e a distorcida numa trilha só, com o
+  timbre de cada nota marcado na edição e no jogo.
 
 Passo a passo completo: [ferramentas](../ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo).
 

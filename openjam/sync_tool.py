@@ -33,6 +33,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import numpy as np  # noqa: E402
 
 from . import sincronia as S  # noqa: E402
+from .model import TONES  # noqa: E402
 from .i18n import TDict, TList, TRows, decimal_mark, tt  # noqa: E402
 
 BG = (18, 20, 28)
@@ -49,6 +50,7 @@ BAD = (255, 130, 70)
 WAVE = (96, 140, 200)
 NOTE = (120, 200, 255)
 LYR = (200, 150, 255)
+TONE_COL = {"limpo": (120, 200, 255), "distorcao": (255, 140, 80)}
 CONF_COL = {"alta": GOOD, "média": WARN, "baixa": BAD}
 
 MODES = TRows([("tudo", "Mover tudo"), ("trechos", "Ajustar trechos"), ("dividir", "Dividir faixa")])
@@ -196,6 +198,7 @@ class Tool:
         self.mode = "tudo"          # "tudo" | "trechos" | "dividir"
         self.what = "partitura"     # o que "mover tudo" move: "partitura" | "letra" | "ambas"
         self.menu: int | None = None    # trilha cuja lista de faixas está aberta
+        self.joining: dict | None = None    # janela "juntar trilhas": {"ids": [...], "prefer": trilha}
         self.help_on = False
         self.scroll = 0             # lista de trilhas
         self.paint_preview = None
@@ -302,14 +305,21 @@ class Tool:
                 col = CONF_COL["baixa"]
             elif kind == "score":
                 parts.append(tt("Partitura encaixada (confiança {0})", tt(r.confidence)))
-                parts += [n for n in r.notes if "gravação" in n]   # trechos pulados
+                if r.transpose:
+                    parts.append(tt("tom da gravação: {0:+d}", r.transpose))
+                if abs(r.tuning) >= 0.15:
+                    parts.append(tt("Lá = {0:.0f} Hz", 440 * 2 ** (r.tuning / 12)))
+                cuts = self.P.cuts()
+                if r.lost > 1:
+                    parts.append(tt("a gravação pula {0:.0f} s da partitura", r.lost))
+                parts += [n for n in r.notes if "gravação" in n and not cuts]     # trechos a mais
                 if r.confidence == "baixa":
                     parts.append(tt("confira ouvindo e arraste a partitura até o lugar"))
                 col = CONF_COL[r.confidence]
             elif kind == "lyrics":
                 a = r
                 if a is None:
-                    parts.append(tt("Letra: não deu para encaixar sozinho (sem faixa de voz?)"))
+                    parts.append(tt("letra não conferida (sem faixa de voz)"))
                 else:
                     parts.append(tt("Letra encaixada (confiança {0})", tt(a.confidence)))
                     if a.confidence != "alta" and col == GOOD:
@@ -359,7 +369,7 @@ class Tool:
         P = self.P
         self.ref_stem = self._default_ref()
         if P.score and P.stems:
-            j = P.stem_of(self.voice)
+            j = next(iter(P.stems_of(self.voice, group=True)), None)
             if j is None:                      # sem ligação: a do mesmo grupo de instrumentos
                 j = next((g.stems[0] for g in S.pair_groups(P.score.voices, P.stems)
                           if self.voice in g.voices), self.ref_stem)
@@ -389,6 +399,13 @@ class Tool:
         if self.brush > full:
             self.brush = 1
 
+    def seen_stems(self) -> list[int]:
+        """As faixas da trilha escolhida (a limpa e a distorcida, se foram ligadas ou juntadas)."""
+        if self.ref_stem is None:
+            return []
+        js = self.P.stems_of(self.voice, group=True) if self.P.score and self.picked is None else []
+        return js if self.ref_stem in js else [self.ref_stem]
+
     def split(self):
         return self.P.split_of(self.ref_stem) if self.ref_stem is not None and self.P.stems else None
 
@@ -417,7 +434,7 @@ class Tool:
             elif tr.kind == "metronomo":
                 tr.gain = 0.7 if self.click_on else 0.0
             elif self.solo_ref:
-                tr.gain = 1.0 if i == self.ref_stem else 0.0
+                tr.gain = 1.0 if i in self.seen_stems() else 0.0
             else:
                 tr.gain = 0.75
 
@@ -426,7 +443,7 @@ class Tool:
         gravação) quando o mapa muda — com um pequeno atraso para não pesar ao arrastar."""
         P = self.P
         tm = P.timemap
-        key = (id(P.score), self.voice, tuple(map(tuple, P.pins)), id(P.auto))
+        key = (id(P.score), self.voice, str(P.merges), P.transpose, tuple(map(tuple, P.pins)), id(P.auto))
         if tm is None or not P.stems or key == self.guide_key:
             return
         if not force and time.time() < self.guide_due:
@@ -438,10 +455,10 @@ class Tool:
         n = int((self.engine.duration or 1) * sr)
         out = np.zeros(n, np.float32)
         cache: dict = {}
-        v = P.score.voices[self.voice]
-        starts = np.asarray(tm(np.array([nt.start for nt in v.notes])))
-        for nt, t in zip(v.notes, starts):
-            m = int(round(nt.midi))
+        notes = [nt for nt in P.shown(self.voice).notes if tm.has_place(nt.start)]
+        starts = np.asarray(tm(np.array([nt.start for nt in notes])))
+        for nt, t in zip(notes, starts):
+            m = int(round(nt.midi)) + P.transpose
             if m not in cache:
                 cache[m] = synth_pluck(m, 0.35, sr, amp=0.22, decay=0.4, click=0.3)
             x = cache[m]
@@ -493,7 +510,9 @@ class Tool:
         if not ds:
             return []
         at = np.asarray(tm(np.array(ds)))
-        return [(s, float(a), i + 1) for i, (s, a) in enumerate(zip(ds, at))]
+        cut = tm.skips
+        return [(s, float(a), i + 1) for i, (s, a) in enumerate(zip(ds, at))
+                if not any(x - 1e-6 <= s < y - 0.02 for x, y in cut)]
 
     # -------------------------------------------------------------- desenho
     def draw(self):
@@ -525,6 +544,8 @@ class Tool:
         ui.button(s, self.hits, (self.W - 20 - bw, self.H - 34, bw, 26), lab, "ajuda", "F1", size=12)
         ui.text(s, HINTS[self.mode], (self.X0, self.H - 30), 13, MUTED, width=self.view_w - bw - 16)
         self._draw_menu()
+        if self.joining is not None:
+            self._draw_join()
         if self.help_on:
             self._draw_help()
         if self.busy:
@@ -645,9 +666,20 @@ class Tool:
         s, P = self.screen, self.P
         n = len(P.pins)
         x = self._row(x, y, ([(tt("Soltar os compassos ({0})", n), "soltar")] if n else []) +
-                      ([(tt("Apagar a nota"), "apagar_nota")] if self.sel is not None else []))
+                      ([(tt("Apagar a nota"), "apagar_nota")] if self.sel is not None else []) +
+                      [it for k in range(len(P.cuts()) if P.score else 0) if self._near_cut(k)
+                       for it in ((tt("◂ corte 1 compasso antes"), ("corte", (k, -1))),
+                                  (tt("corte 1 compasso depois ▸"), ("corte", (k, 1))))] +
+                      ([(tt("Tirar {0} linhas espremidas da letra", len(P.crushed_lines())), "espremidas")]
+                       if P.crushed_lines() else []))
         ui.text(s, tt("Letra: arrastar uma linha leva junto as seguintes. Notas: arraste; a borda direita muda o "
                       "tamanho."), (x + 4, y + 7), 13, MUTED, width=self.W - 24 - x)
+
+    def _near_cut(self, k: int) -> bool:
+        """O corte `k` está à vista? (Com vários, só os botões do que se vê.)"""
+        x = float(self.x_of(self.P.timemap(self.P.cuts()[k][0])))
+        vis = [i for i, c in enumerate(self.P.cuts()) if self.X0 <= float(self.x_of(self.P.timemap(c[0]))) <= self.W - 20]
+        return bool(vis) and vis[0] == k and x >= self.X0
 
     def _tools_split(self, x, y):
         s, P = self.screen, self.P
@@ -671,19 +703,22 @@ class Tool:
     def rows(self) -> list[tuple[str, int]]:
         """[("trilha", i)] da partitura e, embaixo, [("faixa", j)] da gravação sem trilha."""
         P = self.P
-        out = [("trilha", i) for i in range(len(P.score.voices))] if P.score else []
-        used = {P.stem_of(i) for _k, i in out}
+        out = [("trilha", i) for i in range(len(P.score.voices)) if P.group_of(i)[0] == i] if P.score else []
+        used = {j for _k, i in out for j in P.stems_of(i, group=True)}
         return out + [("faixa", j) for j, st in enumerate(P.stems) if j not in used and st.kind != "metronomo"]
 
     def _draw_tracks(self):
         pg, s, P = self.pg, self.screen, self.P
         box = pg.Rect(20, 122, self.X0 - 34, self.H - 122 - 40)
+        if P.score and len(P.score.voices) > 1:
+            box.height -= 36
+            ui.button(s, self.hits, (20, box.bottom + 6, box.width, 30), tt("Juntar trilhas…"), "juntar", size=13)
         pg.draw.rect(s, PANEL, box, border_radius=10)
         rows = self.rows()
         if not rows:
             ui.paragraph(s, tt("As trilhas da música aparecem aqui."), (box.x + 12, box.y + 12), box.width - 24, 13)
             return
-        hs = [58 if k == "trilha" else 32 for k, _ in rows]
+        hs = [34 + 24 * len(P.group_of(i)) if k == "trilha" else 32 for k, i in rows]
         n_t = sum(k == "trilha" for k, _ in rows)
         total = sum(hs) + (26 if n_t else 0) + (26 if n_t < len(rows) else 0)
         self.scroll = max(0, min(self.scroll, total - box.height + 8))
@@ -698,7 +733,7 @@ class Tool:
                 y += 26
             r = pg.Rect(box.x + 6, y, box.width - 12, h - 4)
             seen = r.clip(box)
-            on = (self.picked is None and i == self.voice) if kind == "trilha" else i == (
+            on = (self.picked is None and i == P.group_of(self.voice)[0]) if kind == "trilha" else i == (
                 self.ref_stem if self.picked is not None or not P.score else None)
             if seen.height > 8:
                 pg.draw.rect(s, PANEL_HI if on else (32, 36, 50), r, border_radius=8)
@@ -707,16 +742,32 @@ class Tool:
                 self.hits.add(seen, (kind, i))
             split = None
             if kind == "trilha":
-                v = P.score.voices[i]
-                ui.text(s, tt(v.name), (r.x + 10, r.y + 5), 14, bold=on, width=r.width - 20)
-                j = P.stem_of(i)
-                lab = tt("é a faixa: {0}", tt(P.stems[j].name)) if j is not None else tt("ligar a uma faixa…")
-                b = pg.Rect(r.x + 8, r.y + 27, r.width - 16, 22)
-                if b.clip(box).height > 8:
-                    ui.button(s, self.hits, b, lab + "  ▾", ("ligar", i), size=12)
-                    if j is None and P.stems:
-                        pg.draw.rect(s, WARN, b, 1, border_radius=10)
-                split = P.split_of(j) if j is not None else None
+                ids = P.group_of(i)
+                js = P.stems_of(i, group=True)
+                split = next((P.split_of(j) for j in js if P.split_of(j)), None)
+                right = r.right - 10 - (12 * split["n"] if split else 0)
+                if P.score.voices[i].instrument == "guitarra":       # timbre: clique troca
+                    tone = "+".join(dict.fromkeys(t for k_ in ids for t in P.tone_label(k_).split("+") if t))
+                    lab = {"limpo": tt("limpa"), "distorcao": tt("distorção"), "": tt("timbre?")}.get(tone, tt("limpa + dist."))
+                    w = ui.font(11, True).size(lab)[0] + 14
+                    c = TONE_COL.get(tone, (190, 170, 170) if tone else MUTED)
+                    chip = pg.Rect(right - w, r.y + 5, w, 18)
+                    pg.draw.rect(s, c, chip, 1, border_radius=9)
+                    ui.text(s, lab, (chip.centerx, chip.y + 1), 11, c, align="center")
+                    if chip.clip(box).height > 8 and len(ids) == 1:
+                        self.hits.add(chip.clip(box), ("timbre", i))
+                    right -= w + 6
+                ui.text(s, tt(P.shown(i).name), (r.x + 10, r.y + 5), 14, bold=on, width=right - r.x - 10)
+                for q, k_ in enumerate(ids):
+                    mine = P.stems_of(k_)
+                    names = " + ".join(tt(P.stems[j].name) for j in mine)
+                    lab = tt("ligar a uma faixa…") if not mine else tt("é a faixa: {0}", names) if len(ids) == 1 \
+                        else tt("{0}: {1}", tt(P.score.voices[k_].name), names)
+                    b = pg.Rect(r.x + 8, r.y + 27 + 24 * q, r.width - 16, 21)
+                    if b.clip(box).height > 8:
+                        ui.button(s, self.hits, b, lab + "  ▾", ("ligar", k_), size=12)
+                        if not mine and P.stems:
+                            pg.draw.rect(s, WARN, b, 1, border_radius=10)
             else:
                 ui.text(s, tt(P.stems[i].name), (r.x + 10, r.y + 6), 14, bold=on, width=r.width - 20)
                 split = P.split_of(i)
@@ -736,17 +787,66 @@ class Tool:
             self.menu = None
             return
         opts = [(j, tt(st.name)) for j, st in enumerate(P.stems) if st.kind != "metronomo"] + [(None, tt("Nenhuma"))]
-        box = pg.Rect(at.x, 0, 250, 36 + 32 * len(opts))
+        box = pg.Rect(at.x, 0, 270, 56 + 32 * len(opts))
         box.y = min(at.bottom + 4, self.H - box.height - 10)
         self.hits.add((0, 0, self.W, self.H), "fecha_menu")
         pg.draw.rect(s, (24, 27, 38), box, border_radius=10)
         pg.draw.rect(s, JAM, box, 1, border_radius=10)
         ui.text(s, tt("“{0}” é qual faixa?", tt(P.score.voices[self.menu].name)), (box.x + 12, box.y + 9), 13, MUTED,
                 width=box.width - 24)
-        cur = P.stem_of(self.menu)
+        cur = P.stems_of(self.menu)
         for k, (j, name) in enumerate(opts):
-            ui.button(s, self.hits, (box.x + 8, box.y + 32 + 32 * k, box.width - 16, 28), name, ("faixa_e", j),
-                      on=j == cur, size=13)
+            more = j is not None and cur and (j not in cur or len(cur) > 1)
+            w = box.width - 16 - (40 if more else 0)
+            ui.button(s, self.hits, (box.x + 8, box.y + 32 + 32 * k, w, 28), name, ("faixa_e", j),
+                      on=j in cur or j is None and not cur, size=13)
+            if more:                               # o mesmo instrumento em duas faixas (limpa e distorcida)
+                ui.button(s, self.hits, (box.right - 42, box.y + 32 + 32 * k, 34, 28), "−" if j in cur else "+",
+                          ("tambem", j), size=15)
+        ui.text(s, tt("+ liga mais de uma faixa"), (box.x + 12, box.bottom - 20), 11, MUTED, width=box.width - 24)
+
+    def _draw_join(self):
+        """Janela "juntar trilhas": quais, e qual vale quando tocam ao mesmo tempo."""
+        pg, s, P, J = self.pg, self.screen, self.P, self.joining
+        self.hits.clear()
+        self.hits.add((0, 0, self.W, self.H), "fecha_juntar")
+        opts = [i for i in range(len(P.score.voices)) if P.score.voices[i].instrument != "bateria"]
+        box = pg.Rect(0, 0, 640, 190 + 34 * len(opts))
+        box.center = (self.W // 2, self.H // 2)
+        self.hits.add(box, "nada")
+        pg.draw.rect(s, (24, 27, 38), box, border_radius=14)
+        pg.draw.rect(s, JAM, box, 1, border_radius=14)
+        x, y = box.x + 24, box.y + 16
+        ui.text(s, tt("Juntar trilhas"), (x, y), 22, bold=True)
+        ui.text(s, tt("Para o aluno tocar tudo como uma guitarra só. O timbre de cada nota fica marcado."), (x, y + 32),
+                14, MUTED, width=box.width - 48)
+        y += 62
+        for i in opts:
+            on = i in J["ids"]
+            v = P.score.voices[i]
+            tone = " + ".join(tt(TONES[t]) for t in P.tone_label(i).split("+") if t)
+            ui.button(s, self.hits, (x, y, box.width - 48, 30), ("✔  " if on else "") + tt(v.name) +
+                      (f"  ·  {tone}" if tone else ""), ("junta", i), on=on, size=14)
+            y += 34
+        y += 8
+        if len(J["ids"]) > 1:
+            ui.text(s, tt("Quando tocam ao mesmo tempo, vale:"), (x, y + 6), 14, MUTED)
+            x1 = x + ui.font(14).size(tt("Quando tocam ao mesmo tempo, vale:"))[0] + 12
+            names = [(i, tt(P.score.voices[i].name)) for i in sorted(J["ids"])] + [(None, tt("todas"))]
+            for i, name in names:
+                w = min(150, ui.font(13, True).size(name)[0] + 24)
+                if x1 + w > box.right - 20:
+                    break
+                ui.button(s, self.hits, (x1, y, w, 28), name, ("vale", i), on=J["prefer"] == i, size=13)
+                x1 += w + 6
+        y = box.bottom - 50
+        group = next((i for i in J["ids"] if len(P.group_of(i)) > 1), None)
+        lab = tt("Juntar")
+        w = ui.button_width(lab)
+        ui.button(s, self.hits, (box.right - 24 - w, y, w, 36), lab, "junta_ok", primary=True, enabled=len(J["ids"]) > 1)
+        if group is not None:
+            lab = tt("Separar de novo")
+            ui.button(s, self.hits, (x, y, ui.button_width(lab), 36), lab, ("separar", group))
 
     def _draw_help(self):
         pg, s = self.pg, self.screen
@@ -786,6 +886,15 @@ class Tool:
             lbl = f"{int(t // 60)}:{t % 60:04.1f}" if step < 1 else f"{int(t // 60)}:{int(t % 60):02d}"
             s.blit(self.small.render(lbl, True, MUTED), (x + 3, r.y + 2))
             t += step
+        tm = self.P.timemap
+        if self.P.score and tm is not None:        # Intro, Verse, Chorus…
+            for sc, name in self.P.score.sections:
+                a = float(tm(sc))
+                if tm.has_place(sc) and t0 <= a <= t1:
+                    x = float(self.x_of(a))
+                    w = self.small.size(name)[0] + 10
+                    pg.draw.rect(s, JAM_DIM, (x, r.y + 1, w, 15), border_radius=4)
+                    s.blit(self.small.render(name, True, TEXT), (x + 5, r.y + 1))
         if self.P.beats and self.pps >= 25:
             for bt, down in self.P.beats:
                 if t0 <= bt <= t1:
@@ -797,9 +906,14 @@ class Tool:
         pg, s, P = self.pg, self.screen, self.P
         name = ""
         if self.ref_stem is not None and P.stems:
-            st = P.stems[self.ref_stem]
-            name = tt(st.name)
-            env = self.env.get(st.path)
+            js = self.seen_stems()
+            name = " + ".join(tt(P.stems[j].name) for j in js)
+            es = [e for e in (self.env.get(P.stems[j].path) for j in js) if e is not None and len(e)]
+            env = None
+            if es:                                 # várias faixas: a mais forte em cada instante
+                env = np.zeros(max(map(len, es)), np.float32)
+                for e in es:
+                    env[:len(e)] = np.maximum(env[:len(e)], e)
             if env is not None and len(env):
                 xs = np.arange(r.left, r.right)
                 ta = self.t_of(xs)
@@ -827,13 +941,14 @@ class Tool:
             s.blit(t, t.get_rect(center=r.center))
             s.blit(self.small.render(tt("Partitura").upper(), True, MUTED), (r.x + 6, r.y + 4))
             return
-        v = P.score.voices[self.voice]
+        v = P.shown(self.voice)
         ps = [n.midi for n in v.notes] or [60]
         lo, hi = min(ps) - 1, max(ps) + 1
         span = max(12, hi - lo)
         t0, t1 = self.view_t0 - 1, self.t_of(r.right) + 1
-        notes = [n for n in v.notes]
+        notes = [n for n in v.notes if tm.has_place(n.start)]
         self._note_rects = []
+        two = len({n.tone for n in notes if n.tone}) > 1
         if notes:
             st = np.asarray(tm(np.array([n.start for n in notes])))
             en = np.asarray(tm(np.array([n.end for n in notes])))
@@ -847,7 +962,8 @@ class Tool:
                     continue
                 rect = pg.Rect(x0c, y - 4, x1c - x0c, 7)
                 self._note_rects.append((rect, n))
-                pg.draw.rect(s, NOTE if n.scored else (70, 110, 150), rect, border_radius=3)
+                col = TONE_COL.get(n.tone, NOTE) if two else NOTE
+                pg.draw.rect(s, col if n.scored else tuple(int(c * 0.6) for c in col), rect, border_radius=3)
                 if getattr(n, "_orig", None) == self.sel and self.sel is not None:
                     pg.draw.rect(s, (255, 255, 255), rect.inflate(4, 4), 2, border_radius=4)
                 elif getattr(n, "_orig", None) in P.note_edits:   # nota corrigida
@@ -954,6 +1070,12 @@ class Tool:
     def _draw_bars(self, L):
         pg, s, P = self.pg, self.screen, self.P
         top, bot = L["Gravação"].top, L["Partitura"].bottom
+        for a, b in P.cuts() if P.score else []:          # onde a gravação pula um trecho
+            x = float(self.x_of(P.timemap(a)))
+            if self.X0 <= x <= self.W - 20:
+                pg.draw.line(s, BAD, (x, top), (x, bot), 3)
+                n = max(1, round((b - a) / max(1e-6, self._score_bar())))
+                ui.text(s, tt("corte: {0} compassos", n), (x + 6, L["Partitura"].bottom - 20), 12, BAD, bold=True)
         pinned = {round(p[0], 6) for p in P.pins}
         t0, t1 = self.view_t0, self.t_of(self.W - 20)
         db = self.downbeats()
@@ -970,6 +1092,10 @@ class Tool:
                 pg.draw.circle(s, JAM, (int(x), top + 6), 5)
             if num % every == 0 or pin:
                 s.blit(self.small.render(str(num), True, col), (x + 3, L["Partitura"].top + 18))
+
+    def _score_bar(self) -> float:
+        ds = [t for t, d in self.P.score.beats if d]
+        return float(np.median(np.diff(ds))) if len(ds) > 1 else 2.0
 
     def _bar_len(self, db) -> float:
         if len(db) < 2:
@@ -1022,8 +1148,8 @@ class Tool:
             self.help_on = False
         elif k == pg.K_F1:
             self.help_on, self.menu = True, None
-        elif k == pg.K_ESCAPE and self.menu is not None:
-            self.menu = None
+        elif k == pg.K_ESCAPE and (self.menu is not None or self.joining is not None):
+            self.menu = self.joining = None
         elif k == pg.K_ESCAPE:
             if P.dirty and time.time() - self.esc_at > 3:
                 self.esc_at = time.time()
@@ -1043,7 +1169,7 @@ class Tool:
         elif k == pg.K_o and ctrl:
             self.browse("faixas")
         elif k in (pg.K_DELETE, pg.K_BACKSPACE) and self.sel is not None and P.score:
-            n = next((n for n in P.score.voices[self.voice].notes
+            n = next((n for n in P.shown(self.voice).notes
                       if getattr(n, "_orig", None) == self.sel), None)
             if n is not None:
                 P.edit_note(n, delete=True)
@@ -1105,7 +1231,9 @@ class Tool:
                 self.set_mode("dividir")
                 self.brush = w
         elif k == pg.K_TAB and P.score:
-            self.pick_voice((self.voice + (-1 if shift else 1)) % len(P.score.voices))
+            ids = [i for kind, i in self.rows() if kind == "trilha"]
+            at = ids.index(P.group_of(self.voice)[0])
+            self.pick_voice(ids[(at + (-1 if shift else 1)) % len(ids)])
 
     # --------------------------------------------------------------- botões
     def press(self, what):
@@ -1124,6 +1252,17 @@ class Tool:
             self.menu = None
         elif kind == "ligar":
             self.menu = None if self.menu == v else v
+        elif kind == "fecha_juntar":
+            self.joining = None
+        elif kind == "nada":
+            pass
+        elif kind == "junta":
+            J = self.joining
+            J["ids"] = [i for i in J["ids"] if i != v] if v in J["ids"] else J["ids"] + [v]
+            if J["prefer"] not in J["ids"]:
+                J["prefer"] = self._best_of(J["ids"])
+        elif kind == "vale":
+            self.joining["prefer"] = v
         elif self.busy:                       # daqui para baixo, mexe na música
             self.notify(tt("Espere terminar o que está sendo feito…"), WARN, 2)
         elif kind == "modo":
@@ -1139,6 +1278,39 @@ class Tool:
             self.notify(tt("“{0}” agora é a faixa {1}. Se a partitura estiver fora do lugar, clique em Encaixar "
                            "sozinho.", tt(P.score.voices[i].name), tt(P.stems[v].name)) if v is not None else
                         tt("“{0}” ficou sem faixa.", tt(P.score.voices[i].name)), GOOD, 8)
+        elif kind == "tambem":
+            i, self.menu = self.menu, None
+            P.link(i, v, also=True)
+            self.pick_voice(P.group_of(i)[0])
+        elif kind == "timbre":
+            order = ["limpo", "distorcao", ""]
+            now = P.tone_label(v)
+            P.set_tone(v, order[(order.index(now) + 1) % 3] if now in order else "limpo")
+            self.map_changed()
+            self.notify(tt("Timbre de “{0}”: {1}", tt(P.score.voices[v].name),
+                           tt(TONES[P.tones[v]]) if P.tones[v] else tt("não marcado")), MUTED, 4)
+        elif kind == "juntar":
+            ids = list(P.group_of(self.voice))
+            m = next((m for m in P.merges if m["ids"] == ids), None)
+            self.menu = None
+            self.joining = {"ids": ids, "prefer": m["prefer"] if m else self._best_of(ids)}
+        elif kind == "junta_ok":
+            J, self.joining = self.joining, None
+            P.join(J["ids"], J["prefer"])
+            self.pick_voice(min(J["ids"]))
+            self.notify(tt("Trilhas juntadas em “{0}”. As cores mostram o timbre.", tt(P.shown(self.voice).name)), GOOD, 6)
+        elif kind == "separar":
+            self.joining = None
+            P.separate(v)
+            self.pick_voice(v)
+        elif kind == "corte":
+            if P.shift_cut(*v):
+                self.map_changed()
+                self.notify(tt("Corte mudado de lugar. Ouça para conferir."), MUTED, 4)
+        elif kind == "espremidas":
+            n = P.crushed_lines()
+            P.drop_lines(n)
+            self.notify(tt("{0} linhas tiradas da letra (Ctrl+Z desfaz).", len(n)), GOOD, 5)
         elif kind == "alvo":
             self.what = v
         elif kind == "passo":
@@ -1157,13 +1329,20 @@ class Tool:
             P.pins, P.dirty = [], True
             self.map_changed()
         elif kind == "partes":
-            P.set_parts(self.ref_stem, v)
+            P._remember()
+            for j in self.seen_stems():
+                P.set_parts(j, v, remember=False)
             self._fix_brush()
         elif kind == "quem":
             shift = pg.key.get_mods() & pg.KMOD_SHIFT
             self.brush = (self.brush ^ v or v) if shift and v and v != self.full() else v
         elif kind == "revezar":
             self.take_turns(v)
+
+    def _best_of(self, ids: list[int]) -> int | None:
+        """Quando tocam juntas, o palpite: a guitarra com distorção (o solo), senão a primeira."""
+        dirty = [i for i in sorted(ids) if self.P.tone_label(i) == "distorcao"]
+        return (dirty or sorted(ids) or [None])[0] if len(ids) > 1 else None
 
     def move_all(self, dt: float):
         """Anda com a partitura, a letra ou as duas (`dt` > 0 = mais tarde)."""
@@ -1212,7 +1391,9 @@ class Tool:
             self.notify(tt("Não achei frases nesta faixa. Marque à mão, clicando na linha DIVISÃO.") if how == "frase"
                         else tt("Não achei os compassos desta música."), WARN, 6)
             return
-        n = P.alternate(self.ref_stem, spans)
+        P._remember()
+        for j in self.seen_stems():
+            n = P.alternate(j, spans, remember=False)
         self.notify(tt("{0} trechos revezados. Mude os que quiser na linha DIVISÃO.", n), GOOD, 6)
 
     def seek(self, t: float):
@@ -1468,7 +1649,8 @@ class Tool:
                     self.notify(tt("Arraste para marcar um trecho."), MUTED, 3)
                     return
                 a, b = span
-            self.P.paint(self.ref_stem, a, b, self.brush, remember=False)
+            for j in self.seen_stems():
+                self.P.paint(j, a, b, self.brush, remember=False)
             self.notify(tt("{0}: {1:.1f}–{2:.1f} s", self.part_name(self.brush), min(a, b), max(a, b))
                         .replace(".", decimal_mark()), MUTED, 4)
             return

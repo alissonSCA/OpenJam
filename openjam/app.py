@@ -51,7 +51,7 @@ from .guitar import (ONSET_BUFFER, PLUCKED, InstrumentProfile, PluckScorer, Spec
                      assign_frets, fit_to_range, note_position_label, profile_for)
 from .hits import HitScorer
 from .midi_views import MIDI_INSTRUMENTS, MidiViews
-from .model import Song
+from .model import TONES, Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import LEVELS, Scorer, cents_off, grade
 from .i18n import TList, decimal_mark, tt
@@ -86,6 +86,7 @@ def string_colors(profile: InstrumentProfile) -> dict:
         pc = profile.open_midi(c) % 12
         out[c] = PITCH_CLASS_COLORS.get(pc) or extra[c % 2]
     return out
+TONE_COLORS = {"limpo": (120, 200, 255), "distorcao": (255, 140, 80)}
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
 GUIDE_MODES = TList(["desligada", "sua voz", "todas"])
@@ -819,6 +820,8 @@ class App(MidiViews):
         else:
             self._draw_pitch_notes(now, t0, t1, bar_h)
 
+        if self.plucked:
+            self._draw_tones(now, t0, t1)
         # palhetadas (guitarra): marcas na base do piano-roll, no instante do ataque
         if self.plucked:
             for k, sg in enumerate(self.singers):
@@ -947,6 +950,24 @@ class App(MidiViews):
                     pygame.draw.circle(s, res, c, rad + 4, 4)
                 num = self.font.render(str(n.fret), True, BG)
                 s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
+
+    def _draw_tones(self, now: float, t0: float, t1: float):
+        """Faixa fina no alto: guitarra limpa ou com distorção. Só quando a trilha muda de timbre."""
+        cache = self.__dict__.setdefault("_tones", {})
+        for vi in self.sung_voices()[:1]:
+            v = self.song.voices[vi]
+            if id(v) not in cache:
+                runs = v.tone_runs()
+                cache[id(v)] = runs if len({t for _a, _b, t in runs}) > 1 else []
+            for a, b, tone in cache[id(v)]:
+                if b < t0 or a > t1:
+                    continue
+                x0, x1 = max(self.roll.left, self.x_of(a, now)), min(self.roll.right, self.x_of(b, now))
+                col = TONE_COLORS[tone]
+                pygame.draw.rect(self.screen, col, (x0, self.roll.top, max(2, x1 - x0), 3))
+                lab = self.font_small.render(tt(TONES[tone]), True, col)
+                if x1 - x0 > lab.get_width() + 8:
+                    self.screen.blit(lab, (x0 + 4, self.roll.top + 4))
 
     def _draw_chord_names(self, groups: dict, now: float, t0: float, t1: float, rad: int):
         """Nome do acorde em cima da tablatura, como numa cifra: só quando o acorde muda
