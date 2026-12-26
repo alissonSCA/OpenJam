@@ -45,6 +45,7 @@ class Stem:
     gain: float = 1.0
     offset: float = 0.0              # segundos (positivo = faixa começa depois)
     duration: float = 0.0
+    voices: tuple = ()               # todas as vozes que ela toca (vazio = só voice_idx)
 
 
 @dataclass

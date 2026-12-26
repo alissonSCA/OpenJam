@@ -26,53 +26,40 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc    # já abre 
 python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem janela: sincroniza e grava
 ```
 
-1. **Arraste** para a janela o zip (ou a pasta) das faixas, a partitura e a letra, em qualquer
-   ordem (ou clique em cada quadro para escolher o arquivo). A sincronia é feita sozinha e a
-   linha de cima diz a confiança.
-2. **Ouça**: `ESPAÇO` toca as faixas com a **guia** — as notas da trilha escolhida em som de
-   corda — por cima. Se a guia cai junto com a gravação, está certo. Na tela, a onda da faixa
-   do mesmo instrumento fica em cima das notas, e as linhas amarelas são os compassos da
-   partitura. `TAB` troca a trilha, `R` deixa só a faixa de referência, `M` liga o metrônomo.
-3. **Corrija o que escorregou** (raro): arraste a linha amarela de um compasso, **na faixa
-   da onda**, até o ataque certo. O 1º arrasto desloca a partitura inteira; para corrigir só um trecho,
-   **clique** antes nos compassos que já estão certos (eles ficam fixos) — entre dois
-   compassos fixos a correção é gradual. Botão direito solta o compasso. `[` `]` deslocam a
-   partitura toda (10 ms; com `SHIFT`, 100 ms). **A letra**: arraste uma linha (bloco roxo) e
-   ela **e todas as seguintes** se movem juntas, enquanto as anteriores ficam paradas — assim
-   dá para acertar do começo para o fim, linha a linha, ou esticar/encolher o espaço entre
-   duas linhas (a linha não passa para antes da anterior). Começar o arrasto num espaço
-   vazio pega a próxima linha; as anteriores nunca mexem. A letra toda: `,` `.` (50 ms;
-   `SHIFT` 500 ms). **Arrastar a borda direita** de um bloco (a alça; o cursor vira ↔) muda
-   onde a linha **acaba** — para quando a cantora ainda está no meio da frase e o bloco já
-   terminou. As outras linhas não mexem; com tempo por palavra, as palavras se espalham na
-   mesma proporção. Linhas com correção própria ficam com contorno. `A` refaz o automático (e zera as correções por linha); `Ctrl+Z` desfaz.
-4. **Dois vocalistas** (opcional): na faixa **CANTORES**, embaixo da letra, marque quem canta
-   cada trecho — `1` Cantor 1, `2` Cantor 2, `3` os dois juntos, `0` apaga. Um clique embaixo
-   de uma linha da letra marca da linha até a próxima; arrastar marca um trecho qualquer (as
-   bordas encostam no começo das linhas). O que não for marcado fica com os dois. Ao gravar,
-   a faixa de voz vira duas (`… - Cantor 1.flac` e `… - Cantor 2.flac`, cada uma em silêncio
-   fora dos trechos do seu cantor); no OpenJam a música vira um **dueto**: uma voz para cada
-   cantor (dá para usar `--dueto` com dois microfones), cada faixa abaixa separada, e cada
-   linha da letra aparece com o nome e a cor de quem canta. Onde os dois cantam juntos, o
-   áudio vai inteiro para as duas faixas (separar duas vozes cantando ao mesmo tempo exige
-   separação por IA — o Moises faz "voz principal / backing vocals"). A faixa de voz original
-   continua no pacote: reabrindo na ferramenta, as marcações voltam e dá para mudar ou apagar
-   tudo (volta a uma faixa só).
-5. **Corrija notas da partitura** (opcional), na faixa PARTITURA: clique numa nota para
-   selecioná-la, arraste para movê-la, arraste a borda direita para mudar o tamanho, `DEL`
-   apaga. O arquivo do Guitar Pro **não** é alterado: as correções ficam no pacote
-   (`[[nota]]` no `openjam.toml`) e o OpenJam as aplica ao abrir. Notas corrigidas ficam com
-   contorno amarelo. (Para editar de verdade a tablatura, use o
-   [TuxGuitar](https://flathub.org/apps/ar.com.tuxguitar.TuxGuitar), livre, que salva `.gp5`.)
-6. **`Ctrl+S` grava tudo num arquivo só**: o zip passa a ter as faixas, a partitura, o mapa
-   de tempo, as correções de notas, as faixas dos cantores e a letra (`letra.lrc`, com o
-   deslocamento no `[offset:]` e as correções por linha já nos tempos). É esse zip que você
-   manda para os alunos. Ele é gravado no lugar onde está — não vai sozinho para a
-   biblioteca; o aluno põe o zip numa pasta da biblioteca (`~/Músicas/OpenJam`) e a música
-   aparece no menu. Se havia um `.lrc` solto ao lado do zip (posto pelo `Ctrl+L` do menu),
-   ele vai para `~/.cache/openjam/letras_removidas`, para não passar na frente da letra do
-   zip. Numa **pasta** de faixas, tudo fica dentro da pasta (a letra em `letra.lrc`).
-   Reabrir o zip na ferramenta traz tudo o que foi salvo.
+1. **Arraste** o zip (ou a pasta) das faixas, a partitura e a letra, em qualquer ordem, ou clique em
+   cada quadro. O encaixe é feito sozinho; se não der, a partitura fica solta para você arrastar.
+2. **Confira as ligações**, à esquerda. Cada **trilha da partitura** mostra que **faixa da gravação** ela
+   é: "Guitarra 1 é a faixa: Guitarras". Clique no nome da trilha para vê-la e editá-la; clique no botão
+   embaixo dele para trocar a faixa (várias trilhas podem usar a mesma). Isso decide o que se compara no
+   encaixe automático e que faixa abaixa quando o aluno toca. Trocou? **Encaixar sozinho** refaz usando a
+   nova ligação.
+3. **Ouça** (`ESPAÇO`). **Som das notas** toca a trilha escolhida por cima da gravação: se cai junto, está
+   certo.
+4. **Mover tudo** — a partitura começa antes ou depois da gravação? Arraste-a para os lados: ela anda
+   inteira. O mesmo vale para a letra, e **As duas** move as duas juntas. Os botões −1 s … +1 s andam aos
+   poucos. O jeito mais rápido: pare a música onde a 1ª nota da trilha soa e clique em **Começa aqui**; se
+   no fim a partitura ainda escapar, pare na última nota e clique em **Termina aqui** (estica por igual).
+5. **Ajustar trechos** — quando só um pedaço escapa. Arraste a **linha amarela** do compasso, na onda, até
+   o som certo. Clique antes nos compassos que já estão certos: ficam presos, e o que está fora deles não
+   anda. Arrastar uma **linha da letra** leva junto as seguintes; a borda direita muda onde ela acaba.
+   **Notas**: arraste, mude o tamanho pela borda direita ou apague. O arquivo da partitura não é alterado.
+6. **Dividir faixa** — reparte **qualquer** faixa entre 2 a 4 alunos. Escolha a trilha (ou uma faixa sem
+   trilha) à esquerda e o número de partes. **Revezar por frase** e **A cada 4 compassos** dividem
+   sozinhos; depois escolha uma parte e clique (ou arraste) na linha **DIVISÃO** para mudar um trecho.
+   `SHIFT` + clique junta partes no mesmo trecho; o que ficar sem marca é de todos. No OpenJam cada parte
+   vira uma voz própria, com a sua faixa e só as suas notas ("Guitarra 1 · 1", "Guitarra 1 · 2"; no canto,
+   "Cantor 1", "Cantor 2"…), e a letra aparece na cor de quem canta. A faixa original continua no pacote:
+   reabrindo, dá para mudar ou juntar de novo. (Separar o que soa **ao mesmo tempo** na mesma faixa exige
+   separação por IA; aqui se divide no tempo.)
+7. **Gravar** (`Ctrl+S`) põe tudo **num arquivo só**, no lugar onde o zip está: é ele que você manda para
+   os alunos. O aluno põe o zip numa pasta da biblioteca (`~/Músicas/OpenJam`) e a música aparece no menu.
+   Um `.lrc` solto ao lado do zip vai para `~/.cache/openjam/letras_removidas`, para não passar na frente
+   da letra do zip.
+
+`Ctrl+Z` desfaz qualquer passo. `F1` mostra todos os atalhos.
+
+**Versões antigas do OpenJam:** um vocal dividido em dois continua abrindo como dueto. As outras divisões
+(guitarra, 3 ou 4 partes) tocam certo, mas a partitura não aparece dividida; peça aos alunos que atualizem.
 
 No OpenJam, a música aparece no menu como sempre; as notas, a tablatura e as linhas de
 compasso seguem a gravação, e a faixa do instrumento que você toca abaixa (V).

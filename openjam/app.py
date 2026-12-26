@@ -381,7 +381,8 @@ class App(MidiViews):
             if st is None:
                 self.engine.add(Track("Acompanhamento", x))
             else:
-                self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx))
+                self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx,
+                                      voices=st.voices))
             del x
         self._add_rendered(self.song.audio_tracks)
         self._base_gain = {id(t): t.gain for t in self.engine.tracks}
@@ -411,7 +412,7 @@ class App(MidiViews):
             base = self._base_gain.get(id(t), 1.0)
             if t.kind == "metronomo":
                 t.gain = base if self.click_on else 0.0
-            elif t.voice_idx is not None and t.voice_idx in self.sung_voices():
+            elif any(t.plays(vi) for vi in self.sung_voices()):
                 t.gain = base * own
             elif t.kind == "acompanhamento":
                 t.gain = base * back
@@ -585,7 +586,7 @@ class App(MidiViews):
         elif key == pygame.K_v:
             self.own_level = (self.own_level + 1) % len(OWN_LEVELS)
             self._apply_mix()
-            if not any(t.voice_idx == self.voice_idx for t in self.engine.tracks):
+            if not any(t.plays(self.voice_idx) for t in self.engine.tracks):
                 self.notify(tt("Esta voz não tem faixa própria (use G para a voz-guia)"))
             else:
                 self.notify(tt("Sua faixa: {0}", OWN_LEVELS[self.own_level][1]))
@@ -1116,9 +1117,10 @@ class App(MidiViews):
         s.blit(self.font_small.render(tt("faixas   (V voz · B acomp. · M clique)"), True, MUTED), (px, top))
         y = top + 20
         for t in tracks[:8]:
-            mine = t.voice_idx is not None and t.voice_idx in self.sung_voices()
+            own = [vi for vi in self.sung_voices() if t.plays(vi)]
+            mine = bool(own)
             col = VOICE_COLORS[t.voice_idx % 8] if t.voice_idx is not None else (170, 176, 196)
-            tag = (" ← " + self.singer_tag(t.voice_idx)) if self.duet else tt(" ← você")
+            tag = (" ← " + self.singer_tag(own[0])) if self.duet and mine else tt(" ← você")
             name = tt(t.name)[:16] + (tag if mine else "")
             s.blit(self.font_small.render(name, True, TEXT if mine else col), (px, y))
             g = min(1.0, t.effective_gain)
@@ -1355,6 +1357,9 @@ class App(MidiViews):
         if singer in vs and vs[singer] < len(self.song.voices):
             vi = vs[singer]
             return VOICE_COLORS[vi % 8], tt(self.song.voices[vi].name)
+        some = [vs[k] for k in sorted(vs) if singer & k and vs[k] < len(self.song.voices)]
+        if some and len(some) < len(vs):      # só alguns juntos (vocal dividido em 3 ou 4)
+            return (250, 210, 80), " + ".join(tt(self.song.voices[vi].name) for vi in some)
         return (250, 210, 80), tt("Juntos")
 
     def _cents_bar(self, px, my, wdt, c):

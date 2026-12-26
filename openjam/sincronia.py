@@ -28,6 +28,7 @@ faixa de voz (`lyrics_align`), procurando em ±60 s (vídeos costumam ter introd
 """
 from __future__ import annotations
 
+import copy
 import os
 import re
 import shutil
@@ -98,7 +99,49 @@ class Group:
     fmax: float = 4000.0
 
 
-def pair_groups(voices: list[Voice], stems: list[Stem]) -> list[Group]:
+def auto_links(voices: list[Voice], stems: list[Stem]) -> dict[int, Optional[str]]:
+    """Que faixa gravada toca cada trilha da partitura, adivinhado pelo instrumento (e pelo nome,
+    quando há várias faixas do mesmo instrumento): {trilha: arquivo da faixa ou None}."""
+    import difflib
+    out: dict[int, Optional[str]] = {i: None for i in range(len(voices))}
+    vc = [voice_category(v) for v in voices]
+    sc = [stem_category(s) for s in stems]
+    for cat in ("guitarra", "baixo", "voz", "teclas", "bateria"):
+        vi = [i for i, c in enumerate(vc) if c == cat]
+        si = [j for j, c in enumerate(sc) if c == cat]
+        if not (vi and si):
+            continue
+        if len(vi) > 1 and len(si) > 1:        # guitarra 1/2 × solo/base: os nomes mais parecidos
+            score = sorted(((difflib.SequenceMatcher(None, _norm(voices[i].name),
+                                                     _norm(stems[j].name)).ratio(), -i, -j)
+                            for i in vi for j in si), reverse=True)
+            for _r, i, j in score:
+                name = os.path.basename(stems[-j].path)
+                if out[-i] is None and name not in out.values():
+                    out[-i] = name
+        for i in vi:
+            out[i] = out[i] or os.path.basename(stems[si[0]].path)
+    return out
+
+
+def link_groups(voices: list[Voice], stems: list[Stem], links: dict) -> list[Group]:
+    """Os grupos a comparar quando o professor disse que faixa é cada trilha."""
+    out = []
+    for j, st in enumerate(stems):
+        vi = [i for i, f in sorted(links.items()) if f == os.path.basename(st.path)
+              and i < len(voices) and voice_category(voices[i]) != "bateria"]
+        if vi and stem_category(st) not in ("bateria", "metronomo"):
+            lo, hi = (30.0, 1200.0) if voice_category(voices[vi[0]]) == "baixo" else (70.0, 4000.0)
+            out.append(Group(voice_category(voices[vi[0]]), vi, [j], lo, hi))
+    return out
+
+
+def pair_groups(voices: list[Voice], stems: list[Stem], links: Optional[dict] = None) -> list[Group]:
+    """`links`: ligações feitas à mão (None = adivinhar pelo instrumento)."""
+    if links:
+        g = [g for g in link_groups(voices, stems, links) if any(voices[i].notes for i in g.voices)]
+        if g:
+            return g
     vc = [voice_category(v) for v in voices]
     sc = [stem_category(s) for s in stems]
     groups: list[Group] = []
@@ -456,10 +499,10 @@ def _solid_runs(path, s_grid: np.ndarray, min_secs: float = 1.5, min_cells: int 
 
 def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
                 beats: Optional[list] = None, grid_name: str = "",
-                progress=lambda msg: None) -> SyncResult:
+                progress=lambda msg: None, links: Optional[dict] = None) -> SyncResult:
     """Acha o mapa partitura → gravação. `audio`: caminho → mono a 22 050 Hz (já lido);
     `beats`: grade da gravação [(t, compasso?)] (None = detectar)."""
-    groups = pair_groups(song.voices, stems)
+    groups = pair_groups(song.voices, stems, links)
     if not groups:
         raise ValueError(tt("não achei faixas para comparar com a partitura"))
     notes_by_group = [[n for vi in g.voices for n in song.voices[vi].notes] for g in groups]
@@ -728,16 +771,19 @@ def format_points(points) -> str:
 def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
                    faixas: Optional[list[dict]] = None, replace_faixas: bool = False,
                    dueto: Optional[dict] = None, keep_sync: bool = False,
-                   notas: Optional[list] = None, letra: Optional[str] = None) -> str:
+                   notas: Optional[list] = None, letra: Optional[str] = None,
+                   divisoes: Optional[list] = None) -> str:
     """Atualiza o texto do openjam.toml mantendo o resto (e os comentários).
     `replace_faixas`: troca as [[faixa]] existentes (o vocal foi dividido ou juntado de
     novo). `dueto`: a tabela [dueto] (None = tirar). `keep_sync`: não mexe na partitura
     nem na [sincronia] (só o dueto mudou). `notas`: as correções [[nota]] (None = deixar
-    como estão). `letra`: nome do .lrc dentro do pacote."""
+    como estão). `letra`: nome do .lrc dentro do pacote. `divisoes`: as outras faixas
+    divididas entre alunos ([[divisao]])."""
     text = old or "# Gerado por ferramentas/sincronizar.py (OpenJam)\n"
     if not keep_sync:
         text = _strip_section(text, "sincronia")
     text = _strip_section(text, "dueto")
+    text = _strip_section(text, "[divisao]")
     if replace_faixas:
         text = _strip_section(text, "[faixa]")
     if notas is not None:
@@ -753,6 +799,8 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
                 text += f"{k} = {_toml_str(str(fx[k]))}\n"
             if fx.get("parte") is not None:
                 text += f"parte = {int(fx['parte'])}\n"
+            if fx.get("partes") is not None:   # todas as trilhas que esta faixa toca
+                text += f"partes = {[int(p) for p in fx['partes']]}\n"
             if fx.get("volume", 1.0) != 1.0:
                 text += f"volume = {fx['volume']:g}\n"
             if fx.get("atraso_ms"):
@@ -771,27 +819,42 @@ def build_manifest(old: str, score_name: Optional[str], tm: Optional[TimeMap],
                 text += f"mover = {e['mover']:.4f}\n"
             if e.get("duracao") is not None:
                 text += f"duracao = {e['duracao']:.4f}\n"
-    if dueto:
-        text += ("\n[dueto]\n# vocal dividido entre dois cantores (1, 2; 3 = os dois juntos)\n"
-                 f"origem = {_toml_str(dueto['origem'])}\n"
-                 "arquivos = [" + ", ".join(_toml_str(a) for a in dueto["arquivos"]) + "]\n"
+    for d, head in [(dueto, "[dueto]\n# vocal dividido entre dois cantores (1, 2; 3 = os dois "
+                            "juntos)")] + [(d, "[[divisao]]\n# faixa dividida entre alunos (1, 2, 4, "
+                                               "8 = partes 1 a 4; somados = juntos)")
+                                           for d in divisoes or []]:
+        if not d:
+            continue
+        text += (f"\n{head}\n"
+                 f"nome = {_toml_str(d.get('nome', 'Voz'))}\ntipo = {_toml_str(d.get('tipo', 'voz'))}\n"
+                 f"trilhas = {[int(t) for t in d.get('trilhas') or []]}\n"
+                 f"ligadas = {[int(t) for t in d.get('ligadas') or []]}\n")
+        if d.get("volume", 1.0) != 1.0:
+            text += f"volume = {d['volume']:g}\n"
+        if d.get("atraso_ms"):
+            text += f"atraso_ms = {d['atraso_ms']:g}\n"
+        text += (f"origem = {_toml_str(d['origem'])}\n"
+                 "arquivos = [" + ", ".join(_toml_str(a) for a in d["arquivos"]) + "]\n"
                  "trechos = [\n" + "".join(f"  [{a:.3f}, {b:.3f}, {int(w)}],\n"
-                                           for a, b, w in dueto["trechos"]) + "]\n")
+                                           for a, b, w in d["trechos"]) + "]\n")
     return text
 
 
-def stem_entries(stems: list[Stem], voices: list[Voice]) -> list[dict]:
-    """[[faixa]] para o manifesto: cada faixa com o seu tipo e, quando é óbvio, a trilha
-    da partitura que ela toca (assim, ao tocar essa trilha, a faixa gravada abaixa)."""
-    vc = [voice_category(v) for v in voices]
+def stem_entries(stems: list[Stem], voices: list[Voice], links: Optional[dict] = None) -> list[dict]:
+    """[[faixa]] para o manifesto: cada faixa com o seu tipo e as trilhas da partitura que ela
+    toca (assim, ao tocar uma dessas trilhas, a faixa gravada abaixa)."""
+    links = auto_links(voices, stems) if links is None else links
     out = []
     for st in stems:
-        cat = stem_category(st)
-        parte = None
-        if cat in ("guitarra", "baixo", "voz", "teclas"):
-            same = [i for i, c in enumerate(vc) if c == cat]
-            parte = same[0] + 1 if same else 0
-        out.append({"arquivo": os.path.basename(st.path), "nome": st.name,
+        partes = [i + 1 for i, f in sorted(links.items()) if f == os.path.basename(st.path)]
+        parte = partes[0] if partes else 0 if stem_category(st) not in ("bateria", "metronomo",
+                                                                        "outro") else None
+        if voices and st.kind != "metronomo":
+            parte = parte or 0
+        else:
+            partes = None
+        out.append({"partes": partes,
+                    "arquivo": os.path.basename(st.path), "nome": st.name,
                     "tipo": st.kind, "parte": parte, "volume": st.gain,
                     "atraso_ms": round(st.offset * 1000)})
     return out
@@ -843,7 +906,7 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
                  faixas: Optional[list[dict]] = None, *, replace_faixas: bool = False,
                  dueto: Optional[dict] = None, extra: Optional[dict] = None,
                  remove=(), keep_sync: bool = False, notas: Optional[list] = None,
-                 letra_text: Optional[str] = None) -> str:
+                 letra_text: Optional[str] = None, divisoes: Optional[list] = None) -> str:
     """Grava a partitura, a sincronia e o dueto junto das faixas (dentro do zip ou na
     pasta). `extra`: arquivos novos {nome: caminho} (as faixas de cada cantor); `remove`:
     nomes a apagar do pacote. `letra_text`: o .lrc final; num zip vai para dentro dele
@@ -856,7 +919,7 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
     score_name = os.path.basename(score_src) if score_src else None
     is_zip = not os.path.isdir(stems_path)
     text = build_manifest(old, score_name, tm, faixas, replace_faixas, dueto, keep_sync,
-                          notas, "letra.lrc" if (letra_text and is_zip) else None)
+                          notas, "letra.lrc" if (letra_text and is_zip) else None, divisoes)
     extra = extra or {}
     if os.path.isdir(stems_path):
         if score_src and not keep_sync and \
@@ -888,12 +951,21 @@ def save_package(stems_path: str, score_src: Optional[str], tm: Optional[TimeMap
 
 
 # -------------------------------------------------------------------- dueto
-SINGER_NAMES = {1: "Cantor 1", 2: "Cantor 2", 3: "Juntos"}
+MAX_PARTS = 4
+SINGER_NAMES = {k: f"Cantor {k}" for k in range(1, MAX_PARTS + 1)}
+PART_NAMES = {k: f"Parte {k}" for k in range(1, MAX_PARTS + 1)}
+
+
+def is_split(split: Optional[dict]) -> bool:
+    """Alguém fica de fora em algum trecho? (Tudo "juntos" não divide nada.)"""
+    full = (1 << split["n"]) - 1 if split else 0
+    return any(0 < int(w) & full < full for _a, _b, w in split["segs"]) if split else False
 
 
 def paint_segments(segs: list, a: float, b: float, who: int) -> list:
-    """Pinta [a, b] com `who` (1, 2, 3 = os dois; 0 = apaga) por cima dos trechos que
-    já existem. Trechos vizinhos do mesmo cantor se juntam."""
+    """Pinta [a, b] com `who` por cima dos trechos que já existem: a soma das partes que tocam
+    ali (parte 1 = 1, parte 2 = 2, parte 3 = 4, parte 4 = 8; em dois, 3 = juntos) ou 0 = apaga.
+    Trechos vizinhos iguais se juntam."""
     a, b = min(a, b), max(a, b)
     out = []
     for x, y, w in segs:
@@ -916,26 +988,26 @@ def paint_segments(segs: list, a: float, b: float, who: int) -> list:
     return merged
 
 
-def split_vocal(src: str, segs: list, dest_dir: str, base: str,
-                fade: float = 0.015) -> list[str]:
-    """Grava duas faixas a partir do vocal: cada cantor só nos seus trechos (e nos
-    "juntos"); o que não foi marcado vai para os dois. Bordas com fade curto. Devolve os
-    dois caminhos (.flac)."""
+def split_stem(src: str, segs: list, dest_dir: str, base: str, n: int = 2, names=None,
+               offset: float = 0.0, fade: float = 0.015) -> list[str]:
+    """Grava `n` faixas a partir de uma: cada parte só nos seus trechos (e nos "juntos"); o que
+    não foi marcado vai para todas. `segs` no tempo da gravação (`offset` = atraso da faixa).
+    Bordas com fade curto. Devolve os caminhos (.flac)."""
     import soundfile as sf
     from .importers.stems import read_audio_any
     x, sr = read_audio_any(src)
-    n = len(x)
-    t = np.arange(n) / sr
-    owner = np.full(n, 3, np.int8)                      # não marcado = os dois
+    names = names or SINGER_NAMES
+    t = np.arange(len(x)) / sr + offset
+    owner = np.full(len(x), (1 << n) - 1, np.int8)      # não marcado = todos
     for a, b, w in segs:
         owner[(t >= a) & (t < b)] = int(w)
     k = max(1, int(fade * sr))
     ker = np.ones(k) / k
     out = []
-    for who in (1, 2):
-        m = ((owner == who) | (owner == 3)).astype(np.float32)
+    for who in range(1, n + 1):
+        m = ((owner & (1 << (who - 1))) > 0).astype(np.float32)
         m = np.convolve(m, ker, "same").astype(np.float32)   # sem estalos nas bordas
-        p = os.path.join(dest_dir, f"{base} - {SINGER_NAMES[who]}.flac")
+        p = os.path.join(dest_dir, f"{base} - {names[who]}.flac")
         sf.write(p, x * m[:, None], sr, format="FLAC")
         out.append(p)
     return out
@@ -981,10 +1053,15 @@ class Projeto:
         self.lyric_offset_ms = 0               # [offset:] (positivo = letra mais cedo)
         self.line_shift: list[float] = []      # correção de cada linha (s; + = mais tarde)
         self.line_dur: list = []               # duração escolhida de cada linha (None = a do .lrc)
-        self.duet: list = []                   # [[início, fim, quem]] no tempo da gravação
-        self.duet_saved: list = []
-        self.duet_origin: Optional[str] = None # faixa de voz que é dividida
-        self.duet_files: list[str] = []        # faixas dos cantores já gravadas no pacote
+        # faixas divididas entre alunos: {arquivo: {"n": partes, "segs": [[início, fim, quem]]}},
+        # no tempo da gravação (`quem`: ver paint_segments)
+        self.splits: dict[str, dict] = {}
+        self.splits_saved: dict[str, dict] = {}
+        self.split_files: dict[str, list[str]] = {}   # partes já gravadas no pacote
+        # que faixa toca cada trilha da partitura: {trilha: arquivo ou None}
+        self.links: dict[int, Optional[str]] = {}
+        self.links_saved: Optional[dict] = None
+        self.links_manual = False              # o professor ligou à mão: vale na sincronia
         self.score_orig: Optional[Song] = None # partitura como está no arquivo
         self.note_edits: dict = {}             # (trilha, início, altura) → correção
         self.lyric_saved_ms = 0
@@ -1004,19 +1081,32 @@ class Projeto:
         song = _stems_only(path)
         self.stems_path, self.folder = path, folder
         self.stems = song.stems
-        # vocal já dividido antes: volta a trabalhar com a faixa de voz original
-        duet = man.get("dueto") or {}
-        self.duet, self.duet_files, self.duet_origin = [], [], None
-        if duet.get("origem") and os.path.exists(os.path.join(folder, duet["origem"])):
-            self.duet_files = [os.path.basename(f) for f in duet.get("arquivos", [])]
-            self.stems = [st for st in self.stems
-                          if os.path.basename(st.path) not in self.duet_files]
-            orig = os.path.join(folder, duet["origem"])
-            if not any(os.path.basename(st.path) == duet["origem"] for st in self.stems):
-                from .importers.stems import _audio_duration
-                self.stems.insert(0, Stem(orig, "Voz", "voz", duration=_audio_duration(orig)))
-            self.duet = [list(t) for t in duet.get("trechos", [])]
-        self.duet_saved = [list(t) for t in self.duet]
+        # faixas já divididas antes: volta a trabalhar com a faixa original de cada uma
+        from .importers.stems import _audio_duration, divisions
+        self.splits, self.split_files = {}, {}
+        links_file: dict[int, str] = {}
+        for d in divisions(man):
+            orig = os.path.join(folder, d["origem"])
+            if not d["origem"] or not os.path.exists(orig):
+                continue
+            files = d["arquivos"]
+            at = next((i for i, st in enumerate(self.stems) if os.path.basename(st.path) in files), 0)
+            self.stems = [st for st in self.stems if os.path.basename(st.path) not in files]
+            if not any(os.path.basename(st.path) == d["origem"] for st in self.stems):
+                self.stems.insert(min(at, len(self.stems)), Stem(
+                    orig, d["nome"] or "Voz", d["tipo"], None, d["volume"], d["atraso_ms"] / 1000,
+                    _audio_duration(orig)))
+            self.splits[d["origem"]] = {"n": len(files), "segs": [list(t) for t in d["trechos"]]}
+            self.split_files[d["origem"]] = files
+            links_file.update({t - 1: d["origem"] for t in d["ligadas"]})
+        self.splits_saved = copy.deepcopy(self.splits)
+        manual = bool(links_file)
+        for st in self.stems:                  # as ligações que estavam gravadas
+            ps = getattr(st, "_partes", None)
+            manual = manual or ps is not None
+            for p in ps if ps is not None else [getattr(st, "_parte", None)]:
+                if isinstance(p, int) and not isinstance(p, bool) and p > 0:
+                    links_file.setdefault(p - 1, os.path.basename(st.path))
         self.title = song.title + (f" — {song.artist}" if song.artist else "")
         self.audio = {}
         for i, st in enumerate(self.stems):
@@ -1039,8 +1129,15 @@ class Projeto:
                 if pts:
                     self.auto = TimeMap(pts)
                     self.result = None
+                for i in self.links if manual else links_file:   # sem `partes`: completa o palpite
+                    if i in self.links:
+                        self.links[i] = links_file.get(i)
+                self.links_manual = manual
+                self.links_saved = dict(self.links)
             except Exception as e:
                 progress(tt("Não consegui abrir a partitura do pacote: {0}", e))
+        elif self.score is not None:
+            self.relink()
         if self.lyrics_src is None:
             own = song_lrc_path(path)
             text = None
@@ -1070,6 +1167,32 @@ class Projeto:
         self._rebuild_score()
         self.score_path, self.score_src = os.path.abspath(path), src
         self.auto, self.result, self.pins = None, None, []
+        self.relink()
+        self.dirty = True
+
+    # ------------------------------------------------- trilha × faixa
+    def relink(self) -> None:
+        """Volta ao palpite: cada trilha com a faixa do mesmo instrumento."""
+        self.links = auto_links(self.score.voices, self.stems) if self.score else {}
+        self.links_manual, self.links_saved = False, None
+
+    def stem_of(self, voice: int) -> Optional[int]:
+        """Índice da faixa ligada a uma trilha."""
+        f = self.links.get(voice)
+        return next((j for j, st in enumerate(self.stems) if os.path.basename(st.path) == f), None)
+
+    def voices_of(self, stem: int) -> list[int]:
+        f = os.path.basename(self.stems[stem].path)
+        return [i for i, x in sorted(self.links.items()) if x == f]
+
+    def link(self, voice: int, stem: Optional[int]) -> None:
+        """"Esta trilha é aquela faixa" (None = nenhuma)."""
+        self._remember()
+        self.links[voice] = None if stem is None else os.path.basename(self.stems[stem].path)
+        self.links_manual = True
+        if stem is not None and voice_category(self.score.voices[voice]) == "voz" and \
+                self.stems[stem].kind == "acompanhamento":
+            self.stems[stem].kind = "voz"      # a letra também passa a ouvir esta faixa
         self.dirty = True
 
     # ---------------------------------------------------- correções de notas
@@ -1079,7 +1202,6 @@ class Projeto:
 
     def _rebuild_score(self) -> None:
         """A partitura mostrada = a do arquivo + as correções (o arquivo não muda)."""
-        import copy
         song = copy.deepcopy(self.score_orig)
         apply_note_edits(song, self.edits_list())
         self.score = song
@@ -1154,10 +1276,19 @@ class Projeto:
     def sync_score(self, progress=lambda m: None) -> SyncResult:
         if not (self.score and self.stems):
             raise ValueError(tt("faltam as faixas ou a partitura"))
-        r = align_score(self.score, self.stems, self.audio, self.beats, self.grid, progress)
+        if self.auto is not None:
+            self._remember()
+        r = align_score(self.score, self.stems, self.audio, self.beats, self.grid, progress,
+                        self.links if self.links_manual else None)
         self.result, self.auto, self.pins = r, r.timemap, []
         self.dirty = True
         return r
+
+    def manual_map(self) -> None:
+        """Sem encaixe automático: a partitura começa no zero da gravação, e o professor a
+        arrasta até o lugar."""
+        self.result, self.auto, self.pins = None, TimeMap([(0.0, 0.0), (1.0, 1.0)]), []
+        self.dirty = True
 
     def sync_lyrics(self, progress=lambda m: None):
         if not (self.lyrics_raw and self.stems):
@@ -1274,19 +1405,24 @@ class Projeto:
         return TimeMap((x, self.auto(x) + self.correction(x)) for x in xs)
 
     def _remember(self):
-        self.history.append(([list(p) for p in self.pins], self.lyric_offset_ms,
-                             list(self.line_shift), [list(t) for t in self.duet],
-                             list(self.line_dur), dict(self.note_edits)))
+        self.history.append({
+            "pins": [list(p) for p in self.pins], "lyric_offset_ms": self.lyric_offset_ms,
+            "line_shift": list(self.line_shift), "line_dur": list(self.line_dur),
+            "splits": copy.deepcopy(self.splits), "note_edits": dict(self.note_edits),
+            "auto": self.auto, "result": self.result, "links": dict(self.links),
+            "links_manual": self.links_manual, "_kinds": [st.kind for st in self.stems]})
         del self.history[:-50]
 
     def undo(self) -> bool:
         if not self.history:
             return False
-        pins, off, sh, duet, du, edits = self.history.pop()
-        self.pins, self.lyric_offset_ms, self.line_shift, self.duet = pins, off, sh, duet
-        self.line_dur = du
-        if edits != self.note_edits:
-            self.note_edits = edits
+        old = self.history.pop()
+        for st, kind in zip(self.stems, old.pop("_kinds")):
+            st.kind = kind
+        edited = old["note_edits"] != self.note_edits
+        for k, v in old.items():
+            setattr(self, k, v)
+        if edited:
             self._rebuild_score()
         self.dirty = True
         return True
@@ -1296,11 +1432,35 @@ class Projeto:
         if self.auto is None:
             return
         self._remember()
-        if not self.pins:
-            self.pins = [[0.0, 0.0]]
-        for p in self.pins:
-            p[1] += dt
+        self.shift_score(dt)
+
+    def shift_score(self, dt: float, base: Optional[list] = None) -> None:
+        """O mesmo, sem entrar no "desfazer" (ao arrastar: `base` = alfinetes de antes)."""
+        self.pins = [[p[0], p[1] + dt] for p in (self.pins if base is None else base) or [[0.0, 0.0]]]
         self.dirty = True
+
+    def voice_span(self, voice: int) -> Optional[tuple[float, float]]:
+        """Começo da primeira e da última nota de uma trilha (tempo da partitura)."""
+        ns = [n.start for n in self.score.voices[voice].notes] if self.score else []
+        return (min(ns), max(ns)) if ns else None
+
+    def start_at(self, voice: int, t: float) -> float:
+        """A partitura inteira anda até a 1ª nota da trilha cair em `t`. Devolve quanto andou."""
+        dt = t - float(self.timemap(self.voice_span(voice)[0]))
+        self.nudge_score(dt)
+        return dt
+
+    def end_at(self, voice: int, t: float) -> bool:
+        """Estica (ou encolhe) por igual até a última nota cair em `t`, sem mexer na primeira."""
+        a, b = self.voice_span(voice)
+        first = float(self.timemap(a))
+        if t <= first + 0.2 or b <= a:
+            return False
+        self._remember()
+        if len(self.pins) < 2:
+            self.pin(a, first, remember=False)
+        self.pin(b, t, remember=False)
+        return True
 
     def pin(self, s: float, audio_t: float, remember: bool = True) -> None:
         """Prende o tempo `s` da partitura no instante `audio_t` da gravação (ao arrastar,
@@ -1331,16 +1491,81 @@ class Projeto:
         self.lyric_offset_ms -= ms        # ms > 0 = letra mais TARDE
         self.dirty = True
 
-    # ------------------------------------------------------------------ dueto
-    def vocal_stem(self) -> Optional[Stem]:
-        """A faixa de voz que pode ser dividida entre dois cantores."""
-        return next((st for st in self.stems if st.kind == "voz"), None)
+    # ---------------------------------------------- faixas divididas entre alunos
+    def split_of(self, stem: int) -> Optional[dict]:
+        return self.splits.get(os.path.basename(self.stems[stem].path))
 
-    def paint_duet(self, a: float, b: float, who: int, remember: bool = True) -> None:
+    def set_parts(self, stem: int, n: int, remember: bool = True) -> None:
+        """Em quantas partes dividir a faixa (1 = não dividir). O que já foi marcado fica."""
         if remember:
             self._remember()
-        self.duet = paint_segments(self.duet, a, b, who)
+        name = os.path.basename(self.stems[stem].path)
+        if n < 2:
+            self.splits.pop(name, None)
+        else:
+            old = self.splits.get(name)
+            full = (1 << n) - 1
+            # "todos juntos" continua sendo todos; quem saiu perde os seus trechos
+            segs = [[a, b, full if int(w) == (1 << old["n"]) - 1 else int(w) & full]
+                    for a, b, w in old["segs"]] if old else []
+            self.splits[name] = {"n": n, "segs": [t for t in segs if t[2]]}
         self.dirty = True
+
+    def paint(self, stem: int, a: float, b: float, who: int, remember: bool = True) -> None:
+        """Marca quem toca o trecho [a, b] da faixa (ver paint_segments)."""
+        if remember:
+            self._remember()
+        if self.split_of(stem) is None:
+            self.set_parts(stem, 2, remember=False)
+        sp = self.split_of(stem)
+        sp["segs"] = paint_segments(sp["segs"], a, b, who)
+        self.dirty = True
+
+    def alternate(self, stem: int, spans: list) -> int:
+        """Reveza: cada trecho de `spans` [(início, fim)] vai para a parte seguinte."""
+        self._remember()
+        if self.split_of(stem) is None:
+            self.set_parts(stem, 2, remember=False)
+        sp = self.split_of(stem)
+        sp["segs"] = []
+        for k, (a, b) in enumerate(spans):
+            sp["segs"] = paint_segments(sp["segs"], a, b, 1 << (k % sp["n"]))
+        self.dirty = True
+        return len(spans)
+
+    def phrase_spans(self, stem: int, voice: Optional[int] = None) -> list[tuple[float, float]]:
+        """As frases de uma faixa, no tempo da gravação: as linhas da letra (voz) ou as frases
+        da trilha ligada a ela. Cada frase vai até o começo da próxima."""
+        starts: list[float] = []
+        end = 0.0
+        if self.stems[stem].kind == "voz" and self.lyrics_raw:
+            lines = self.lyric_lines()
+            starts, end = [ln.start - 0.25 for ln in lines], lines[-1].end + 1.0
+        elif self.score is not None and self.timemap is not None:
+            vs = self.voices_of(stem)
+            v = voice if voice in vs else vs[0] if vs else None
+            if v is not None and self.score.voices[v].notes:
+                ns = self.score.voices[v].notes
+                on = np.asarray(self.timemap(np.array([n.start for n in ns])))
+                off = np.maximum.accumulate(np.asarray(self.timemap(np.array([n.end for n in ns]))))
+                gap = on[1:] - off[:-1]
+                cut = [0] + [i + 1 for i, g in enumerate(gap) if g > 0.35]
+                starts, end = [float(on[i]) - 0.05 for i in cut], float(off[-1]) + 0.5
+        return [(a, b) for a, b in zip(starts, starts[1:] + [end]) if b > a]
+
+    def vocal_stem(self) -> Optional[Stem]:
+        """A (primeira) faixa de voz."""
+        return next((st for st in self.stems if st.kind == "voz"), None)
+
+    @property
+    def duet(self) -> list:
+        """Os trechos do vocal dividido (a letra é colorida por eles)."""
+        vs = self.vocal_stem()
+        sp = self.splits.get(os.path.basename(vs.path)) if vs else None
+        return sp["segs"] if sp else []
+
+    def paint_duet(self, a: float, b: float, who: int, remember: bool = True) -> None:
+        self.paint(self.stems.index(self.vocal_stem()), a, b, who, remember)
 
     def singer_at(self, t: float) -> int:
         return next((int(w) for a, b, w in self.duet if a <= t < b), 0)
@@ -1350,7 +1575,7 @@ class Projeto:
         return min(ns) if ns else 0.0
 
     # ----------------------------------------------------------------- salvar
-    def save(self) -> list[str]:
+    def save(self, progress=lambda m: None) -> list[str]:
         """Grava tudo NUM arquivo só: no zip (ou na pasta) vão a partitura, a sincronia,
         as correções de notas, os cantores e a letra."""
         from .lyrics import _discard, _set_offset_text, _write, song_lrc_path
@@ -1361,35 +1586,50 @@ class Projeto:
         is_zip = not os.path.isdir(self.stems_path)
         where = tt("no zip") if is_zip else tt("na pasta")
         voices = self.score.voices if self.score else []
-        split = any(w in (1, 2) for _, _, w in self.duet)
-        duet_changed = self.duet != self.duet_saved or (split and not self.duet_files)
         score_ok = bool(self.score_src and tm)
         kw: dict = {}
-        faixas = stem_entries(self.stems, voices)
-        if duet_changed or self.duet_files:
+        faixas = stem_entries(self.stems, voices, self.links if voices else {})
+        live = {f: sp for f, sp in self.splits.items() if is_split(sp)}
+        split_changed = live != {f: sp for f, sp in self.splits_saved.items() if is_split(sp)}
+        if split_changed or live or self.split_files or \
+                (voices and self.links_saved is not None and self.links != self.links_saved) or \
+                (voices and self.links_saved is None):
             kw["replace_faixas"] = True
-        if split:
-            vs = self.vocal_stem()
-            if vs is None:
-                raise ValueError(tt("não há faixa de voz para dividir"))
-            tmpd = tempfile.mkdtemp(prefix="openjam-dueto-")
-            base = os.path.splitext(os.path.basename(vs.path))[0]
-            paths = split_vocal(vs.path, self.duet, tmpd, base)
+        gone = [f for fs in self.split_files.values() for f in fs]
+        self.split_files, extra, divs, dueto = {}, {}, [], None
+        tmpd = tempfile.mkdtemp(prefix="openjam-divisao-") if live else ""
+        for st in self.stems:
+            origin = os.path.basename(st.path)
+            sp = live.get(origin)
+            if sp is None:
+                continue
+            vocal = st.kind == "voz"
+            names_k = SINGER_NAMES if vocal else PART_NAMES
+            progress(tt("Dividindo {0}…", tt(st.name)))
+            paths = split_stem(st.path, sp["segs"], tmpd, os.path.splitext(origin)[0], sp["n"], names_k,
+                               st.offset)
             names = [os.path.basename(p) for p in paths]
-            nvox = [i for i, v in enumerate(voices) if voice_category(v) == "voz"]
-            faixas = [f for f in faixas if f["arquivo"] != os.path.basename(vs.path)]
+            mine = [i for i, f in sorted(self.links.items()) if f == origin] if voices else []
+            # a partitura já tem uma trilha para cada cantor: cada um fica com a sua; senão a
+            # trilha é dividida nos mesmos trechos ao abrir a música
+            own = vocal and len(mine) >= sp["n"]
+            i0 = next(i for i, f in enumerate(faixas) if f["arquivo"] == origin)
+            base = faixas.pop(i0)
             for k, nm in enumerate(names):
-                faixas.append({"arquivo": nm, "nome": SINGER_NAMES[k + 1], "tipo": "voz",
-                               "parte": (nvox[k] + 1 if len(nvox) >= 2 else 0) if voices
-                               else None})
-            kw.update(dueto={"origem": os.path.basename(vs.path), "arquivos": names,
-                             "trechos": self.duet},
-                      extra=dict(zip(names, paths)))
-            kw["remove"] = [f for f in self.duet_files if f not in names]
-            self.duet_files = names
-        elif self.duet_files:   # dividido antes, agora não: volta a faixa original
-            kw["remove"] = list(self.duet_files)
-            self.duet_files = []
+                faixas.insert(i0 + k, {
+                    **base, "arquivo": nm, "nome": names_k[k + 1] if vocal else f"{st.name} · {k + 1}",
+                    "parte": (mine[k] + 1 if own else 0) if voices else None, "partes": None})
+            d = {"origem": origin, "nome": st.name, "tipo": st.kind, "arquivos": names,
+                 "trilhas": [] if own else [i + 1 for i in mine], "ligadas": [i + 1 for i in mine],
+                 "trechos": sp["segs"],
+                 "volume": st.gain, "atraso_ms": round(st.offset * 1000)}
+            if vocal and sp["n"] == 2 and dueto is None:
+                dueto = d                        # as versões antigas do OpenJam também leem
+            else:
+                divs.append(d)
+            extra.update(zip(names, paths))
+            self.split_files[origin] = names
+        kw.update(dueto=dueto, divisoes=divs, extra=extra, remove=[f for f in gone if f not in extra])
         if self.score_orig is not None:
             kw["notas"] = self.edits_list()
         text = None
@@ -1405,9 +1645,13 @@ class Projeto:
             done.append(tt("partitura {0} e sincronia", name))
         if self.note_edits:
             done.append(tt("{0} nota(s) corrigida(s)", len(self.note_edits)))
-        if duet_changed:
-            done.append(tt("vocal dividido em Cantor 1 e Cantor 2") if split
-                        else tt("vocal de volta a uma faixa só"))
+        if voices and self.links_manual and self.links != self.links_saved:
+            done.append(tt("ligação entre trilhas e faixas"))
+        if split_changed:
+            done += [tt("{0} dividida em {1}", tt(st.name), live[f]["n"]) for st in self.stems
+                     if (f := os.path.basename(st.path)) in live]
+            done += [tt("{0} de volta a uma faixa só", tt(st.name)) for st in self.stems
+                     if (f := os.path.basename(st.path)) not in live and is_split(self.splits_saved.get(f))]
         if text is not None:
             own = song_lrc_path(self.stems_path)
             if is_zip:
@@ -1422,8 +1666,11 @@ class Projeto:
             self.lyric_saved_ms = self.lyric_offset_ms
             done.append(tt("letra ({0:+d} ms", self.lyric_offset_ms)
                         + (tt(", {0} linha(s) corrigida(s))", moved) if moved else ")"))
-        self.duet_saved = [list(t) for t in self.duet]
+        self.splits_saved = copy.deepcopy(self.splits)
+        self.links_saved = dict(self.links)
         self.dirty = False
+        if tmpd:
+            shutil.rmtree(tmpd, ignore_errors=True)
         return [", ".join(done) + tt(" — tudo {0}", where)] if done else []
 
 

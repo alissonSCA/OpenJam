@@ -26,6 +26,10 @@ class Track:
     muted: bool = False
     kind: str = "acompanhamento"  # "voz" | "acompanhamento" | "guia"
     voice_idx: Optional[int] = None
+    voices: tuple = ()          # todas as vozes desta faixa (ex.: guitarra 1 e 2 na mesma)
+
+    def plays(self, vi: int) -> bool:
+        return vi == self.voice_idx or vi in self.voices
 
     @property
     def effective_gain(self) -> float:

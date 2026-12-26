@@ -11,7 +11,7 @@ vai para a tela dos alunos.
 
 | | Cartão | O que faz |
 |---|---|---|
-| 1 | **Preparar música** | Junta faixas (Moises), partitura e letra num zip só, no tempo da gravação. É a ferramenta de [sincronia](../ferramentas/README.md), agora dentro do programa. |
+| 1 | **Preparar música** | Junta faixas (Moises), partitura e letra num zip só, no tempo da gravação; liga cada trilha à sua faixa e [divide faixas entre alunos](#preparar-música). |
 | 2 | **Criar atividade** | Editor visual: exercícios do OpenJam, músicas, PDFs, vídeos e instruções, com prazo, meta e andamento. Gera o `.zip` em `Documentos/OpenJam Atividades`. |
 | 3 | **Entregas** | Recebe o arquivo do aluno (arrastar ou abrir), mostra as notas por item e exporta uma planilha CSV. |
 | 4 | **Minha turma** | Ranking, códigos, criar e editar alunos. |
@@ -20,6 +20,20 @@ vai para a tela dos alunos.
 
 Arrastar um arquivo para a tela inicial também funciona: uma entrega abre em Entregas; um `.zip` de
 atividade, um PDF ou uma partitura abrem no editor.
+
+## Preparar música
+
+![dividir uma faixa](../exemplos/preview_dividir_faixa.png)
+
+À esquerda ficam as **trilhas da partitura**; o botão embaixo de cada uma diz que faixa da gravação ela é
+("isto é a voz", "isto é a guitarra 1"). Em cima, três modos:
+
+- **Mover tudo:** arraste a partitura ou a letra inteira, ou pare a música na 1ª nota e clique em
+  **Começa aqui**.
+- **Ajustar trechos:** arraste um compasso, uma linha da letra ou uma nota.
+- **Dividir faixa:** reparte qualquer faixa entre 2 a 4 alunos, por frase, a cada 4 compassos ou à mão.
+
+Passo a passo completo: [ferramentas](../ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo).
 
 ## Criar atividade
 
