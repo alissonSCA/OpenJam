@@ -9,6 +9,7 @@ import numpy as np
 
 from .model import Song, Voice
 from .pitch import midi_to_hz
+from .i18n import tt
 
 
 class Clock:
@@ -132,9 +133,9 @@ class MicInput:
         except Exception as e:
             info = sd.query_devices(device, "input")
             raise RuntimeError(
-                f"Não consegui abrir {n_in} canal(is) de entrada em '{info['name']}' "
-                f"(ele tem {info['max_input_channels']}). Escolha a interface com --dispositivo "
-                f"(veja --dispositivos). Detalhe: {e}") from e
+                tt("Não consegui abrir {0} canal(is) de entrada em '{1}' (ele tem {2}). "
+                    "Escolha a interface com --dispositivo (veja --dispositivos). Detalhe: "
+                    "{3}", n_in, info['name'], info['max_input_channels'], e)) from e
 
     @property
     def level(self) -> float:

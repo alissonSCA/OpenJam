@@ -53,6 +53,7 @@ from .midi_views import MIDI_INSTRUMENTS, MidiViews
 from .model import Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import LEVELS, Scorer, cents_off, grade
+from .i18n import TList, decimal_mark, tt
 
 W, H = 1280, 720
 BG = (18, 20, 28)
@@ -86,7 +87,7 @@ def string_colors(profile: InstrumentProfile) -> dict:
     return out
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
-GUIDE_MODES = ["desligada", "sua voz", "todas"]
+GUIDE_MODES = TList(["desligada", "sua voz", "todas"])
 OWN_LEVELS = [(0.0, "muda"), (0.2, "20%"), (1.0, "100%")]
 BACK_LEVELS = [(1.0, "100%"), (0.5, "50%"), (0.0, "mudo")]
 
@@ -226,8 +227,8 @@ class App(MidiViews):
                 low = min(shifts, default=0)
                 if low:
                     k = -low // 12
-                    self.octave_note = ("Melodia " + ("uma oitava" if k == 1 else f"{k} oitavas")
-                                        + " abaixo, na região do baixo")
+                    self.octave_note = (tt("Melodia uma oitava abaixo, na região do baixo") if k == 1 else
+                                        tt("Melodia {0} oitavas abaixo, na região do baixo", k))
             # corda/casa escritas para OUTRO instrumento (trilha de guitarra tocada no baixo e
             # vice-versa) não valem aqui: a digitação é refeita
             for v in song.voices:
@@ -242,7 +243,7 @@ class App(MidiViews):
         self.finished = False
         nv = len(song.voices)
         who = (self.profile.name if self.plucked else
-               {"teclado": "Tecladista", "bateria": "Baterista"}.get(instrument, "Cantor"))
+               {"teclado": tt("Tecladista"), "bateria": tt("Baterista")}.get(instrument, "Cantor"))
         self.singers = [Singer(f"{who} 1", audio_input, min(voice, nv - 1), song, sample_rate,
                                tolerance, self.octave_free, instrument, self.level, self.profile)]
         if second_input is not None:      # modo dueto: dois microfones/canais
@@ -331,7 +332,7 @@ class App(MidiViews):
 
     def _init_fonts(self, screen):
         self.screen = screen
-        pygame.display.set_caption(f"OpenJam — {self.song.title}")
+        pygame.display.set_caption(tt("OpenJam — {0}", self.song.title))
         f = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
         self.font = pygame.font.Font(f, 16)
         self.font_small = pygame.font.Font(f, 13)
@@ -538,9 +539,10 @@ class App(MidiViews):
             self._apply_mix()
             if self.guide_mode == 1:
                 self._refresh_guide()
-            verb = "toca" if (self.plucked or self.midi_mode) else "canta"
-            who = f"{self.singers[singer].name} {verb}" if self.duet else f"Você {verb}"
-            self.notify(f"{who}: {self.song.voices[i].name}")
+            plays = self.plucked or self.midi_mode
+            who = (f"{tt(self.singers[singer].name)} {tt('canta')}" if self.duet else
+                   tt("Você toca") if plays else tt("Você canta"))
+            self.notify(f"{who}: {tt(self.song.voices[i].name)}")
 
     def handle_key(self, key, mod: int = 0) -> bool:
         if key == pygame.K_ESCAPE:
@@ -560,8 +562,7 @@ class App(MidiViews):
             self.set_voice(nxt)
         elif key == pygame.K_s and self.midi_mode:
             self.local_sound = not self.local_sound
-            self.notify(f"Som do OpenJam para o que você toca: "
-                        f"{'ligado' if self.local_sound else 'desligado'}")
+            self.notify(tt("Som do OpenJam para o que você toca: {0}", tt("ligado") if self.local_sound else tt("desligado")))
         elif key == pygame.K_h and self.instrument == "teclado":
             self.hand_only = {None: "D", "D": "E", "E": None}[self.hand_only]
             from .keyboard import hand_of
@@ -569,8 +570,9 @@ class App(MidiViews):
                 for sc, v in zip(sg.scorers, self.song.voices):
                     sc.include = (None if self.hand_only is None else
                                   (lambda n, v=v, h=self.hand_only: hand_of(n, v) == h))
-            self.notify({None: "As duas mãos", "D": "Só a mão direita (a esquerda não conta)",
-                         "E": "Só a mão esquerda (a direita não conta)"}[self.hand_only])
+            self.notify({None: tt("As duas mãos"), "D": tt("Só a mão direita (a esquerda não "
+                                                        "conta)"),
+                         "E": tt("Só a mão esquerda (a direita não conta)")}[self.hand_only])
         elif pygame.K_1 <= key <= pygame.K_9:
             singer = 1 if (self.duet and mod & pygame.KMOD_SHIFT) else 0
             self.set_voice(key - pygame.K_1, singer)
@@ -578,51 +580,52 @@ class App(MidiViews):
             a, b = self.singers[0].voice_idx, self.singers[1].voice_idx
             self.singers[0].voice_idx, self.singers[1].voice_idx = b, a
             self._apply_mix()
-            self.notify("Vozes trocadas entre os cantores")
+            self.notify(tt("Vozes trocadas entre os cantores"))
         elif key == pygame.K_v:
             self.own_level = (self.own_level + 1) % len(OWN_LEVELS)
             self._apply_mix()
             if not any(t.voice_idx == self.voice_idx for t in self.engine.tracks):
-                self.notify("Esta voz não tem faixa própria (use G para a voz-guia)")
+                self.notify(tt("Esta voz não tem faixa própria (use G para a voz-guia)"))
             else:
-                self.notify(f"Sua faixa: {OWN_LEVELS[self.own_level][1]}")
+                self.notify(tt("Sua faixa: {0}", OWN_LEVELS[self.own_level][1]))
         elif key == pygame.K_b:
             self.back_level = (self.back_level + 1) % len(BACK_LEVELS)
             self._apply_mix()
-            self.notify(f"Acompanhamento: {BACK_LEVELS[self.back_level][1]}")
+            self.notify(tt("Acompanhamento: {0}", BACK_LEVELS[self.back_level][1]))
         elif key == pygame.K_g:
             self.guide_mode = (self.guide_mode + 1) % 3
             self._refresh_guide()
-            self.notify(f"Voz-guia: {GUIDE_MODES[self.guide_mode]}")
+            self.notify(tt("Voz-guia: {0}", GUIDE_MODES[self.guide_mode]))
         elif key == pygame.K_c:
             v = self.song.voices[self.voice_idx]
             if v.curve_t is None:
-                self.notify("Esta voz não tem curva (só vozes extraídas de faixas)")
+                self.notify(tt("Esta voz não tem curva (só vozes extraídas de faixas)"))
             else:
                 self.show_curve = not self.show_curve
-                self.notify(f"Curva do cantor: {'visível' if self.show_curve else 'oculta'}")
+                self.notify(tt("Curva do cantor: {0}", tt("visível") if self.show_curve else tt("oculta")))
         elif key == pygame.K_m:
             if not any(t.kind == "metronomo" for t in self.engine.tracks):
-                self.notify("Esta música não tem faixa de metrônomo")
+                self.notify(tt("Esta música não tem faixa de metrônomo"))
             else:
                 self.click_on = not self.click_on
                 self._apply_mix()
-                self.notify(f"Metrônomo: {'ligado' if self.click_on else 'desligado'}")
+                self.notify(tt("Metrônomo: {0}", tt("ligado") if self.click_on else tt("desligado")))
         elif key == pygame.K_t and self.plucked:
             self.tab_view = not self.tab_view
-            self.notify("Tablatura" if self.tab_view else "Piano-roll (altura das notas)")
+            self.notify(tt("Tablatura") if self.tab_view else tt("Piano-roll (altura das notas)"))
         elif key == pygame.K_o:
             self.octave_free = not self.octave_free
             for sg in self.singers:
                 for sc in sg.scorers:
                     sc.octave_free = self.octave_free
-            self.notify(f"Oitava livre: {'sim' if self.octave_free else 'não'}")
+            self.notify(tt("Oitava livre: {0}", tt("sim") if self.octave_free else tt("não")))
         elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
             if self.instrument == "bateria":
-                self.notify("Na bateria não há tom para transpor")
+                self.notify(tt("Na bateria não há tom para transpor"))
                 return True
             if self.has_stems():
-                self.notify("Com faixas gravadas não dá para transpor (o áudio ficaria em outro tom)")
+                self.notify(tt("Com faixas gravadas não dá para transpor (o áudio ficaria em "
+                               "outro tom)"))
                 return True
             d = 1 if key == pygame.K_RIGHTBRACKET else -1
             self.song.transpose(d); self.transpose += d; self._update_range()
@@ -648,13 +651,13 @@ class App(MidiViews):
         try:
             total = write_offset(self.song, delta_ms)
         except (OSError, ValueError) as e:
-            self.notify(f"Letra deslocada (não gravei: {e})")
+            self.notify(tt("Letra deslocada (não gravei: {0})", e))
             return
         if total == 0:
-            self.notify("Letra: sem deslocamento")
+            self.notify(tt("Letra: sem deslocamento"))
         else:
-            self.notify(f"Letra {abs(total) / 1000:.2f} s mais {'cedo' if total > 0 else 'tarde'}"
-                        .replace(".", ","))
+            self.notify(tt("Letra {0:.2f} s mais {1}", abs(total) / 1000, tt("cedo") if total > 0 else tt("tarde"))
+                        .replace(".", decimal_mark()))
 
     # ---------------------------------------------------------------- análise
     def update(self, t: float):
@@ -767,12 +770,12 @@ class App(MidiViews):
         if self.finished:
             self._draw_results()
         elif not self.clock.running:
-            msg = self.font_mid.render("ESPAÇO para " + ("tocar" if self.plucked or self.midi_mode
-                                                         else "cantar"),
+            msg = self.font_mid.render(tt("ESPAÇO para ") + (tt("tocar") if self.plucked or self.midi_mode
+                                                         else tt("cantar")),
                                        True, TEXT)
             s.blit(msg, (r.centerx - msg.get_width() / 2, r.centery - 14))
             if self.from_menu:
-                esc = self.font_small.render("ESC volta ao menu", True, MUTED)
+                esc = self.font_small.render(tt("ESC volta ao menu"), True, MUTED)
                 s.blit(esc, (r.centerx - esc.get_width() / 2, r.centery + 20))
         text, until = self.toast
         if text and time.perf_counter() < until:
@@ -861,11 +864,11 @@ class App(MidiViews):
     def _tab_target(self, now):
         """Nota da sua voz que está soando agora ou é a próxima (para destacar a corda)."""
         v = self.song.voices[self.voice_idx]
-        tt = now - self.latency
-        n = v.note_at(tt)
+        tnow = now - self.latency
+        n = v.note_at(tnow)
         if n is None:
-            n = next((m for m in v.notes if m.start >= tt), None)
-            if n is not None and n.start - tt > 1.5:
+            n = next((m for m in v.notes if m.start >= tnow), None)
+            if n is not None and n.start - tnow > 1.5:
                 n = None
         return n
 
@@ -1109,13 +1112,13 @@ class App(MidiViews):
         if not tracks:
             return top
         s = self.screen
-        s.blit(self.font_small.render("faixas   (V voz · B acomp. · M clique)", True, MUTED), (px, top))
+        s.blit(self.font_small.render(tt("faixas   (V voz · B acomp. · M clique)"), True, MUTED), (px, top))
         y = top + 20
         for t in tracks[:8]:
             mine = t.voice_idx is not None and t.voice_idx in self.sung_voices()
             col = VOICE_COLORS[t.voice_idx % 8] if t.voice_idx is not None else (170, 176, 196)
-            tag = (" ← " + self.singer_tag(t.voice_idx)) if self.duet else " ← você"
-            name = t.name[:16] + (tag if mine else "")
+            tag = (" ← " + self.singer_tag(t.voice_idx)) if self.duet else tt(" ← você")
+            name = tt(t.name)[:16] + (tag if mine else "")
             s.blit(self.font_small.render(name, True, TEXT if mine else col), (px, y))
             g = min(1.0, t.effective_gain)
             pygame.draw.rect(s, GRID, (px, y + 16, wdt, 5), border_radius=2)
@@ -1138,30 +1141,29 @@ class App(MidiViews):
             s.blit(self.font.render(self.song.artist, True, MUTED), (20 + title.get_width() + 10, 18))
         x = self._draw_voice_pills(W * 0.42)
         pills_end = x
-        tt = now - self.latency
+        tnow = now - self.latency
         if not self.duet:
             # em destaque a nota (curva de scoring.grade); discreta, a precisão nas notas
             sc = self.singers[0].scorer
-            p = sc.percent(tt)
-            txt = self.font_mid.render(f"Nota {grade(p):.0f}", True, TEXT)
+            p = sc.percent(tnow)
+            txt = self.font_mid.render(tt("Nota {0:.0f}", grade(p)), True, TEXT)
             s.blit(txt, (W - txt.get_width() - 16, 10))
-            sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
+            sub = self.font_small.render(tt("precisão nas notas {0:.0f}%", p), True, MUTED)
             s.blit(sub, (W - txt.get_width() - 28 - sub.get_width(), 20))
         else:
             x = W - 16
             for k in reversed(range(len(self.singers))):
                 sg = self.singers[k]
-                txt = self.font_mid.render(f"C{k + 1} nota {grade(sg.scorer.percent(tt)):.0f}", True,
+                txt = self.font_mid.render(tt("C{0} nota {1:.0f}", k + 1, grade(sg.scorer.percent(tnow))), True,
                                            VOICE_COLORS[sg.voice_idx % 8])
                 x -= txt.get_width()
                 s.blit(txt, (x, 10))
                 x -= 26
         dur = self.song.duration
         m1, s1 = divmod(int(max(0, now)), 60); m2, s2 = divmod(int(dur), 60)
-        lvl = f"nível: {self.level.name}   " if self.level else ""
-        info = (f"{m1}:{s1:02d}/{m2}:{s2:02d}   {lvl}guia: {GUIDE_MODES[self.guide_mode]}   "
-                f"oitava livre: {'sim' if self.octave_free else 'não'}   "
-                f"tom: {self.transpose:+d}   latência: {int(self.latency * 1000)} ms")
+        lvl = tt("nível: {0}   ", tt(self.level.name)) if self.level else ""
+        info = (tt("{0}:{1:02d}/{2}:{3:02d}   {4}guia: {5}   oitava livre: {6}   tom: "
+                    "{7:+d}   latência: {8} ms", m1, s1, m2, s2, lvl, GUIDE_MODES[self.guide_mode], tt("sim") if self.octave_free else tt("não"), self.transpose, int(self.latency * 1000)))
         it = self.font_small.render(info, True, MUTED)
         s.blit(it, (W - it.get_width() - 16, 56))
         if self.song.chords:
@@ -1184,7 +1186,7 @@ class App(MidiViews):
 
         def text(i: int, full: bool) -> str:
             tag = self.singer_tag(i) if i in sung else ""
-            t = f"{i + 1} {short(self.song.voices[i].name, 18)}" if full else str(i + 1)
+            t = f"{i + 1} {short(tt(self.song.voices[i].name), 18)}" if full else str(i + 1)
             return t + (f" · {tag}" if tag else "")
 
         def width(full_all: bool) -> float:
@@ -1214,7 +1216,7 @@ class App(MidiViews):
         i = max(0, bisect_right([c[0] for c in cs], now) - 1)
         cur = chord_label(transpose_chord(cs[i][1], self.transpose))
         s = self.screen
-        lab = self.font_small.render("acorde", True, MUTED)
+        lab = self.font_small.render(tt("acorde"), True, MUTED)
         s.blit(lab, (x, 58))
         big = self.font_mid.render(cur, True, (240, 192, 32))
         s.blit(big, (x + lab.get_width() + 8, 48))
@@ -1231,21 +1233,21 @@ class App(MidiViews):
             if self.song.lyrics:
                 self._draw_lrc(now)
             return
-        tt = now - self.latency
+        tnow = now - self.latency
         y = self.roll.bottom + 16
         if len(voices) == 1:
             vi = voices[0]
             phrases = self._phrases_of(vi)
-            idx = self._phrase_idx(phrases, tt)
+            idx = self._phrase_idx(phrases, tnow)
             for k, ph in enumerate(phrases[idx: idx + 2]):
-                self._blit_phrase(ph, vi, tt, y, dim_rest=bool(k), big=(k == 0))
+                self._blit_phrase(ph, vi, tnow, y, dim_rest=bool(k), big=(k == 0))
                 y += 34
         else:
             for vi in voices[:2]:
                 phrases = self._phrases_of(vi)
-                idx = self._phrase_idx(phrases, tt)
+                idx = self._phrase_idx(phrases, tnow)
                 if phrases:
-                    self._blit_phrase(phrases[idx], vi, tt, y, dim_rest=False, big=False,
+                    self._blit_phrase(phrases[idx], vi, tnow, y, dim_rest=False, big=False,
                                       tag=self.singer_tag(vi))
                 y += 30
 
@@ -1257,10 +1259,10 @@ class App(MidiViews):
         return cache[vi][1]
 
     @staticmethod
-    def _phrase_idx(phrases, tt):
-        return next((i for i, p in enumerate(phrases) if p[-1].end + 0.4 >= tt), len(phrases) - 1)
+    def _phrase_idx(phrases, tnow):
+        return next((i for i, p in enumerate(phrases) if p[-1].end + 0.4 >= tnow), len(phrases) - 1)
 
-    def _blit_phrase(self, ph, vi, tt, y, dim_rest: bool, big: bool, tag: str = ""):
+    def _blit_phrase(self, ph, vi, tnow, y, dim_rest: bool, big: bool, tag: str = ""):
         s = self.screen
         font = self.font_mid if big else self.font
         sung_col = VOICE_COLORS[vi % 8]
@@ -1269,9 +1271,9 @@ class App(MidiViews):
             surfs.append(self.font_small.render(tag + "  ", True, sung_col))
         for n in ph:
             txt = (n.lyric or "").replace("~", "")
-            if tt >= n.end:
+            if tnow >= n.end:
                 col = sung_col
-            elif n.start <= tt < n.end:
+            elif n.start <= tnow < n.end:
                 col = (255, 215, 0) if n.golden else (255, 255, 255)
             else:
                 col = MUTED if dim_rest else (190, 194, 210)
@@ -1291,15 +1293,15 @@ class App(MidiViews):
         """Letra .lrc: linha atual "pintando" da esquerda para a direita + próxima linha."""
         s = self.screen
         lines = self.song.lyrics
-        tt = now - self.latency
+        tnow = now - self.latency
         # linha atual = última que já começou (e ainda não acabou há muito tempo)
         idx = None
         for i, ln in enumerate(lines):
-            if ln.start <= tt + 0.15:
+            if ln.start <= tnow + 0.15:
                 idx = i
             else:
                 break
-        if idx is not None and tt > lines[idx].end + 1.5:
+        if idx is not None and tnow > lines[idx].end + 1.5:
             cur, nxt = None, lines[idx + 1] if idx + 1 < len(lines) else None
         elif idx is None:
             cur, nxt = None, lines[0] if lines else None
@@ -1324,18 +1326,18 @@ class App(MidiViews):
                 done = pygame.transform.smoothscale(done, size)
             x = self.roll.centerx - base.get_width() / 2
             s.blit(base, (x, y))
-            p = cur.progress(tt)
+            p = cur.progress(tnow)
             if p > 0:
                 w = int(base.get_width() * p)
                 s.blit(done, (x, y), pygame.Rect(0, 0, w, done.get_height()))
-        elif nxt is not None and nxt.start - tt < 4:
+        elif nxt is not None and nxt.start - tnow < 4:
             # contagem antes da próxima linha
-            left = max(0, nxt.start - tt)
+            left = max(0, nxt.start - tnow)
             dots = "● " * min(3, int(left) + 1)
             d = self.font_mid.render(dots.strip(), True, hl)
             s.blit(d, (self.roll.centerx - d.get_width() / 2, y))
         y += 34
-        if nxt is not None and (cur is not None or nxt.start - tt < 8):
+        if nxt is not None and (cur is not None or nxt.start - tnow < 8):
             if duet and nxt.singer:
                 col, tag = self._singer_style(nxt.singer, duet)
                 t = self.font_small.render(tag, True, tuple(int(c * 0.7) for c in col))
@@ -1351,8 +1353,8 @@ class App(MidiViews):
         vs = duet.get("voices", {})
         if singer in vs and vs[singer] < len(self.song.voices):
             vi = vs[singer]
-            return VOICE_COLORS[vi % 8], self.song.voices[vi].name
-        return (250, 210, 80), "Juntos"
+            return VOICE_COLORS[vi % 8], tt(self.song.voices[vi].name)
+        return (250, 210, 80), tt("Juntos")
 
     def _cents_bar(self, px, my, wdt, c):
         s = self.screen
@@ -1368,7 +1370,7 @@ class App(MidiViews):
 
     def _hint(self, c):
         ok = abs(c) <= self.tolerance
-        return ("afinado!" if ok else ("suba ↑" if c < 0 else "desça ↓")), ok
+        return ("afinado!" if ok else (tt("suba ↑") if c < 0 else tt("desça ↓"))), ok
 
     def _level_bar(self, px, ly, wdt, rms, label):
         s = self.screen
@@ -1388,7 +1390,7 @@ class App(MidiViews):
             y = top
             for k, sg in enumerate(self.singers):
                 col = VOICE_COLORS[sg.voice_idx % 8]
-                s.blit(self.font_small.render(f"{sg.name} · {self.song.voices[sg.voice_idx].name}"[:30],
+                s.blit(self.font_small.render(f"{tt(sg.name)} · {tt(self.song.voices[sg.voice_idx].name)}"[:30],
                                               True, col), (px, y))
                 p = sg.current_pitch
                 target = self.song.voices[sg.voice_idx].note_at(now - self.latency)
@@ -1409,13 +1411,14 @@ class App(MidiViews):
                 self._level_bar(px + k * (wdt // 2 + 5), self.roll.bottom + 30, wdt // 2 - 5,
                                 getattr(sg.inp, "level", 0.0), f"mic {k + 1}")
             return
-        s.blit(self.font.render("Você está tocando" if self.plucked else "Você está cantando",
+        s.blit(self.font.render(tt("Você está tocando") if self.plucked else tt("Você está "
+                                                                              "cantando"),
                                 True, MUTED), (px, top))
         p = self.current_pitch
         name = midi_to_name(p, pt=True) if p is not None else "—"
         s.blit(self.font_big.render(name, True, TEXT), (px, top + 24))
         target = self.song.voices[self.voice_idx].note_at(now - self.latency)
-        s.blit(self.font.render("Nota esperada", True, MUTED), (px, top + 100))
+        s.blit(self.font.render(tt("Nota esperada"), True, MUTED), (px, top + 100))
         if self.plucked and target is None:          # entre notas: mostra a próxima
             nxt = next((n for n in self.song.voices[self.voice_idx].notes
                         if n.start >= now - self.latency), None)
@@ -1447,7 +1450,7 @@ class App(MidiViews):
         s.blit(lab, (px + wdt - lab.get_width(), my + 30 if c is None else my + 64))
         self._draw_mixer(px, my + 92, wdt)
         self._level_bar(px, self.roll.bottom + 30, wdt, getattr(self.inp, "level", 0.0),
-                        "entrada" if self.plucked else "microfone")
+                        tt("entrada") if self.plucked else tt("microfone"))
 
     def _draw_expected_chord(self, group, px, top, wdt):
         """No lugar da nota esperada: o nome do acorde e o diagrama (da própria tablatura)."""
@@ -1455,8 +1458,8 @@ class App(MidiViews):
         s = self.screen
         # "Nota esperada" já foi escrito; cobre com "Acorde esperado"
         pygame.draw.rect(s, BG, (px, top + 98, wdt + 20, 24))
-        s.blit(self.font.render("Acorde esperado", True, MUTED), (px, top + 100))
-        name = label(self._chord_name(group)) or "acorde"
+        s.blit(self.font.render(tt("Acorde esperado"), True, MUTED), (px, top + 100))
+        name = label(self._chord_name(group)) or tt("acorde")
         s.blit(self.font_big.render(name, True, (240, 192, 32)), (px, top + 122))
         frets = group_frets(group)
         if frets:
@@ -1467,8 +1470,8 @@ class App(MidiViews):
         acc = sc.chord_reading(top_n) if hasattr(sc, "chord_reading") else None
         if acc is not None:
             col = tuple(int(MISS[i] + (HIT[i] - MISS[i]) * acc) for i in range(3))
-            word = ("soou" if acc >= 0.8 else
-                    "faltou nota" if acc >= 0.3 else "outro acorde?")
+            word = (tt("soou") if acc >= 0.8 else
+                    tt("faltou nota") if acc >= 0.3 else tt("outro acorde?"))
             s.blit(self.font_small.render(word, True, col), (px, top + 300))
 
     def _draw_results(self):
@@ -1485,20 +1488,19 @@ class App(MidiViews):
             cel.draw_banner(s, self.font_mid, box.centerx, box.top - 34, now)
         pygame.draw.rect(s, (28, 31, 44), box, border_radius=16)
         pygame.draw.rect(s, GRID_C, box, 2, border_radius=16)
-        t = self.font_mid.render("Resultado", True, TEXT)
+        t = self.font_mid.render(tt("Resultado"), True, TEXT)
         s.blit(t, (box.centerx - t.get_width() / 2, box.top + 18))
         if self.duet:
             best = max(self.singers, key=lambda sg: sg.scorer.percent())
             for k, sg in enumerate(self.singers):
                 p = sg.scorer.percent()
                 crown = "  ★" if sg is best and p > 0 else ""
-                line = self.font.render(f"{sg.name} — {self.song.voices[sg.voice_idx].name}: "
-                                        f"nota {grade(p):.0f}   (precisão nas notas {p:.0f}%){crown}",
+                line = self.font.render(tt("{0} — {1}: nota {2:.0f}   (precisão nas notas "
+                                            "{3:.0f}%){4}", tt(sg.name), tt(self.song.voices[sg.voice_idx].name), grade(p), p, crown),
                                         True, VOICE_COLORS[sg.voice_idx % 8])
                 s.blit(line, (box.left + 40, box.top + 64 + 40 * k))
             self._draw_outcome_lines(extra, box, box.top + 64 + 40 * len(self.singers) + 6)
-            h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.plucked else 'cantar'} de novo"
-                                       " · X trocar as vozes", True, MUTED)
+            h = self.font_small.render(tt("R ou ESPAÇO para {0} de novo · X trocar as vozes", tt("tocar") if self.plucked else tt("cantar")), True, MUTED)
             s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
             return
         shown = [i for i in range(len(self.song.voices)) if i not in self.hidden]
@@ -1508,10 +1510,10 @@ class App(MidiViews):
             col = VOICE_COLORS[i % 8]
             mine = i == self.voice_idx
             line = (self.font_mid if mine else self.font).render(
-                f"{v.name}: nota {grade(p):.0f}" + ("  ← você" if mine else ""), True, col)
+                tt("{0}: nota {1:.0f}", tt(v.name), grade(p)) + (tt("  ← você") if mine else ""), True, col)
             y = box.top + 62 + 40 * row
             s.blit(line, (box.left + 40, y))
-            sub = self.font_small.render(f"precisão nas notas {p:.0f}%", True, MUTED)
+            sub = self.font_small.render(tt("precisão nas notas {0:.0f}%", p), True, MUTED)
             s.blit(sub, (box.right - 40 - sub.get_width(), y + line.get_height() - sub.get_height() - 2))
         y = box.top + 62 + 40 * len(shown)
         if self.plucked or self.midi_mode:
@@ -1521,9 +1523,8 @@ class App(MidiViews):
             s.blit(line, (box.left + 40, y))
             y += 24
         self._draw_outcome_lines(extra, box, y + 6)
-        h = self.font_small.render(f"R ou ESPAÇO para {'tocar' if self.plucked or self.midi_mode else 'cantar'} de novo"
-                                   " · 1–9 trocar de voz"
-                                   + (" · ESC menu" if self.from_menu else ""), True, MUTED)
+        h = self.font_small.render(tt("R ou ESPAÇO para {0} de novo · 1–9 trocar de voz", tt("tocar") if self.plucked or self.midi_mode else tt("cantar"))
+                                   + (tt(" · ESC menu") if self.from_menu else ""), True, MUTED)
         s.blit(h, (box.centerx - h.get_width() / 2, box.bottom - 30))
 
     def _draw_outcome_lines(self, lines, box, y):
@@ -1538,12 +1539,13 @@ class App(MidiViews):
         dts = [sc.timing_of(n) for n in sc.voice.notes]
         dts = [d for d in dts if d is not None]
         if not dts:
-            return "nenhuma palhetada no tempo das notas"
+            return tt("nenhuma palhetada no tempo das notas")
         med = float(np.median(dts)) * 1000
-        side = "atrasado" if med > 0 else "adiantado"
-        out = f"ataque mediano {abs(med):.0f} ms {side} · {len(dts)}/{len(sc.voice.notes)} notas palhetadas"
+        ms, n, tot = abs(med), len(dts), len(sc.voice.notes)
+        out = (tt("ataque mediano {0:.0f} ms atrasado · {1}/{2} notas palhetadas", ms, n, tot) if med > 0 else
+               tt("ataque mediano {0:.0f} ms adiantado · {1}/{2} notas palhetadas", ms, n, tot))
         if sc.extra_onsets:
-            out += f" · {len(sc.extra_onsets)} fora de hora"
+            out += tt(" · {0} fora de hora", len(sc.extra_onsets))
         return out
 
     # ------------------------------------------------------------ loop main

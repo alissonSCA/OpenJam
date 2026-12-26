@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 from .importers.stems import AUDIO_EXT, _guess_title, _is_ultrastar, parse_moises
+from .i18n import TDict, TRows
 
 GP_EXT = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl") + GP_EXT
@@ -29,16 +30,16 @@ MAX_DEPTH = 4
 CACHE_VERSION = 7
 
 # instrumentos do menu: (id, nome, disponível)
-INSTRUMENTS = [
+INSTRUMENTS = TRows([
     ("voz", "Voz", True),
     ("guitarra", "Guitarra", True),
     ("baixo", "Baixo", True),
     ("teclado", "Teclado", True),
     ("bateria", "Bateria", True),
-]
+])
 
-KIND_LABEL = {"ultrastar": "UltraStar", "musicxml": "MusicXML", "midi": "MIDI",
-              "faixas": "Faixas", "audio": "Gravação", "demo": "Demo"}
+KIND_LABEL = TDict({"ultrastar": "UltraStar", "musicxml": "MusicXML", "midi": "MIDI",
+              "faixas": "Faixas", "audio": "Gravação", "demo": "Demo"})
 
 
 @dataclass

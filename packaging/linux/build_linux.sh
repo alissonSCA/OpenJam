@@ -44,6 +44,7 @@ mkdir -p "$PKG/DEBIAN" "$PKG/opt" "$PKG/usr/bin" "$PKG/usr/share/applications" \
 cp -a dist/OpenJam "$PKG/opt/openjam"
 ln -s /opt/openjam/OpenJam "$PKG/usr/bin/openjam"
 cp "$DESKTOP" "$PKG/usr/share/applications/openjam.desktop"
+cp packaging/linux/openjam-professor.desktop "$PKG/usr/share/applications/"
 cp "$ICON" "$PKG/usr/share/icons/hicolor/512x512/apps/openjam.png"
 cp LICENSE "$PKG/usr/share/doc/openjam/copyright"
 SIZE=$(du -sk "$PKG" | cut -f1)

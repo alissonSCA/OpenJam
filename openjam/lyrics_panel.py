@@ -28,6 +28,7 @@ import pygame
 from .app import GRID_C, MUTED, TEXT, VOICE_COLORS, H, W, dim
 from .lyrics import (LYRIC_EXT, lyric_candidates, lyric_status, remove_song_lrc,
                      set_song_lrc, set_song_offset)
+from .i18n import decimal_mark, tt
 
 ACCENT = VOICE_COLORS[0]
 WARN = (255, 150, 60)
@@ -61,7 +62,7 @@ class LyricsPanel:
             self.status = lyric_status(self.path)
         except OSError as e:
             self.status = None
-            self.notify(f"Erro ao ler a letra: {e}", WARN)
+            self.notify(tt("Erro ao ler a letra: {0}", e), WARN)
 
     def notify(self, msg: str, col=TEXT, secs: float = 3.5):
         self.message = (msg, col, time.perf_counter() + secs)
@@ -70,45 +71,45 @@ class LyricsPanel:
         try:
             st = set_song_lrc(self.path, src)
         except (OSError, ValueError) as e:
-            self.notify(f"Não deu para usar {os.path.basename(src)}: {e}", WARN, 6)
+            self.notify(tt("Não deu para usar {0}: {1}", os.path.basename(src), e), WARN, 6)
             return
         self.status = st
         self.changed = True
         self.suggestion = None
-        kind = "palavra por palavra" if st.words else "linha por linha"
-        self.notify(f"Letra adicionada: {st.lines} linhas ({kind}). Calculando o ajuste…", OK, 60)
+        kind = tt("palavra por palavra") if st.words else tt("linha por linha")
+        self.notify(tt("Letra adicionada: {0} linhas ({1}). Calculando o ajuste…", st.lines, kind), OK, 60)
         self.auto_align(apply=False)
 
     def remove(self):
         now = time.perf_counter()
         if self.status is None or self.status.path is None:
-            self.notify("Esta música já está sem letra")
+            self.notify(tt("Esta música já está sem letra"))
             return
         if now > self.confirm_remove_until:
             self.confirm_remove_until = now + 3
-            self.notify("Aperte DEL de novo para remover a letra", WARN, 3)
+            self.notify(tt("Aperte DEL de novo para remover a letra"), WARN, 3)
             return
         self.confirm_remove_until = 0
         self.suggestion = None
         try:
             self.status = remove_song_lrc(self.path)
         except OSError as e:
-            self.notify(f"Não consegui remover: {e}", WARN, 6)
+            self.notify(tt("Não consegui remover: {0}", e), WARN, 6)
             return
         self.changed = True
-        self.notify("Letra removida (uma cópia ficou em ~/.cache/openjam/letras_removidas)", OK, 5)
+        self.notify(tt("Letra removida (uma cópia ficou em ~/.cache/openjam/letras_removidas)"), OK, 5)
 
     def shift(self, delta_ms: int):
         """delta_ms > 0 = letra mais cedo (mesmo sentido do [offset:] do LRC)."""
         if self.status is None or self.status.path is None:
-            self.notify("Adicione uma letra primeiro")
+            self.notify(tt("Adicione uma letra primeiro"))
             return
         self.suggestion = None
         new = 0 if delta_ms == 0 else self.status.offset_ms + delta_ms
         try:
             self.status = set_song_offset(self.path, new)
         except (OSError, ValueError) as e:
-            self.notify(f"Não consegui gravar o deslocamento: {e}", WARN, 6)
+            self.notify(tt("Não consegui gravar o deslocamento: {0}", e), WARN, 6)
             return
         self.changed = True
 
@@ -117,7 +118,7 @@ class LyricsPanel:
         """Calcula (em segundo plano) o deslocamento comparando a letra com as notas da
         voz. apply=True: aplica se a confiança não for baixa; False: só sugere."""
         if self.status is None or self.status.path is None:
-            self.notify("Adicione uma letra primeiro")
+            self.notify(tt("Adicione uma letra primeiro"))
             return
         if self._align and self._align.is_alive():
             self._align_apply = self._align_apply or apply
@@ -139,32 +140,32 @@ class LyricsPanel:
                 self._align_out = e
         self._align = threading.Thread(target=run, daemon=True)
         self._align.start()
-        self.notify("Comparando a letra com a voz… (na primeira vez a voz é analisada)", TEXT, 120)
+        self.notify(tt("Comparando a letra com a voz… (na primeira vez a voz é analisada)"), TEXT, 120)
 
     def _align_done(self):
         out, self._align_out = self._align_out, None
         if isinstance(out, Exception):
-            self.notify(f"Não deu para calcular o ajuste: {out}", WARN, 6)
+            self.notify(tt("Não deu para calcular o ajuste: {0}", out), WARN, 6)
             return
         a, base = out if out else (None, 0)
         if a is None:
-            self.notify("Esta música não tem notas de voz para comparar com a letra "
-                        "(ou a letra é curta demais). Ajuste ouvindo.", WARN, 7)
+            self.notify(tt("Esta música não tem notas de voz para comparar com a letra (ou a "
+                           "letra é curta demais). Ajuste ouvindo."), WARN, 7)
             return
         self.suggestion = (a, base + a.offset_delta_ms)
         if abs(a.shift) < 0.005 and a.confidence != "baixa":
             self.suggestion = None
-            self.notify("A letra já está no lugar (confiança " + a.confidence + ")", OK, 5)
+            self.notify(tt("A letra já está no lugar (confiança {0})", tt(a.confidence)), OK, 5)
         elif self._align_apply and a.confidence == "alta":
             self._apply_suggestion()
         elif a.confidence == "baixa":
-            self.notify(f"Não achei com segurança (palpite: {a.describe()}). A aplica mesmo "
-                        f"assim; melhor conferir ouvindo.", WARN, 9)
+            self.notify(tt("Não achei com segurança (palpite: {0}). A aplica mesmo assim; "
+                            "melhor conferir ouvindo.", a.describe()), WARN, 9)
         elif self._align_apply:   # média: confirma com outro A
-            self.notify(f"Sugestão: letra {a.describe()} (confiança média) — A de novo aplica; "
-                        f"confira ouvindo", WARN, 12)
+            self.notify(tt("Sugestão: letra {0} (confiança média) — A de novo aplica; "
+                            "confira ouvindo", a.describe()), WARN, 12)
         else:
-            self.notify(f"Sugestão: letra {a.describe()} (confiança {a.confidence}) — A aplica",
+            self.notify(tt("Sugestão: letra {0} (confiança {1}) — A aplica", a.describe(), tt(a.confidence)),
                         OK, 12)
 
     def _apply_suggestion(self):
@@ -172,12 +173,12 @@ class LyricsPanel:
         try:
             self.status = set_song_offset(self.path, target)
         except (OSError, ValueError) as e:
-            self.notify(f"Não consegui gravar o deslocamento: {e}", WARN, 6)
+            self.notify(tt("Não consegui gravar o deslocamento: {0}", e), WARN, 6)
             return
         self.suggestion = None
         self.changed = True
-        self.notify(f"Ajustado: letra {a.describe()} (confiança {a.confidence}). "
-                    f"← → ou , . na música para refinar", OK, 8)
+        self.notify(tt("Ajustado: letra {0} (confiança {1}). ← → ou , . na música para "
+                        "refinar", a.describe(), tt(a.confidence)), OK, 8)
 
     def wait_align(self, timeout: float = 120):
         """(testes) espera o cálculo do ajuste terminar e processa o resultado."""
@@ -197,7 +198,7 @@ class LyricsPanel:
         self._picked = None
         self._picker = threading.Thread(target=run, daemon=True)
         self._picker.start()
-        self.notify("Escolha o arquivo na janela que abriu…", TEXT, 60)
+        self.notify(tt("Escolha o arquivo na janela que abriu…"), TEXT, 60)
 
     def poll(self):
         if self._align and not self._align.is_alive():
@@ -270,49 +271,51 @@ class LyricsPanel:
         pygame.draw.rect(s, (26, 29, 42), box, border_radius=16)
         pygame.draw.rect(s, GRID_C, box, 2, border_radius=16)
         x, y = box.left + 32, box.top + 24
-        s.blit(mid.render("Letra sincronizada", True, TEXT), (x, y))
+        s.blit(mid.render(tt("Letra sincronizada"), True, TEXT), (x, y))
         sub = self.entry.title + (f" — {self.entry.artist}" if self.entry.artist else "")
         _blit_fit(s, font.render(sub, True, MUTED), (x, y + 32), box.width - 64)
         y += 74
 
         st = self.status
         if st is None or st.path is None:
-            txt = "Sem letra" + (" — a letra que vem com a música está desativada"
+            txt = tt("Sem letra") + (tt(" — a letra que vem com a música está desativada")
                                  if st is not None and st.disabled else "")
             s.blit(row.render(txt, True, MUTED), (x, y))
         else:
-            kind = "palavra por palavra" if st.words else "linha por linha"
-            _blit_fit(s, row.render(f"Letra: {st.source}", True, TEXT), (x, y), box.width - 64)
-            s.blit(small.render(f"{st.lines} linhas · {kind}", True, MUTED), (x, y + 26))
+            kind = tt("palavra por palavra") if st.words else tt("linha por linha")
+            _blit_fit(s, row.render(tt("Letra: {0}", st.source), True, TEXT), (x, y), box.width - 64)
+            s.blit(small.render(tt("{0} linhas · {1}", st.lines, kind), True, MUTED), (x, y + 26))
             off = st.offset_ms
             if off == 0:
-                desc = "sem deslocamento"
+                desc = tt("sem deslocamento")
             else:
-                desc = f"{abs(off) / 1000:.2f} s mais {'cedo' if off > 0 else 'tarde'}".replace(".", ",")
-            ot = font.render(f"Deslocamento: {desc}", True, ACCENT if off else TEXT)
+                desc = tt("{0:.2f} s mais {1}", abs(off) / 1000, tt("cedo") if off > 0 else tt("tarde")).replace(".", decimal_mark())
+            ot = font.render(tt("Deslocamento: {0}", desc), True, ACCENT if off else TEXT)
             s.blit(ot, (x, y + 50))
             if self.suggestion is not None:
                 a, _t = self.suggestion
-                sg = font.render(f"sugestão: {a.describe()} (confiança {a.confidence}) — A aplica",
+                sg = font.render(tt("sugestão: {0} (confiança {1}) — A aplica", a.describe(), tt(a.confidence)),
                                  True, OK if a.confidence != "baixa" else WARN)
                 s.blit(sg, (x + ot.get_width() + 28, y + 50))
             elif self._align is not None:
-                s.blit(font.render("calculando o ajuste…", True, MUTED), (x + ot.get_width() + 28, y + 50))
-            h = small.render(f"←  mais cedo     →  mais tarde     (SHIFT: {BIG_STEP_MS} ms)     "
-                             f"0  zerar     A  ajuste automático     DEL  remover", True, MUTED)
+                s.blit(font.render(tt("calculando o ajuste…"), True, MUTED), (x + ot.get_width() + 28, y + 50))
+            h = small.render(tt("←  mais cedo     →  mais tarde     (SHIFT: {0} ms)     0  "
+                                 "zerar     A  ajuste automático     DEL  remover", BIG_STEP_MS), True, MUTED)
             s.blit(h, (x, y + 74))
         y += 112
 
         pygame.draw.line(s, GRID_C, (x, y), (box.right - 32, y))
         y += 12
-        s.blit(font.render("Adicionar ou trocar: escolha um arquivo (.lrc, ou YAML/JSON do LRCLIB)",
+        s.blit(font.render(tt("Adicionar ou trocar: escolha um arquivo (.lrc, ou YAML/JSON "
+                              "do LRCLIB)"),
                            True, TEXT), (x, y))
         y += 30
         rows_top = y
         if not self.files:
-            s.blit(small.render("Nenhum arquivo de letra em Downloads, Área de Trabalho, Documentos "
-                                "ou na pasta da música.", True, MUTED), (x, y + 6))
-            s.blit(small.render("Baixe o .lrc (ex.: lrclib.net) ou use Ctrl+O para procurar.",
+            s.blit(small.render(tt("Nenhum arquivo de letra em Downloads, Área de Trabalho, "
+                                   "Documentos ou na pasta da música."), True, MUTED), (x, y + 6))
+            s.blit(small.render(tt("Baixe o .lrc (ex.: lrclib.net) ou use Ctrl+O para "
+                                   "procurar."),
                                 True, MUTED), (x, y + 26))
         home = os.path.expanduser("~")
         now = time.time()
@@ -337,12 +340,11 @@ class LyricsPanel:
                 s.blit(name, (r.left + 12, r.top + 5))
             s.blit(meta, (r.right - meta.get_width() - 12, r.top + 8))
         if len(self.files) > LIST_ROWS:
-            more = small.render(f"{self.scroll + 1}–{min(len(self.files), self.scroll + LIST_ROWS)}"
-                                f" de {len(self.files)}", True, MUTED)
+            more = small.render(tt("{0}–{1} de {2}", self.scroll + 1, min(len(self.files), self.scroll + LIST_ROWS), len(self.files)), True, MUTED)
             s.blit(more, (box.right - 32 - more.get_width(), rows_top - 26))
 
-        foot = small.render("↑↓ escolher   ·   ENTER usar este arquivo   ·   Ctrl+O procurar em outra "
-                            "pasta   ·   ESC fechar", True, MUTED)
+        foot = small.render(tt("↑↓ escolher   ·   ENTER usar este arquivo   ·   Ctrl+O "
+                               "procurar em outra pasta   ·   ESC fechar"), True, MUTED)
         s.blit(foot, (box.centerx - foot.get_width() / 2, box.bottom - 30))
         text, col, until = self.message
         if text and time.perf_counter() < until:
@@ -368,11 +370,11 @@ def _age(secs: float) -> str:
     if secs < 120:
         return "agora"
     if secs < 3600:
-        return f"há {int(secs // 60)} min"
+        return tt("há {0} min", int(secs // 60))
     if secs < 86400:
-        return f"há {int(secs // 3600)} h"
+        return tt("há {0} h", int(secs // 3600))
     d = int(secs // 86400)
-    return f"há {d} dia{'s' if d > 1 else ''}"
+    return tt("há {0} dia", d) if d == 1 else tt("há {0} dias", d)
 
 
 _TK_PICKER = r"""
@@ -395,8 +397,8 @@ def pick_file_dialog(start_dir: str) -> tuple[Optional[str], str]:
                      f"--filename={start_dir.rstrip('/')}/",
                      f"--file-filter=Letra (lrc, LRCLIB) | {pats}", "--file-filter=Todos | *"])
     if shutil.which("kdialog"):
-        cmds.append(["kdialog", "--title", "Letra sincronizada", "--getopenfilename",
-                     start_dir, f"Letra (lrc, LRCLIB) ({pats})"])
+        cmds.append(["kdialog", "--title", tt("Letra sincronizada"), "--getopenfilename",
+                     start_dir, tt("Letra (lrc, LRCLIB) ({0})", pats)])
     cmds.append([sys.executable, "-c", _TK_PICKER, start_dir])
     for cmd in cmds:
         try:
@@ -410,5 +412,5 @@ def pick_file_dialog(start_dir: str) -> tuple[Optional[str], str]:
             return None, ""          # usuário cancelou
         if cmd[0] == sys.executable and r.returncode == 0:
             return None, ""          # cancelou no tkinter
-    return None, ("Não há seletor de arquivos (instale zenity ou python3-tk). "
-                  "Coloque o arquivo em ~/Downloads que ele aparece na lista.")
+    return None, (tt("Não há seletor de arquivos (instale zenity ou python3-tk). Coloque o "
+                     "arquivo em ~/Downloads que ele aparece na lista."))

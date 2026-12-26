@@ -15,6 +15,7 @@ import numpy as np
 
 from ..model import Note, Song, Voice
 from ..pitch import YinDetector, track_pitch
+from ..i18n import tt
 
 
 def read_audio(path: str) -> tuple[np.ndarray, int]:
@@ -31,7 +32,7 @@ def read_audio(path: str) -> tuple[np.ndarray, int]:
             elif sw == 1:
                 x = (np.frombuffer(data, np.uint8).astype(np.float32) - 128) / 128.0
             else:
-                raise ValueError(f"largura de amostra {sw} não suportada")
+                raise ValueError(tt("largura de amostra {0} não suportada", sw))
             if ch > 1:
                 x = x.reshape(-1, ch).mean(axis=1)
             return x, sr
@@ -48,7 +49,8 @@ def read_audio(path: str) -> tuple[np.ndarray, int]:
         x, sr = librosa.load(path, sr=None, mono=True)
         return x.astype(np.float32), sr
     except ImportError:
-        raise RuntimeError("Para ler este formato instale: pip install soundfile (ou librosa)")
+        raise RuntimeError(tt("Para ler este formato instale: pip install soundfile (ou "
+                              "librosa)"))
 
 
 def notes_from_pitch_track(track, min_dur: float = 0.12, tol: float = 0.6,

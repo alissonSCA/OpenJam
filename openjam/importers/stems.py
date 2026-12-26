@@ -46,6 +46,7 @@ import numpy as np
 
 from ..model import Note, Song, Stem, Voice
 from ..pitch import YinDetector, track_pitch
+from ..i18n import tt
 
 AUDIO_EXT = (".wav", ".ogg", ".oga", ".flac", ".mp3", ".opus", ".aif", ".aiff")
 SCORE_EXT = (".musicxml", ".mxl", ".xml", ".mid", ".midi", ".txt",
@@ -430,7 +431,7 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
     files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
     audio = [f for f in files if f.lower().endswith(AUDIO_EXT)]
     if not audio:
-        raise ValueError(f"Nenhum arquivo de áudio em {folder}")
+        raise ValueError(tt("Nenhum arquivo de áudio em {0}", folder))
 
     stems: list[Stem] = []
     if man.get("faixa"):

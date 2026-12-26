@@ -15,6 +15,7 @@ from typing import Optional
 import numpy as np
 
 from .guitar import ONSET_BUFFER, OnsetTracker, profile_for
+from .i18n import tt
 
 BPM = 90
 COUNT_IN = 4          # cliques de contagem (não medidos)
@@ -80,15 +81,15 @@ class LatencyCalibrator:
         """(latência em s, mensagem). Latência None = não deu para medir com confiança."""
         ds = [d for d in self.offsets() if d is not None]
         if len(ds) < 5:
-            return None, (f"Só {len(ds)} de {len(self.measured_clicks)} cliques tiveram um ataque "
-                          "junto. Confira o nível da entrada e tente de novo.")
+            return None, (tt("Só {0} de {1} cliques tiveram um ataque junto. Confira o "
+                              "nível da entrada e tente de novo.", len(ds), len(self.measured_clicks)))
         med = float(np.median(ds))
         spread = float(np.median(np.abs(np.array(ds) - med)))
         if spread > 0.025:
-            return None, (f"Os ataques variaram muito (±{spread * 1000:.0f} ms). "
-                          "Tente de novo, tocando bem junto do clique.")
+            return None, (tt("Os ataques variaram muito (±{0:.0f} ms). Tente de novo, "
+                              "tocando bem junto do clique.", spread * 1000))
         lat = max(0.0, med)
-        return lat, f"Latência: {lat * 1000:.0f} ms (variação ±{spread * 1000:.0f} ms, {len(ds)} cliques)"
+        return lat, tt("Latência: {0:.0f} ms (variação ±{1:.0f} ms, {2} cliques)", lat * 1000, spread * 1000, len(ds))
 
 
 def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitarra",
@@ -111,11 +112,11 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
         screen = pygame.display.set_mode((W, H))
     else:
         screen = pygame.display.get_surface()
-    pygame.display.set_caption("OpenJam — calibrar latência")
+    pygame.display.set_caption(tt("OpenJam — calibrar latência"))
     fname = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
     f_big, f_mid, f = (pygame.font.Font(fname, s) for s in (40, 24, 17))
-    what = {"guitarra": "palhete a 6ª corda solta (abafando logo depois)",
-            "baixo": "toque a corda Mi solta (abafando logo depois)"}.get(
+    what = {"guitarra": tt("palhete a 6ª corda solta (abafando logo depois)"),
+            "baixo": tt("toque a corda Mi solta (abafando logo depois)")}.get(
         instrument, "bata palma perto do microfone (ou cante “tá”)")
     clock = pygame.time.Clock()
     inp.start()
@@ -164,11 +165,10 @@ def _draw(s, cal, t, started, result, what, fonts, pal):
     f_big, f_mid, f = fonts
     BG, GRID, HIT, MISS, MUTED, TEXT, W, H = pal
     s.fill(BG)
-    title = f_big.render("Calibrar latência", True, TEXT)
+    title = f_big.render(tt("Calibrar latência"), True, TEXT)
     s.blit(title, (W / 2 - title.get_width() / 2, 50))
-    lines = [f"Junto com cada clique, {what}.",
-             f"{len(cal.clicks) - len(cal.measured_clicks)} cliques de contagem, "
-             f"depois {len(cal.measured_clicks)} medidos. Use fones de ouvido."]
+    lines = [tt("Junto com cada clique, {0}.", what),
+             tt("{0} cliques de contagem, depois {1} medidos. Use fones de ouvido.", len(cal.clicks) - len(cal.measured_clicks), len(cal.measured_clicks))]
     for i, ln in enumerate(lines):
         x = f.render(ln, True, MUTED)
         s.blit(x, (W / 2 - x.get_width() / 2, 120 + 26 * i))
@@ -193,13 +193,13 @@ def _draw(s, cal, t, started, result, what, fonts, pal):
             s.blit(lab, (x - lab.get_width() / 2, y + 28))
     # mensagem
     if not started:
-        msg, col = "ESPAÇO para começar  ·  ESC volta", TEXT
+        msg, col = tt("ESPAÇO para começar  ·  ESC volta"), TEXT
     elif result is None:
-        msg, col = "toque junto com os cliques…", TEXT
+        msg, col = tt("toque junto com os cliques…"), TEXT
     elif result[0] is None:
-        msg, col = result[1] + "   (R tenta de novo)", MISS
+        msg, col = result[1] + tt("   (R tenta de novo)"), MISS
     else:
-        msg, col = result[1] + "   ENTER salva · R repete · ESC descarta", HIT
+        msg, col = result[1] + tt("   ENTER salva · R repete · ESC descarta"), HIT
     m = f_mid.render(msg, True, col)
     if m.get_width() > W - 60:
         m = pygame.transform.smoothscale(m, (W - 60, int(m.get_height() * (W - 60) / m.get_width())))

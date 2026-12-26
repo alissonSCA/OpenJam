@@ -11,9 +11,12 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from .i18n import NoteNames
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"]
+# nomes para mostrar, no idioma da interface (Dó Ré Mi / Do Re Mi / C D E)
+NOTE_NAMES_PT = NoteNames(["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#",
+                          "Si"])
 
 
 def hz_to_midi(hz: float) -> float:

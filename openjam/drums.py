@@ -17,6 +17,7 @@ from typing import Optional
 import numpy as np
 
 from .model import Note, Song, Voice, regular_beats
+from .i18n import TDict
 
 # (id, nome, cor) — de cima para baixo, na ordem da partitura de bateria
 LANES = [
@@ -30,7 +31,8 @@ LANES = [
     ("bumbo", "Bumbo", (235, 80, 90)),
 ]
 LANE_IDS = [l[0] for l in LANES]
-LANE_NAME = {l[0]: l[1] for l in LANES}
+LANE_NAME = TDict({l[0]: l[1] for l in LANES})
+LANE_SHORT = TDict({**dict.copy(LANE_NAME), "ataque": "Ataque"})       # onde há pouco espaço
 LANE_COLOR = {l[0]: l[2] for l in LANES}
 
 # General MIDI (canal 10) → pista. Notas sem pista (efeitos, percussão latina) são ignoradas.

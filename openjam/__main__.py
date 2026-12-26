@@ -60,6 +60,8 @@ import argparse
 import os
 import sys
 
+from .i18n import tt
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="openjam",
@@ -125,6 +127,10 @@ def main(argv=None):
     ap.add_argument("--saida", help="dispositivo de saída de áudio (número ou nome)")
     ap.add_argument("--perfil", metavar="NOME",
                     help="aluno que vai estudar (cria se não existir; sem isto o menu pergunta)")
+    ap.add_argument("--professor", action="store_true",
+                    help="abre direto o Modo Professor (preparar músicas, atividades, entregas…)")
+    ap.add_argument("--idioma", choices=["pt", "en", "es"], default=None,
+                    help="idioma da interface (fica salvo; no programa: F9 na tela de alunos)")
     ap.add_argument("--perfis", action="store_true", help="lista os alunos desta máquina e sai")
     ap.add_argument("--importar", metavar="ZIP", help="importa uma atividade do professor e sai")
     ap.add_argument("--nova-atividade", nargs="?", const="", metavar="ZIP",
@@ -149,6 +155,9 @@ def main(argv=None):
     ap.add_argument("--instalar-itens", metavar="ZIP",
                     help="instala um pacote de itens de avatar (ex.: de Natal) e sai")
     a = ap.parse_args(argv)
+    if a.idioma:
+        from .i18n import set_language
+        set_language(a.idioma)
 
     if a.receber:
         from .activities import ActivityError, _report_files, receive
@@ -456,8 +465,8 @@ def _input_choice(a):
             from .audio_io import resolve_input
             dev = resolve_input(c["name"], c.get("hostapi", ""))
             if dev is None:
-                raise RuntimeError(f"A entrada escolhida (“{c['name']}”) não está ligada. Ligue a "
-                                   "interface ou escolha outra entrada no menu (F8).")
+                raise RuntimeError(tt("A entrada escolhida (“{0}”) não está ligada. Ligue a "
+                                       "interface ou escolha outra entrada no menu (F8).", c['name']))
         if chans is None:
             ch = int(c.get("channel", 1)) if (c.get("name") and a.dispositivo is None) else 1
             chans = f"{ch},{ch + 1}" if a.dueto else str(ch)
@@ -490,7 +499,7 @@ def _open_inputs(a, solo: bool = False):
     try:
         from .audio_io import MicInput
     except OSError as e:
-        raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
+        raise RuntimeError(tt("Erro ao acessar o áudio (PortAudio): {0}", e))
     mic = MicInput(sr, device=dev, channels=tuple(canais))
     if a.dueto and not solo:
         inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
@@ -560,9 +569,9 @@ def _make_midi_app(a, song, instrument, level=None, voice=None):
               instrument=instrument)
     app.transpose = a.transpor
     if getattr(inp, "computer", False):
-        app.notify("Sem instrumento MIDI: toque no teclado do computador "
-                   + ("(Z bumbo, X caixa, C chimbal…)" if instrument == "bateria"
-                      else "(A W S E D… · Z/X oitava)"), 6)
+        app.notify(tt("Sem instrumento MIDI: toque no teclado do computador ")
+                   + (tt("(Z bumbo, X caixa, C chimbal…)") if instrument == "bateria"
+                      else tt("(A W S E D… · Z/X oitava)")), 6)
     return app
 
 
@@ -578,6 +587,57 @@ def _midi_screen(a, screen, instrument: str):
     finally:
         if engine is not None:
             engine.close()
+
+
+def _teacher_actions(a) -> dict:
+    """O que o Modo Professor usa e depende do áudio e da linha de comando (ver teacher.py)."""
+    def with_input(fn):
+        def run(screen, instrument):
+            try:
+                inp, _, sr, _ = _open_inputs(a, solo=True)
+            except Exception as e:            # microfone ocupado, sem PortAudio…
+                return str(e)
+            return fn(inp, sr, instrument)
+        return run
+
+    def tuner(inp, sr, instrument):
+        from .tuner import run_tuner
+        return "quit" if run_tuner(inp, sr, standalone=False, instrument=instrument) else None
+
+    def latency(inp, sr, instrument):
+        from .calibrate import run_calibration
+        closed, lat = run_calibration(inp, sr, engine=_engine(a, sr), instrument=instrument,
+                                      standalone=False)
+        return "quit" if closed else tt("Latência salva: {0:.0f} ms", lat * 1000) if lat is not None else None
+
+    def pick_input(screen, _instrument):
+        from .input_screen import run_input_picker, short_label
+        got = run_input_picker(screen, 44100)
+        return got if got == "quit" else tt("Entrada: {0}", short_label(got)) if got else None
+
+    def midi(screen, instrument):
+        got = _midi_screen(a, screen, instrument)
+        return got if got in ("quit", None) else tt("Entrada MIDI: {0}", got)
+
+    def mic(screen, _instrument):
+        from .input_screen import short_label
+        from .mic_test import MicTest
+        from .ui import run_screen
+        src, err, sr = None, "", 44100
+        try:
+            src, _, sr, _ = _open_inputs(a, solo=True)
+        except Exception as e:
+            err = str(e)
+        try:
+            got = run_screen(screen, MicTest(src, sr, err, short_label()))
+        finally:
+            m = getattr(src, "mic", None)     # um canal: quem fecha o aparelho é a MicInput
+            if m is not None:
+                m.stop()
+        return "quit" if got == "quit" else None
+
+    return {"afinador": with_input(tuner), "calibrar": with_input(latency), "entrada": pick_input,
+            "midi": midi, "microfone": mic, "motor": lambda: _engine(a, 44100)}
 
 
 def _calibrated(instrument: str) -> bool:
@@ -611,12 +671,19 @@ def _menu(a) -> int:
     set_window_icon()
     screen = pygame.display.set_mode((W, H))
 
-    def pick_profile() -> bool:
-        """Tela "Quem vai estudar?". False = fechou o programa."""
-        cur = st.current.id if st.current else None
-        return ProfileScreen(st, cur).run(screen) is not None
+    def pick_profile(teacher: bool = False) -> bool:
+        """Tela "Quem vai estudar?" (e, a partir dela, o Modo Professor). False = fechou."""
+        from .teacher import enter_teacher
+        while True:
+            cur = st.current.id if st.current else None
+            got = "professor" if teacher else ProfileScreen(st, cur).run(screen)
+            teacher = False
+            if got != "professor":
+                return got is not None
+            if enter_teacher(screen, st, _teacher_actions(a)) == "quit":
+                return False
 
-    if st is not None and not a.perfil and not pick_profile():
+    if st is not None and (a.professor or not a.perfil) and not pick_profile(a.professor):
         return 0
 
     def new_menu():
@@ -642,7 +709,7 @@ def _menu(a) -> int:
                 closed, lat = run_calibration(inp, sr, engine=_engine(a, sr),
                                               instrument=menu.instrument_id, standalone=False)
                 if lat is not None:
-                    menu.notify(f"Latência salva: {lat * 1000:.0f} ms")
+                    menu.notify(tt("Latência salva: {0:.0f} ms", lat * 1000))
                 if closed:
                     return 0
                 screen = pygame.display.get_surface()
@@ -652,7 +719,7 @@ def _menu(a) -> int:
                 if got == "quit":
                     return 0
                 if got:
-                    menu.notify(f"Entrada MIDI: {got}")
+                    menu.notify(tt("Entrada MIDI: {0}", got))
                 continue
             if entry == "entrada":
                 from .input_screen import run_input_picker, short_label
@@ -660,9 +727,10 @@ def _menu(a) -> int:
                 if got == "quit":
                     return 0
                 if isinstance(got, dict):
-                    menu.notify(f"Entrada: {short_label(got)}")
+                    menu.notify(tt("Entrada: {0}", short_label(got)))
                     if a.dispositivo or a.canais:
-                        menu.notify("Entrada salva (nesta vez vale o --dispositivo/--canais)")
+                        menu.notify(tt("Entrada salva (nesta vez vale o "
+                                       "--dispositivo/--canais)"))
                 continue
             if entry == "afinador":
                 from .tuner import run_tuner
@@ -677,7 +745,7 @@ def _menu(a) -> int:
             try:
                 level = a.nivel or menu.level
                 # carregar (faixas, análise de gravações) numa thread: a janela segue viva
-                play = menu.busy(f"Carregando “{entry.title}”…",
+                play = menu.busy(tt("Carregando “{0}”…", entry.title),
                                  lambda: prepare(entry, menu.instrument_id, level, st, a.audio,
                                                  a.letra, demo=_demo), screen)
                 if menu.closed:
@@ -688,7 +756,7 @@ def _menu(a) -> int:
                 print(song.summary())
                 app = _make_app(a, song, play.instrument, level=play.level, voice=play.voice)
             except Exception as e:  # arquivo ruim, microfone ocupado...
-                menu.error = f"Não consegui abrir “{entry.title}”: {e}"
+                menu.error = tt("Não consegui abrir “{0}”: {1}", entry.title, e)
                 print(menu.error)
                 continue
             if play.warning:

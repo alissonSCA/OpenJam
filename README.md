@@ -17,6 +17,9 @@ vê na hora se acertou a nota e o tempo, com pontuação de 0 a 100.
 Também tem: exercícios por nível com acompanhamento, **contas de alunos** com recordes, avatar e
 meta semanal, **atividades do professor** em `.zip` e ranking da **turma**.
 
+**Para professores:** o [Modo Professor](docs/professor.md) reúne preparar músicas, criar atividades,
+receber entregas, turma, equipamento e metrônomo/bases. Interface em **português, inglês e espanhol**.
+
 ## Instalar
 
 Baixe o instalador do seu sistema em
@@ -50,6 +53,7 @@ Abre UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3 e pastas/zips de
 ## Documentação
 
 - [**Manual**](docs/manual.md) — teclas, formatos, faixas, letra, cada instrumento, arquitetura e testes
+- [**Modo Professor** e idiomas](docs/professor.md)
 - [Atividades do professor](docs/atividades.md) — e o [guia para gerar atividades com IA](docs/guia-atividades-para-ia.md)
 - [Estudar](docs/estudar.md) · [Turma](docs/turma.md) · [Avatar](docs/avatar.md)
 - [Guitarra](docs/guitarra.md) · [Baixo](docs/baixo.md) · [Teclado e bateria](docs/teclado-bateria.md) · [Detecção](docs/deteccao.md)

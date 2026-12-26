@@ -17,6 +17,7 @@ import numpy as np
 
 from .guitar import GUITAR, InstrumentProfile, nearest_string, profile_for
 from .pitch import midi_to_name
+from .i18n import tt
 
 IN_TUNE = 5.0      # cents: dentro disso a corda está afinada
 
@@ -59,12 +60,13 @@ class Tuner:
 
     def hint(self) -> str:
         if self.cents is None:
-            return "toque uma corda solta"
+            return tt("toque uma corda solta")
         if self.in_tune:
             return "afinada!"
         if self.string is not None and abs(self.cents) > 100:
-            return "aperte a tarraxa (está baixa)" if self.cents < 0 else "afrouxe (está alta)"
-        return "suba um pouco ↑" if self.cents < 0 else "desça um pouco ↓"
+            return tt("aperte a tarraxa (está baixa)") if self.cents < 0 else tt("afrouxe (está "
+                                                                              "alta)")
+        return tt("suba um pouco ↑") if self.cents < 0 else tt("desça um pouco ↓")
 
 
 def run_tuner(inp, sr: int = 44100, standalone: bool = True, instrument: str = "guitarra") -> bool:
@@ -80,7 +82,7 @@ def run_tuner(inp, sr: int = 44100, standalone: bool = True, instrument: str = "
         screen = pygame.display.set_mode((W, H))
     else:
         screen = pygame.display.get_surface()
-    pygame.display.set_caption("OpenJam — afinador")
+    pygame.display.set_caption(tt("OpenJam — afinador"))
     fname = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
     f_huge, f_mid, f = (pygame.font.Font(fname, s) for s in (120, 28, 18))
     clock = pygame.time.Clock()
@@ -116,9 +118,10 @@ def draw_tuner(s, tuner: Tuner, fonts) -> None:
     f_huge, f_mid, f = fonts
     s.fill(BG)
     prof = tuner.profile
-    title = f_mid.render(f"Afinador de {prof.name.lower()}", True, TEXT)
+    title = f_mid.render(tt("Afinador de baixo") if prof.name == "Baixo" else tt("Afinador de "
+                                                                             "guitarra"), True, TEXT)
     s.blit(title, (W / 2 - title.get_width() / 2, 30))
-    sub = f.render("afinação padrão · ESC volta", True, MUTED)
+    sub = f.render(tt("afinação padrão · ESC volta"), True, MUTED)
     s.blit(sub, (W / 2 - sub.get_width() / 2, 70))
 
     # as cordas (6 na guitarra, 4 ou 5 no baixo)
@@ -158,7 +161,7 @@ def draw_tuner(s, tuner: Tuner, fonts) -> None:
         c = max(-50.0, min(50.0, tuner.cents))
         x = W / 2 + c / 50 * wdt / 2
         pygame.draw.rect(s, col, (x - 5, bar.top - 10, 10, bar.height + 20), border_radius=4)
-        txt = f_mid.render(f"{tuner.cents:+.0f} cents — {tuner.hint()}", True, col)
+        txt = f_mid.render(tt("{0:+.0f} cents — {1}", tuner.cents, tuner.hint()), True, col)
     else:
         txt = f_mid.render(tuner.hint(), True, MUTED)
     s.blit(txt, (W / 2 - txt.get_width() / 2, cy + 110))
@@ -166,11 +169,11 @@ def draw_tuner(s, tuner: Tuner, fonts) -> None:
     # nível de entrada
     db = 20 * math.log10(max(tuner.level, 1e-6))
     lvl = max(0.0, min(1.0, (db + 60) / 60))
-    lab = f.render("entrada", True, MUTED)
+    lab = f.render(tt("entrada"), True, MUTED)
     s.blit(lab, (W / 2 - 200, H - 70))
     pygame.draw.rect(s, GRID, (W / 2 - 120, H - 66, 320, 12), border_radius=6)
     lcol = MUTED if db < -40 else (HIT if db < -6 else MISS)
     pygame.draw.rect(s, lcol, (W / 2 - 120, H - 66, 320 * lvl, 12), border_radius=6)
     if db < -45:
-        w_ = f.render("sinal muito baixo: confira o canal e o ganho da interface", True, MUTED)
+        w_ = f.render(tt("sinal muito baixo: confira o canal e o ganho da interface"), True, MUTED)
         s.blit(w_, (W / 2 - w_.get_width() / 2, H - 44))

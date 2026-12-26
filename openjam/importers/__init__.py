@@ -14,6 +14,7 @@ from .midi import load_midi
 from .musicxml import load_musicxml
 from .stems import load_stems
 from .ultrastar import load_ultrastar
+from ..i18n import tt
 
 IMPORTERS = {
     ".txt": load_ultrastar,
@@ -71,12 +72,12 @@ def _load(path: str, audio: str | None) -> Song:
         return song
     ext = os.path.splitext(path)[1].lower()
     if ext not in IMPORTERS:
-        raise ValueError(f"Formato '{ext}' não suportado. Use: {', '.join(sorted(IMPORTERS))}")
+        raise ValueError(tt("Formato '{0}' não suportado. Use: {1}", ext, ', '.join(sorted(IMPORTERS))))
     song = IMPORTERS[ext](path)
     if audio:
         song.audio_path = audio
     if not song.voices:
-        raise ValueError("Nenhuma voz/nota encontrada no arquivo.")
+        raise ValueError(tt("Nenhuma voz/nota encontrada no arquivo."))
     return song
 
 

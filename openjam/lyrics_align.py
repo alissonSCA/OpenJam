@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from .i18n import decimal_mark, tt
 
 COARSE_RANGE = 8.0      # s
 COARSE_STEP = 0.02
@@ -46,9 +47,9 @@ class Alignment:
 
     def describe(self) -> str:
         if abs(self.shift) < 0.005:
-            return "a letra já está no lugar"
-        return (f"{abs(self.shift):.2f} s mais {'tarde' if self.shift > 0 else 'cedo'}"
-                .replace(".", ","))
+            return tt("a letra já está no lugar")
+        return (tt("{0:.2f} s mais {1}", abs(self.shift), tt("tarde") if self.shift > 0 else tt("cedo"))
+                .replace(".", decimal_mark()))
 
 
 def _match(events: np.ndarray, ref: np.ndarray, lags: np.ndarray, tol: float) -> np.ndarray:
