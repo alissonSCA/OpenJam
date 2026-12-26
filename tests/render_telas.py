@@ -260,6 +260,16 @@ def main():
         tool.view_t0 = 5.0
         tool.draw()
         pygame.image.save(tool.screen, os.path.join(folder, f"3_preparar_musica_{lang}.png"))
+        tool.press(("ligar", 0))
+        tool.draw()
+        pygame.image.save(tool.screen, os.path.join(folder, f"3b_ligar_faixa_{lang}.png"))
+        tool.menu = None
+        tool.press(("modo", "dividir"))
+        tool.press(("partes", 2))
+        tool.press(("revezar", "compassos"))
+        tool.fit_all()
+        tool.draw()
+        pygame.image.save(tool.screen, os.path.join(folder, f"3c_dividir_faixa_{lang}.png"))
         ui.reset_fonts()
     shutil.rmtree(HOME, ignore_errors=True)
 

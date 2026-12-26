@@ -62,6 +62,7 @@ It opens UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3, and folders
 The detailed documentation is in Portuguese for now:
 
 - [**Manual**](docs/manual.md): keys, formats, tracks, lyrics, each instrument, architecture and tests
+- [**How to prepare songs** (PDF)](docs/preparar-musicas/OpenJam-Preparing-songs-en.pdf): illustrated step by step
 - [**Teacher Mode** and languages](docs/professor.md)
 - [Teacher activities](docs/atividades.md), and the [guide to creating activities with AI](docs/guia-atividades-para-ia.md)
 - [Study](docs/estudar.md) · [Class](docs/turma.md) · [Avatar](docs/avatar.md)

@@ -415,6 +415,105 @@ def _load_manifest(folder: str) -> dict:
         return tomllib.load(f)
 
 
+def divisions(man: dict) -> list[dict]:
+    """As faixas divididas entre alunos, num formato só: `[dueto]` (o vocal em dois, lido também
+    pelas versões antigas) e `[[divisao]]` (qualquer faixa, em até 4 partes)."""
+    out = []
+    duet = man.get("dueto") or {}
+    for d in ([{"nome": "Voz", "tipo": "voz", **duet}] if duet else []) + list(man.get("divisao") or []):
+        files = [os.path.basename(str(f)) for f in d.get("arquivos") or []]
+        if len(files) < 2 or not d.get("trechos"):
+            continue
+        out.append({"origem": os.path.basename(str(d.get("origem", ""))), "nome": d.get("nome") or "",
+                    "tipo": _tipo(d.get("tipo", "acompanhamento")), "arquivos": files,
+                    "trilhas": [int(t) for t in d.get("trilhas") or []],
+                    "ligadas": [int(t) for t in d.get("ligadas") or d.get("trilhas") or []],
+                    "trechos": [tuple(t) for t in d["trechos"]],
+                    "volume": float(d.get("volume", 1.0)), "atraso_ms": float(d.get("atraso_ms", 0))})
+    return out
+
+
+def join_voices(song: Song, man: dict) -> dict[int, int]:
+    """Timbre marcado à mão (`[[timbre]]`) e trilhas juntadas (`[[juncao]]`), pelos números das
+    trilhas no arquivo. Devolve {trilha no arquivo: trilha na música}."""
+    from ..model import merge_voices
+    n = len(song.voices)
+    for t in man.get("timbre") or []:
+        i = int(t.get("trilha", 0)) - 1
+        if 0 <= i < n:
+            for note in song.voices[i].notes:
+                note.tone = str(t.get("timbre", ""))
+    head: dict[int, dict] = {}
+    gone: set[int] = set()
+    for j in man.get("juncao") or []:
+        ids = [int(t) - 1 for t in j.get("trilhas") or [] if 0 < int(t) <= n]
+        if len(ids) > 1 and not (set(ids) & (gone | set(head))):
+            head[ids[0]] = {"ids": ids, "prefer": int(j.get("prioridade", 0)) - 1, "nome": j.get("nome", "")}
+            gone |= set(ids[1:])
+    out, where = [], {}
+    for i, v in enumerate(song.voices):
+        if i in gone:
+            continue
+        if i in head:
+            h = head[i]
+            where.update({k: len(out) for k in h["ids"]})
+            v = merge_voices([song.voices[k] for k in h["ids"]],
+                             h["ids"].index(h["prefer"]) if h["prefer"] in h["ids"] else None, h["nome"])
+        where[i] = len(out)
+        out.append(v)
+    song.voices = out
+    return where
+
+
+def transpose_score(song: Song, semitones: int) -> None:
+    """Muda o tom da partitura sem mudar as casas: é a afinação do instrumento que sobe ou desce."""
+    for v in song.voices:
+        if v.instrument == "bateria":
+            continue
+        for n in v.notes:
+            n.midi += semitones
+        if v.tuning:
+            v.tuning = tuple(t + semitones for t in v.tuning)
+
+
+def split_voices(song: Song, stems: list[Stem], divs: list[dict]) -> None:
+    """Divide as TRILHAS da partitura como as faixas foram divididas: cada aluno fica só com as
+    notas dos seus trechos (o que não foi marcado fica com todos)."""
+    from dataclasses import replace
+    where: dict[int, list[int]] = {}
+    voices: list[Voice] = []
+    for i, v in enumerate(song.voices):
+        d = next((d for d in divs if i + 1 in d["trilhas"]), None)
+        where[i] = []
+        for k in range(len(d["arquivos"]) if d else 1):
+            where[i].append(len(voices))
+            if d is None:
+                voices.append(v)
+                continue
+
+            def mine(n, bit=1 << k):
+                t = n.start + 0.02
+                w = next((w for a, b, w in d["trechos"] if a <= t < b), None)
+                return w is None or int(w) & bit
+            name = (f"Cantor {k + 1}" if d["tipo"] == "voz" and len(d["trilhas"]) == 1 else
+                    f"{v.name} · {k + 1}")
+            voices.append(replace(v, name=name, notes=[replace(n) for n in v.notes if mine(n)]))
+    for st in stems:
+        f = os.path.basename(st.path)
+        d = next((d for d in divs if f in d["arquivos"]), None)
+        if d is not None and d["trilhas"]:
+            k = d["arquivos"].index(f)
+            idx = [where[t - 1][k] for t in d["trilhas"] if t - 1 in where]
+        else:
+            old = st.voices or (() if st.voice_idx is None else (st.voice_idx,))
+            idx = [j for i in old for j in where.get(i, [])]
+        if d is not None and d["tipo"] != "voz":
+            st.name = f"{tt(d['nome'])} · {d['arquivos'].index(f) + 1}"
+        st.voice_idx = idx[0] if idx else None
+        st.voices = tuple(idx) if len(idx) > 1 else ()
+    song.voices = voices
+
+
 def _audio_duration(path: str) -> float:
     try:
         import soundfile as sf
@@ -441,18 +540,23 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
                               _tipo(fx.get("tipo", "acompanhamento")), None, float(fx.get("volume", 1.0)),
                               float(fx.get("atraso_ms", 0)) / 1000.0))
             stems[-1]._parte = fx.get("parte")  # type: ignore[attr-defined]
+            stems[-1]._partes = fx.get("partes")  # type: ignore[attr-defined]
         pre = suf = ""
     else:
         bases = [os.path.splitext(f)[0] for f in audio]
         pre, suf = _common_affixes(bases)
         cores = [b[len(pre): len(b) - len(suf) if suf else None] or b for b in bases]
         choir = any(w in _norm(c) for c in cores for w in CHOIR_WORDS)
-        for f, core in zip(audio, cores):
+        pretty = [_pretty(c) for c in cores]
+        for i, c in enumerate(cores):            # duas guitarras: cada uma com o nome do seu arquivo
+            if [_pretty(k) for k in cores].count(pretty[i]) > 1:
+                pretty[i] = c.replace("_", " ").strip(" -.").title() or c
+        for f, core, name in zip(audio, cores, pretty):
             if re.search(CLICK_RE, _norm(core)):
                 kind = "metronomo"
             else:
                 kind = "voz" if _is_vocal(core, choir) else "acompanhamento"
-            stems.append(Stem(os.path.join(folder, f), _pretty(core), kind))
+            stems.append(Stem(os.path.join(folder, f), name, kind))
     for st in stems:
         st.duration = _audio_duration(st.path)
     if not man.get("faixa"):  # sem manifesto: voz principal primeiro, depois outras vozes
@@ -484,17 +588,29 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
         if man.get("nota"):      # correções de notas feitas na ferramenta de sincronia
             from ..model import apply_note_edits
             apply_note_edits(song, man["nota"])
+        where = join_voices(song, man)
+        up = int((man.get("sincronia") or {}).get("transpor", 0))
+        if up:                                 # a gravação está noutro tom
+            transpose_score(song, up)
         sync = (man.get("sincronia") or {}).get("pontos")
         if sync:
             from ..model import TimeMap
             TimeMap(sync).apply(song)    # partitura → tempo da gravação
+            end = max((st.offset + st.duration for st in stems), default=0.0)
+            if end > 1:                  # a gravação acaba antes (fade de um vídeo): idem as notas
+                for v in song.voices:
+                    v.notes = [n for n in v.notes if n.start < end - 0.05]
+                song.beats = [b for b in song.beats if b[0] < end]
+                song.sections = [x for x in song.sections if x[0] < end]
         names = [_norm(v.name) for v in song.voices]
         for st in stems:
             parte = getattr(st, "_parte", None)
             if isinstance(parte, int) and not isinstance(parte, bool):
                 # qualquer faixa (não só de voz) pode dizer a que trilha corresponde:
                 # ex.: a faixa de guitarra abaixa quando você toca a trilha de guitarra
-                st.voice_idx = parte - 1 if 0 < parte <= len(song.voices) else None
+                st.voice_idx = where.get(parte - 1)
+                st.voices = tuple(dict.fromkeys(where[p - 1] for p in getattr(st, "_partes", None) or ()
+                                                if isinstance(p, int) and p - 1 in where))
                 continue
             if st.kind != "voz":
                 continue
@@ -526,16 +642,20 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
         song.key = song.key or info["key"]
         song.bpm = song.bpm or info["bpm"]
         song.a4_hz = song.a4_hz or info["hz"]
-    duet = man.get("dueto") or {}
-    if duet.get("trechos") and duet.get("arquivos"):
-        # vocal dividido entre dois cantores (ferramentas/sincronizar.py): quem canta cada
-        # trecho e a voz de cada cantor — a letra é colorida por cantor
-        files = [os.path.basename(f) for f in duet["arquivos"]]
+    divs = divisions(man)
+    if score_file:                       # a divisão fala das trilhas do arquivo; algumas se juntaram
+        for d in divs:
+            d["trilhas"] = list(dict.fromkeys(where[t - 1] + 1 for t in d["trilhas"] if t - 1 in where))
+    split_voices(song, stems, divs)
+    duet = next((d for d in divs if d["tipo"] == "voz"), None)
+    if duet:
+        # vocal dividido entre cantores (Preparar música): quem canta cada trecho e a voz de
+        # cada um — a letra é colorida por cantor. Chave = 1, 2, 4, 8 (ver paint_segments)
         vmap = {}
-        for k, f in enumerate(files, 1):
+        for k, f in enumerate(duet["arquivos"]):
             st = next((x for x in stems if os.path.basename(x.path) == f), None)
             if st is not None and st.voice_idx is not None:
-                vmap[k] = st.voice_idx
+                vmap[1 << k] = st.voice_idx
         song._duet = {"trechos": [tuple(t) for t in duet["trechos"]],  # type: ignore[attr-defined]
                       "voices": vmap}
     song._title_from_folder = guessed_from_folder  # type: ignore[attr-defined]

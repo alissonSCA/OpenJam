@@ -51,7 +51,7 @@ from .guitar import (ONSET_BUFFER, PLUCKED, InstrumentProfile, PluckScorer, Spec
                      assign_frets, fit_to_range, note_position_label, profile_for)
 from .hits import HitScorer
 from .midi_views import MIDI_INSTRUMENTS, MidiViews
-from .model import Song
+from .model import TONES, Song
 from .pitch import YinDetector, midi_to_name
 from .scoring import LEVELS, Scorer, cents_off, grade
 from .i18n import TList, decimal_mark, tt
@@ -86,6 +86,7 @@ def string_colors(profile: InstrumentProfile) -> dict:
         pc = profile.open_midi(c) % 12
         out[c] = PITCH_CLASS_COLORS.get(pc) or extra[c % 2]
     return out
+TONE_COLORS = {"limpo": (120, 200, 255), "distorcao": (255, 140, 80)}
 VOICE_COLORS = [(90, 170, 255), (255, 110, 170), (250, 210, 80), (150, 120, 255),
                 (90, 220, 210), (255, 140, 90), (180, 220, 90), (220, 150, 255)]
 GUIDE_MODES = TList(["desligada", "sua voz", "todas"])
@@ -381,7 +382,8 @@ class App(MidiViews):
             if st is None:
                 self.engine.add(Track("Acompanhamento", x))
             else:
-                self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx))
+                self.engine.add(Track(st.name, x, st.gain, kind=st.kind, voice_idx=st.voice_idx,
+                                      voices=st.voices))
             del x
         self._add_rendered(self.song.audio_tracks)
         self._base_gain = {id(t): t.gain for t in self.engine.tracks}
@@ -411,7 +413,7 @@ class App(MidiViews):
             base = self._base_gain.get(id(t), 1.0)
             if t.kind == "metronomo":
                 t.gain = base if self.click_on else 0.0
-            elif t.voice_idx is not None and t.voice_idx in self.sung_voices():
+            elif any(t.plays(vi) for vi in self.sung_voices()):
                 t.gain = base * own
             elif t.kind == "acompanhamento":
                 t.gain = base * back
@@ -585,7 +587,7 @@ class App(MidiViews):
         elif key == pygame.K_v:
             self.own_level = (self.own_level + 1) % len(OWN_LEVELS)
             self._apply_mix()
-            if not any(t.voice_idx == self.voice_idx for t in self.engine.tracks):
+            if not any(t.plays(self.voice_idx) for t in self.engine.tracks):
                 self.notify(tt("Esta voz não tem faixa própria (use G para a voz-guia)"))
             else:
                 self.notify(tt("Sua faixa: {0}", OWN_LEVELS[self.own_level][1]))
@@ -818,6 +820,8 @@ class App(MidiViews):
         else:
             self._draw_pitch_notes(now, t0, t1, bar_h)
 
+        if self.plucked:
+            self._draw_tones(now, t0, t1)
         # palhetadas (guitarra): marcas na base do piano-roll, no instante do ataque
         if self.plucked:
             for k, sg in enumerate(self.singers):
@@ -946,6 +950,24 @@ class App(MidiViews):
                     pygame.draw.circle(s, res, c, rad + 4, 4)
                 num = self.font.render(str(n.fret), True, BG)
                 s.blit(num, (x0 - num.get_width() / 2, y - num.get_height() / 2))
+
+    def _draw_tones(self, now: float, t0: float, t1: float):
+        """Faixa fina no alto: guitarra limpa ou com distorção. Só quando a trilha muda de timbre."""
+        cache = self.__dict__.setdefault("_tones", {})
+        for vi in self.sung_voices()[:1]:
+            v = self.song.voices[vi]
+            if id(v) not in cache:
+                runs = v.tone_runs()
+                cache[id(v)] = runs if len({t for _a, _b, t in runs}) > 1 else []
+            for a, b, tone in cache[id(v)]:
+                if b < t0 or a > t1:
+                    continue
+                x0, x1 = max(self.roll.left, self.x_of(a, now)), min(self.roll.right, self.x_of(b, now))
+                col = TONE_COLORS[tone]
+                pygame.draw.rect(self.screen, col, (x0, self.roll.top, max(2, x1 - x0), 3))
+                lab = self.font_small.render(tt(TONES[tone]), True, col)
+                if x1 - x0 > lab.get_width() + 8:
+                    self.screen.blit(lab, (x0 + 4, self.roll.top + 4))
 
     def _draw_chord_names(self, groups: dict, now: float, t0: float, t1: float, rad: int):
         """Nome do acorde em cima da tablatura, como numa cifra: só quando o acorde muda
@@ -1116,9 +1138,10 @@ class App(MidiViews):
         s.blit(self.font_small.render(tt("faixas   (V voz · B acomp. · M clique)"), True, MUTED), (px, top))
         y = top + 20
         for t in tracks[:8]:
-            mine = t.voice_idx is not None and t.voice_idx in self.sung_voices()
+            own = [vi for vi in self.sung_voices() if t.plays(vi)]
+            mine = bool(own)
             col = VOICE_COLORS[t.voice_idx % 8] if t.voice_idx is not None else (170, 176, 196)
-            tag = (" ← " + self.singer_tag(t.voice_idx)) if self.duet else tt(" ← você")
+            tag = (" ← " + self.singer_tag(own[0])) if self.duet and mine else tt(" ← você")
             name = tt(t.name)[:16] + (tag if mine else "")
             s.blit(self.font_small.render(name, True, TEXT if mine else col), (px, y))
             g = min(1.0, t.effective_gain)
@@ -1355,6 +1378,9 @@ class App(MidiViews):
         if singer in vs and vs[singer] < len(self.song.voices):
             vi = vs[singer]
             return VOICE_COLORS[vi % 8], tt(self.song.voices[vi].name)
+        some = [vs[k] for k in sorted(vs) if singer & k and vs[k] < len(self.song.voices)]
+        if some and len(some) < len(vs):      # só alguns juntos (vocal dividido em 3 ou 4)
+            return (250, 210, 80), " + ".join(tt(self.song.voices[vi].name) for vi in some)
         return (250, 210, 80), tt("Juntos")
 
     def _cents_bar(self, px, my, wdt, c):

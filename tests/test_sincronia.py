@@ -296,6 +296,7 @@ def test_janela_arrastar_compasso_e_salvar():
     L = tool.lanes()
     sc, a, num = tool.downbeats()[5]
     tool.view_t0 = a - 3
+    tool.set_mode("trechos")
     x, y = float(tool.x_of(a)), L["Gravação"].centery           # compassos: na onda
     tool.mouse_down((x, y), 1)
     tool.mouse_move((x + 35, y))
@@ -341,6 +342,7 @@ def test_janela_arrastar_linha_da_letra():
     lines = tool.P.lyric_lines()
     antes = [ln.start for ln in lines]
     tool.view_t0 = lines[1].start - 2
+    tool.set_mode("trechos")
     L = tool.lanes()
     x, y = float(tool.x_of(lines[1].start + 0.3)), L["Letra"].centery
     tool.mouse_down((x, y), 1)
@@ -469,6 +471,7 @@ def test_janela_arrastar_borda_da_linha():
     ln = tool.P.lyric_lines()[0]
     tool.view_t0 = ln.start - 1
     L = tool.lanes()
+    tool.set_mode("trechos")
     x, y = float(tool.x_of(ln.end)), L["Letra"].centery
     tool.mouse_down((x, y), 1)
     tool.mouse_move((x + 0.8 * tool.pps, y))
@@ -547,6 +550,7 @@ def test_janela_editar_nota():
     n0 = tool.P.score.voices[tool.voice].notes[8]
     a = float(tool.P.timemap(n0.start))
     tool.view_t0 = a - 2
+    tool.set_mode("trechos")
     tool.draw()
     rect, n = next((r, n) for r, n in tool._note_rects if n._orig == n0._orig)
     x, y = rect.x + 4, rect.centery

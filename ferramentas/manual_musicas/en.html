@@ -1,0 +1,115 @@
+<section class="cover"><img src="{{logo}}" alt="OpenJam">
+<h1>How to prepare songs</h1>
+<p class="lead">From the audio file to a song your student can play, with the score in time with the recording.</p>
+<ol class="steps">
+<li data-n="1"><b>Gather the files:</b> the separated tracks and the score.</li>
+<li data-n="2"><b>Open everything</b> in [[Preparar música]]. Alignment is automatic.</li>
+<li data-n="4"><b>Check the links:</b> which part is which track.</li>
+<li data-n="5"><b>Listen and fix</b> only what is out of place.</li>
+<li data-n="7"><b>Join or split</b> parts, if the lesson needs it.</li>
+<li data-n="9"><b>Save</b> and send a single file to your students.</li>
+</ol>
+<p>The numbers are the chapters of this manual. If the score matches the recording, 1, 2, 4, 5 and 9 are all you need.</p>
+<div class="tip"><p><b>Two words this manual uses all the time.</b> A <b>part</b> belongs to the <i>score</i> (vocals, guitar 1, bass). A <b>track</b> is a piece of the <i>audio</i> (the sound of the vocals alone, or the guitar alone).</p></div>
+<p>For OpenJam versions after 0.8.0.</p></section>
+
+<h2 class="new"><span class="n">1</span>Gather the files</h2>
+<table><tr><th>File</th><th>What it is and where to get it</th></tr>
+<tr><td><b>Tracks</b><br>required</td><td>The recording separated into vocals, guitar, bass, drums… Upload the song to Moises (or another separator), export <b>all the tracks</b> and use the <code>.zip</code> or the folder. Don't rename anything.</td></tr>
+<tr><td><b>Score</b><br>so the student sees the notes</td><td>Guitar Pro (<code>.gp3</code> to <code>.gp</code>), MusicXML (<code>.musicxml</code>, <code>.mxl</code>), MIDI or MuseScore (<code>.mscz</code>). For guitar and bass, prefer Guitar Pro or MusicXML with tablature: they include string, fret and tone.</td></tr>
+<tr><td><b>Lyrics</b><br>optional</td><td>An <code>.lrc</code> file. You don't need it if the score already has lyrics on the vocal notes.</td></tr></table>
+<p><b>Pick the same version.</b> Live, acoustic, music video and album versions often differ in length, key and sections. The closer the score is to the recording, the less work you will have.</p>
+<div class="tip"><p>Keep a copy of the original <code>.zip</code>. When you save, OpenJam puts the score and your changes inside that same <code>.zip</code>.</p></div>
+
+<h2><span class="n">2</span>Open everything</h2>
+<p>On the start screen, click [[Modo Professor]], then [[Preparar música]].</p>
+{{img:professor|The [[Preparar música]] card is the first one in Teacher Mode.}}
+<p>Drag the tracks, the score and the lyrics into the window, in any order, or click each box at the top. In full screen, press <code>F11</code> first so you can drag. A folder of tracks can only be dragged in; to open by clicking, use the <code>.zip</code>.</p>
+<p>Wait for the message at the top. <b>High confidence</b> is the best case; with lower confidence, check more carefully.</p>
+
+<h2 class="new"><span class="n">3</span>Get to know the screen</h2>
+{{img:mapa|The whole screen. The numbers are explained below.}}
+<ol class="map">
+<li><b>The three files.</b> Green means it is loaded.</li>
+<li><b>The parts of the score.</b> Click a name to see and edit that part.</li>
+<li><b>The three modes</b> for making changes.</li>
+<li><b>Listen or stop</b> (space bar).</li>
+<li><b>The notes</b>, below the waveform of the recording. The yellow lines are the bars.</li>
+<li><b>Save</b> (<code>Ctrl+S</code>).</li>
+<li><b>Join parts</b> into one.</li></ol>
+
+<h2><span class="n">4</span>Check the links</h2>
+<p>The button under each part shows which track of the recording it is. If the guess is wrong or empty, click it and choose.</p>
+{{img:ligar|“Clean Guitar” in the score is the “Guitar 1” track.}}
+<p>This decides two things: which sound the score is compared with, and which track gets quieter when the student plays. Several parts can use the same track. The <b>+</b> links <b>one more</b> track to the part.</p>
+<p>Changed a link and the score is out of place? In [[Mover tudo]], click [[Encaixar sozinho]].</p>
+
+<h2><span class="n">5</span>Listen and fix</h2>
+<p>Turn on [[Som das notas]] and press space: the chosen part plays over the recording. If the two sound together, it is right. Check the <b>beginning</b>, the <b>middle</b> and the <b>end</b>. Click the ruler or the waveform to jump to that point.</p>
+<h3>The whole song is early or late</h3>
+<p>Use [[Mover tudo]]. The quickest way: stop where the first note of the part sounds and click [[Começa aqui]]. If the end is still off, stop where the last note sounds and click [[Termina aqui]]. You can also drag the score sideways.</p>
+{{img:mover|[[Mover tudo]] works on the score, the lyrics or both.}}
+<h3>Only one section is off</h3>
+<p>Use [[Ajustar trechos]]. First click a bar that is right before the problem and another one after it: they are pinned. Then drag the yellow line of the wrong bar to its sound.</p>
+<p>In the same mode you can drag a lyric line (the following ones move with it) or a note. The right edge changes where it ends.</p>
+<div class="tip"><p><b>Made a mistake? <code>Ctrl+Z</code>.</b> It undoes any step, one at a time. And your original score file is never changed.</p></div>
+
+<h2 class="new"><span class="n">6</span>When the recording differs from the score</h2>
+<h3>The recording skips a section</h3>
+<p>This is common in music videos and radio edits. OpenJam looks for the cut by itself and shows it in orange. Notes that the recording doesn't have are left out of the game.</p>
+{{img:trechos|A 6-bar cut and, in the lyrics, squeezed lines.}}
+<p>Listen around the cut. If it is in the wrong place, go to [[Ajustar trechos]], keep the cut in view and use [[◂ corte 1 compasso antes]] or [[corte 1 compasso depois ▸]].</p>
+<p>Lyrics made for the long version may have lines piled up at that point. The “Remove … squeezed lyric lines” button, in the same mode, deletes only those.</p>
+<h3>The recording is in another key or out of tune</h3>
+<p>The message at the top tells you, for example: <b>“recording key: +2 · A = 430 Hz”</b>. The number is how many semitones the recording is above (+) or below (−) the score.</p>
+<ul><li><b>Only the key is shown:</b> the frets are still right, but the student has to tune the instrument that many semitones above or below the tuning of the score.</li>
+<li><b>“A = … Hz” is shown:</b> the student's guitar will sound out of tune with the recording. Fix the audio.</li></ul>
+<p>OpenJam doesn't fix the audio yet. Do it in an editor such as Audacity 3, <b>before</b> separating the tracks:</p>
+<ol><li>Divide 440 by the A value. Example: 440 ÷ 430 = 1.023.</li>
+<li>Multiply by <b>0.944</b> for each semitone you want to go down, or by <b>1.059</b> for each one you want to go up. To bring the “+2” in the example to “+1”: 1.023 × 0.944 = <b>0.966</b>.</li>
+<li>In Audacity, select everything and open <i>Effect → Pitch and Tempo → Change Speed and Pitch</i>. Type the result in <i>Speed Multiplier</i>, apply it and export.</li>
+<li>Separate the tracks of this new file and start again from chapter 2.</li></ol>
+<div class="tip"><p><b>Which key should you aim for?</b> “0” leaves the recording in the tuning of the score itself. If the score asks for a guitar tuned a half step down and your students use standard tuning, aim for “+1”.</p></div>
+
+<h2><span class="n">7</span>Join parts</h2>
+<p>Many scores split the same guitarist into two parts, one clean and one with distortion. To let the student play it all as one guitar:</p>
+<ol><li>Click [[Juntar trilhas…]], below the list.</li><li>Select the parts.</li>
+<li>Choose which one to keep when they play at the same time. Usually it is the one with the melody or the solo.</li><li>Click [[Juntar]].</li></ol>
+{{img:juntar|Select both guitars and choose which one to keep where they overlap.}}
+{{img:juntada|The joined part. Blue is clean guitar; orange is distortion.}}
+<p>The <b>tone</b> comes from the score and stays marked on every note. If it is wrong, click the tag next to the part name before joining. If the separator also split the guitar into two tracks, each joined part keeps its own link.</p>
+{{img:jogo|In the game, the band at the top shows when to change tone.}}
+<p>To undo it later: [[Juntar trilhas…]], then [[Separar de novo]].</p>
+
+<h2><span class="n">8</span>Split a track between students</h2>
+<p>This lets two to four students sing or play the same track, each in turn.</p>
+<ol><li>Click the part, then the [[Dividir faixa]] mode.</li><li>Choose the number of parts.</li>
+<li>Click [[Revezar por frase]] or [[A cada 4 compassos]].</li>
+<li>To change a section, choose a student's part, then click or drag on the split lane at the bottom.</li></ol>
+{{img:dividir|Vocals split between two students, phrase by phrase.}}
+<p>The [[Todos]] button marks sections where everyone joins in. In the game, each part becomes its own voice with its own notes. The split is in time: it doesn't separate two sounds that are together in the same track.</p>
+
+<h2 class="new"><span class="n">9</span>Save and deliver</h2>
+<ol><li>Press <code>Ctrl+S</code> or [[Gravar]]. Everything goes inside the <code>.zip</code> with the tracks.</li>
+<li>Send that <code>.zip</code> to the student.</li>
+<li>The student puts the <code>.zip</code> in their music folder, without unzipping it:</li></ol>
+<table><tr><th>System</th><th>Folder</th></tr><tr><td>Windows</td><td><code>C:\Users\name\Music\OpenJam</code></td></tr>
+<tr><td>macOS and Linux</td><td><code>~/Music/OpenJam</code></td></tr></table>
+<p>If the folder doesn't exist, just create it. The song appears in the menu the next time OpenJam opens. If you worked with a <b>folder</b> instead of a <code>.zip</code>, compress it before sending.</p>
+<p>To change something later, open the same <code>.zip</code> in [[Preparar música]]: your changes are still there.</p>
+<div class="tip"><p>Recordings and scores are usually copyrighted. Don't publish the packages on open pages.</p></div>
+
+<h2 class="new"><span class="n">10</span>Before you send it</h2>
+<ul><li>I listened to the beginning, the middle and the end with the note sound on.</li><li>I listened around every cut.</li>
+<li>Each part is linked to the right track.</li><li>The student's guitar is in tune with the recording.</li><li>I saved and opened the song in OpenJam as a student.</li></ul>
+<h3>Common problems</h3>
+<table><tr><th>What happens</th><th>What to do</th></tr>
+<tr><td>It didn't align by itself</td><td>Check the links and click [[Encaixar sozinho]]. If that doesn't work, use [[Começa aqui]] and [[Termina aqui]].</td></tr>
+<tr><td>It starts right and drifts</td><td>[[Termina aqui]] on the last note. If only one section is off, [[Ajustar trechos]].</td></tr>
+<tr><td>It is right up to a point, then all wrong</td><td>The recording has an extra or a missing section. See chapter 6.</td></tr>
+<tr><td>The notes look right, but the student sounds out of tune</td><td>Check the key and the A value in the message at the top (chapter 6). They appear when the score is aligned.</td></tr>
+<tr><td>The guitar doesn't show string and fret</td><td>The score has no tablature. Look for Guitar Pro or MusicXML with tablature.</td></tr>
+<tr><td>The student can't see the song</td><td>Check the folder in chapter 9 and reopen OpenJam.</td></tr></table>
+<h3>Shortcuts</h3>
+<table><tr><th>Key</th><th>What it does</th></tr><tr><td>Space</td><td>play or stop</td></tr><tr><td>Mouse wheel · <code>Ctrl</code> + wheel</td><td>move through the song · zoom</td></tr>
+<tr><td><code>Z</code></td><td>see the whole song</td></tr><tr><td><code>TAB</code></td><td>next part</td></tr><tr><td><code>Ctrl+Z</code> · <code>Ctrl+S</code></td><td>undo · save</td></tr><tr><td><code>F1</code></td><td>all shortcuts</td></tr></table>

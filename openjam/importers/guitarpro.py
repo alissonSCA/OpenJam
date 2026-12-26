@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from ..model import Note, Song, Voice
+from .musicxml import tone_of
 
 
 # ------------------------------------------------------ representação intermediária
@@ -52,6 +53,7 @@ class _Track:
     kind: str                       # guitarra / baixo / voz / outro
     tuning: list[int]               # MIDI, da corda 1 (aguda) à mais grave
     events: list[_Ev] = field(default_factory=list)
+    program: Optional[int] = None   # instrumento General MIDI (0–127): diz o timbre da guitarra
 
 
 @dataclass
@@ -171,6 +173,10 @@ def _build_song(sc: _Score) -> Song:
             for a, b in zip(notes, notes[1:]):
                 if abs(b.start - a.start) < 1e-4:
                     b.scored = False
+        if tr.kind == "guitarra":
+            tone = tone_of(tr.name, None if tr.program is None else tr.program + 1)
+            for n in notes:
+                n.tone = tone
         voices.append(Voice(tr.name, notes, instrument=tr.kind,
                             tuning=tuple(sorted(tr.tuning)) if tr.kind in ("guitarra", "baixo")
                             and tr.tuning else None))
@@ -229,7 +235,7 @@ def _from_pyguitarpro(path: str) -> _Score:
     for t in gs.tracks:
         tuning = [s.value for s in t.strings]
         kind = _kind(t.name, t.channel.instrument, tuning, t.isPercussionTrack)
-        tr = _Track(t.name.strip() or f"Trilha {t.number}", kind, tuning)
+        tr = _Track(t.name.strip() or f"Trilha {t.number}", kind, tuning, program=t.channel.instrument)
         hammer_next: dict[int, bool] = {}
         for mi, m in enumerate(t.measures):
             h = m.header
@@ -404,7 +410,7 @@ def _from_gpif(xml: bytes) -> _Score:
                 except ValueError:
                     arts.append(-1)
         tuning = list(reversed(tuning_low_high))          # corda 1 = mais aguda
-        tr = _Track(name, kind, tuning)
+        tr = _Track(name, kind, tuning, program=int(prog) if prog and prog.strip().isdigit() else None)
         nstr = len(tuning)
         slide_next: dict[int, bool] = {}        # slide ligado: a próxima nota da corda é legato
         for bi, ids in enumerate(bar_ids):
