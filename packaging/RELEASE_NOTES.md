@@ -18,22 +18,22 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-- **Modo Professor.** Uma tela só para o professor, com o que ele usa na aula: preparar músicas
-  (faixas, partitura e letra num arquivo só), criar atividades sem escrever código, receber as
-  entregas, cuidar da turma, conferir o equipamento e ferramentas de aula (metrônomo, bases em
-  repetição e afinador). Abra pelo botão **Modo Professor** ou pelo atalho **OpenJam Professor**
-  (Windows e Linux). Dá para proteger com PIN.
-- **Treino de acordes (guitarra e teclado MIDI).** Acertar X acordes em até Y segundos: o próximo
-  só aparece quando o atual soa certo. O professor escolhe os acordes, a quantidade e o tempo, na
-  aula ou numa atividade para casa. No fim, o tempo médio de cada acorde mostra o que treinar mais.
-  *Reconhecimento novo, medido até aqui só com guitarra sintetizada: se um acorde certo não passar,
-  avise.* Use som limpo, sem distorção.
-- **Português, inglês e espanhol.** Troque em PT / EN / ES, no alto da tela (`F9`). Os acordes
-  aparecem em cifra (Cm, G7) nos três idiomas, e o README também está nos três.
-- **Tela cheia.** O programa abre em tela cheia; `F11` alterna com a janela e `ESC` volta ou fecha.
-- **Diagramas de acorde** mostram a pestana e os dedos certos (F, Bm…).
-- **Terminal em inglês.** As opções ganharam nomes em inglês (`--tuner`, `--import`…); os antigos em
-  português continuam valendo.
+**Preparar música ficou mais simples** (Modo Professor). Manual ilustrado em PDF:
+[português](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) · [English](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
+[español](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparar-canciones-es.pdf).
 
-**Professores:** uma atividade com treino de acordes só abre na versão 0.8.0 ou mais nova. Peça
-aos alunos que atualizem antes de mandar.
+- **Mover tudo de uma vez.** Arraste a partitura ou a letra inteira, ou pare na primeira nota e
+  clique em **Começa aqui**.
+- **Ligar trilha e faixa.** Diga que faixa da gravação é cada trilha da partitura ("isto é a voz").
+- **Dividir uma faixa** entre 2 a 4 alunos, e **juntar trilhas**: a guitarra limpa e a com distorção
+  viram uma só, com o timbre marcado na edição e no jogo.
+- **Encaixe automático melhor.** Percebe quando a gravação está em outro tom, fora do Lá 440 ou sem
+  um trecho da partitura, e avisa.
+- **MusicXML com tablatura** (como o do Songsterr): cordas, casas, bateria, timbre e partes da música.
+- **Letra:** um botão tira as linhas amontoadas de um trecho que a gravação não tem.
+
+O encaixe com tom diferente e cortes foi conferido com uma gravação real, sem as faixas separadas.
+Ouça sempre antes de mandar para os alunos.
+
+**Professores:** músicas preparadas nesta versão podem aparecer diferentes nas anteriores (trilhas
+juntadas ou divididas, tom). Peça aos alunos que atualizem para a 0.9.0.
