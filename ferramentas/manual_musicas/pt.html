@@ -11,11 +11,11 @@
 </ol>
 <p>Os números são os capítulos deste manual. Se a partitura combina com a gravação, bastam o 1, o 2, o 4, o 5 e o 9.</p>
 <div class="tip"><p><b>Duas palavras que este manual usa o tempo todo.</b> <b>Trilha</b> é uma parte da <i>partitura</i> (voz, guitarra 1, baixo). <b>Faixa</b> é um pedaço do <i>áudio</i> (o som só da voz, só da guitarra).</p></div>
-<p>Vale para as versões do OpenJam depois da 0.8.0.</p></section>
+<p>Vale para as versões do OpenJam depois da 0.9.0.</p></section>
 
 <h2 class="new"><span class="n">1</span>Reúna os arquivos</h2>
 <table><tr><th>Arquivo</th><th>O que é e onde conseguir</th></tr>
-<tr><td><b>Faixas</b><br>obrigatório</td><td>A gravação separada em voz, guitarra, baixo, bateria… Envie a música ao Moises (ou a outro separador), exporte <b>todas as faixas</b> e use o <code>.zip</code> ou a pasta, sem renomear nada.</td></tr>
+<tr><td><b>Faixas</b><br>obrigatório</td><td>A gravação separada em voz, guitarra, baixo, bateria… Envie a música ao Moises, exporte <b>todas as faixas</b> e use o <code>.zip</code> ou a pasta. Ou use só o MP3 da música: o próprio OpenJam separa (capítulo 2).</td></tr>
 <tr><td><b>Partitura</b><br>para o aluno ver as notas</td><td>Guitar Pro (<code>.gp3</code> a <code>.gp</code>), MusicXML (<code>.musicxml</code>, <code>.mxl</code>), MIDI ou MuseScore (<code>.mscz</code>). Para guitarra e baixo, prefira Guitar Pro ou MusicXML com tablatura: trazem corda, casa e timbre.</td></tr>
 <tr><td><b>Letra</b><br>opcional</td><td>Um <code>.lrc</code>. Se a partitura já traz a letra nas notas da voz, não precisa.</td></tr></table>
 <p><b>Escolha a mesma versão.</b> Ao vivo, acústica, videoclipe e álbum costumam ter durações, tons e trechos diferentes. Quanto mais perto a partitura estiver da gravação, menos trabalho você terá.</p>
@@ -26,6 +26,11 @@
 {{img:professor|O cartão [[Preparar música]] é o primeiro do Modo Professor.}}
 <p>Arraste as faixas, a partitura e a letra para a janela, em qualquer ordem, ou clique em cada quadro do alto. Em tela cheia, aperte <code>F11</code> para poder arrastar. Uma pasta de faixas só entra arrastada; pelo clique, use o <code>.zip</code>.</p>
 <p>Espere a mensagem do alto. <b>“Partitura encaixada (confiança alta)”</b> é o melhor caso; com confiança menor, confira com mais cuidado.</p>
+
+<h3>Só tenho o MP3</h3>
+<p>Arraste o MP3 (ou WAV, FLAC, OGG) no lugar das faixas e clique em [[Separar]]. O OpenJam cria um <code>.zip</code> ao lado da gravação e já o abre. Leva mais ou menos o tempo da música; dá para cancelar.</p>
+{{img:separar|A separação é feita no seu computador. Leia o aviso de licença antes.}}
+<p>Duas guitarras saem juntas numa faixa só. Se precisar delas separadas, use as faixas do Moises.</p>
 
 <h2 class="new"><span class="n">3</span>Conheça a tela</h2>
 {{img:mapa|A tela inteira. Os números estão explicados abaixo.}}
@@ -62,14 +67,13 @@
 <p>Uma letra feita para a versão longa pode ter linhas amontoadas nesse ponto. O botão “Tirar … linhas espremidas da letra”, no mesmo modo, apaga só essas.</p>
 <h3>A gravação está em outro tom ou desafinada</h3>
 <p>A mensagem do alto avisa, por exemplo: <b>“tom da gravação: +2 · Lá = 430 Hz”</b>. O número diz quantos semitons a gravação está acima (+) ou abaixo (−) da partitura.</p>
-<ul><li><b>Só o tom aparece:</b> as casas continuam certas, mas o aluno precisa afinar o instrumento esses semitons acima ou abaixo da afinação da partitura.</li>
-<li><b>Aparece “Lá = … Hz”:</b> a guitarra do aluno vai soar desafinada junto com a gravação. Corrija o áudio.</li></ul>
-<p>O OpenJam ainda não corrige o áudio. Faça isso num editor como o Audacity 3, <b>antes</b> de separar as faixas:</p>
-<ol><li>Divida 440 pelo valor do Lá. Exemplo: 440 ÷ 430 = 1,023.</li>
-<li>Multiplique por <b>0,944</b> para cada semitom que quiser descer, ou por <b>1,059</b> para cada um que quiser subir. Para levar o “+2” do exemplo a “+1”: 1,023 × 0,944 = <b>0,966</b>.</li>
-<li>No Audacity, selecione tudo e abra <i>Effect → Pitch and Tempo → Change Speed and Pitch</i>. Escreva o resultado em <i>Speed Multiplier</i>, aplique e exporte.</li>
-<li>Separe as faixas desse novo arquivo e comece de novo no capítulo 2.</li></ol>
-<div class="tip"><p><b>Que tom buscar?</b> “0” deixa a gravação na afinação da própria partitura. Se a partitura pede guitarra meio tom abaixo e seus alunos usam a afinação padrão, busque “+1”.</p></div>
+<p>Se aparecer só o tom, as casas continuam certas, mas o aluno precisa afinar o instrumento diferente da partitura. Se aparecer “Lá = … Hz”, a guitarra dele vai soar desafinada junto com a gravação. Os dois casos têm o mesmo conserto:</p>
+<ol><li>Clique em [[Tom e afinação…]], embaixo da lista de trilhas.</li>
+<li>Confira a coluna da direita. O OpenJam já sugere o tom que deixa a guitarra do aluno na afinação padrão, quando ele está perto. Os botões − e + mudam o tom.</li>
+<li>Escolha o andamento. [[Muda junto]] não perde qualidade e é o certo para uma gravação acelerada ou lenta. [[Fica igual]] serve para mudar o tom para um cantor.</li>
+<li>Clique em [[Aplicar]].</li></ol>
+{{img:afinar|A gravação estava lenta: afinação e andamento voltam juntos ao normal.}}
+<p>O resultado vai para um arquivo novo, com “(afinada)” no nome, e já fica gravado com os seus ajustes. O original não muda.</p>
 
 <h2><span class="n">7</span>Junte trilhas</h2>
 <p>Muitas partituras separam o mesmo guitarrista em duas trilhas, uma limpa e outra com distorção. Para o aluno tocar tudo como uma guitarra só:</p>
@@ -89,7 +93,7 @@
 {{img:dividir|Uma voz dividida entre dois alunos, frase a frase.}}
 <p>O botão [[Todos]] marca os trechos em que todos participam. No jogo, cada parte vira uma voz própria, com as suas notas. A divisão é no tempo: ela não separa dois sons que estão juntos na mesma faixa.</p>
 
-<h2 class="new"><span class="n">9</span>Grave e entregue</h2>
+<h2><span class="n">9</span>Grave e entregue</h2>
 <ol><li>Aperte <code>Ctrl+S</code> ou [[Gravar]]. Tudo vai para dentro do <code>.zip</code> das faixas.</li>
 <li>Mande esse <code>.zip</code> para o aluno.</li>
 <li>O aluno põe o <code>.zip</code> na pasta de músicas dele, sem descompactar:</li></ol>
@@ -107,7 +111,7 @@
 <tr><td>Não encaixou sozinho</td><td>Confira as ligações e clique em [[Encaixar sozinho]]. Se não resolver, use [[Começa aqui]] e [[Termina aqui]].</td></tr>
 <tr><td>Começa certo e vai atrasando</td><td>[[Termina aqui]] na última nota. Se só um pedaço escapa, [[Ajustar trechos]].</td></tr>
 <tr><td>Fica certo até um ponto e depois erra tudo</td><td>A gravação tem um trecho a mais ou a menos. Veja o capítulo 6.</td></tr>
-<tr><td>As notas parecem certas, mas o aluno soa desafinado</td><td>Veja o tom e o Lá na mensagem do alto (capítulo 6). Eles aparecem ao encaixar.</td></tr>
+<tr><td>As notas parecem certas, mas o aluno soa desafinado</td><td>Abra [[Tom e afinação…]] (capítulo 6).</td></tr>
 <tr><td>A guitarra não mostra corda e casa</td><td>A partitura não tem tablatura. Procure em Guitar Pro ou MusicXML com tablatura.</td></tr>
 <tr><td>A música não aparece para o aluno</td><td>Confira a pasta do capítulo 9 e reabra o OpenJam.</td></tr></table>
 <h3>Atalhos</h3>

@@ -222,9 +222,26 @@ def screens(lang):
     t.fit_all()
     pic("dividir", crop=(t.X0 - 8, 122, W - t.X0 - 4, 560))
     P.save()
-    t.close() if hasattr(t, "close") else None
+    package = P.stems_path
 
-    song = load_song(P.stems_path)
+    # a mesma música, gravada devagar (Lá = 430 Hz)
+    from openjam import afinacao, separacao
+    slow = os.path.join(TMP, lang, "430")
+    os.makedirs(slow)
+    for st in P.stems:
+        x, sr = sf.read(st.path, always_2d=True, dtype="float32")
+        sf.write(os.path.join(slow, os.path.basename(st.path)), afinacao.varispeed(x, 430 / 440), sr)
+    separacao.model_path = lambda: None
+    t = Tool([slow, os.path.join(TMP, lang, SONG[lang] + ".musicxml")], headless=True, audio=False, size=(W, H), embedded=True)
+    t.wait()
+    t.press("afinar")
+    t.wait()
+    pic("afinar", crop=(W // 2 - 346, H // 2 - 206, 692, 412))
+    t.tuning = None
+    t.splitting = {"path": SONG[lang] + ".mp3"}
+    pic("separar", crop=(W // 2 - 346, H // 2 - 192, 692, 384))
+
+    song = load_song(package)
     a = App(song, FileInput(np.zeros(44100, np.float32), 44100), engine=AudioEngine(44100, "null"), instrument="guitarra",
             voice=next(i for i, v in enumerate(song.voices) if v.instrument == "guitarra"))
     a.init_display(headless=True)
@@ -289,7 +306,7 @@ def build(lang):
             with open(pics[name], "rb") as f:
                 data = base64.b64encode(f.read()).decode()
             alt = html.escape(re.sub(r"\[\[|\]\]", "", cap), quote=True)
-            return (f'<figure class="{"s" if name == "ligar" else "m" if name in ("juntar", "professor") else "" if name == "mapa" else "l"}"><img alt="{alt}" src="data:image/png;base64,{data}">'
+            return (f'<figure class="{"s" if name == "ligar" else "m" if name in ("juntar", "professor", "afinar", "separar") else "" if name == "mapa" else "l"}"><img alt="{alt}" src="data:image/png;base64,{data}">'
                     f'<figcaption>{cap}</figcaption></figure>')
         text = re.sub(r"\{\{img:([^}]+)\}\}", picture, text)
         text = re.sub(r"\[\[([^\]]+)\]\]", label, text)

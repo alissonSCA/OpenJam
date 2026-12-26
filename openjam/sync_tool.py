@@ -32,6 +32,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 import numpy as np  # noqa: E402
 
+from . import afinacao, separacao  # noqa: E402
 from . import sincronia as S  # noqa: E402
 from .model import TONES  # noqa: E402
 from .i18n import TDict, TList, TRows, decimal_mark, tt  # noqa: E402
@@ -68,8 +69,8 @@ STEP_TITLES = TList([
     "Divida, se quiser, e grave",
 ])
 STEPS = TList([
-    "As faixas do Moises, a partitura (MusicXML, Guitar Pro, MIDI) e a letra (.lrc). Podem vir "
-    "juntos e em qualquer ordem.",
+    "As faixas (ou um MP3, para separar aqui), a partitura (MusicXML, Guitar Pro, MIDI) e a letra "
+    "(.lrc). Em qualquer ordem.",
     "À esquerda, cada trilha da partitura mostra que faixa ela é: voz, guitarra 1, baixo… Clique "
     "para trocar.",
     "Se a partitura começar antes ou depois, arraste-a inteira ou use Começa aqui.",
@@ -199,6 +200,11 @@ class Tool:
         self.what = "partitura"     # o que "mover tudo" move: "partitura" | "letra" | "ambas"
         self.menu: int | None = None    # trilha cuja lista de faixas está aberta
         self.joining: dict | None = None    # janela "juntar trilhas": {"ids": [...], "prefer": trilha}
+        self.splitting: dict | None = None  # janela "separar a gravação": {"path": …}
+        self.tuning: dict | None = None     # janela "tom e afinação": {"steps": tom, "keep": manter andamento}
+        self.frac: float | None = None      # andamento de uma tarefa longa (0 a 1); None = sem barra
+        self.cancel = threading.Event()
+        self.wait_note = ""                 # aviso que espera o encaixe terminar
         self.help_on = False
         self.scroll = 0             # lista de trilhas
         self.paint_preview = None
@@ -239,14 +245,16 @@ class Tool:
         self.busy = tt("Trabalhando…")
         threading.Thread(target=work, daemon=True).start()
 
-    def progress(self, text: str):
-        self.busy = text
+    def progress(self, text: str, frac: float | None = None):
+        self.busy, self.frac = text, frac
 
     def poll(self):
         while self._done:
             done, res, err = self._done.pop(0)
-            self.busy = None
-            if err is not None:
+            self.busy = self.frac = None
+            if isinstance(err, separacao.Cancelled):
+                self.notify(tt("Cancelado. Nada foi alterado."), MUTED, 5)
+            elif err is not None:
                 self.notify(tt("Erro: {0}", err), BAD, 12)
                 import traceback
                 traceback.print_exception(err)
@@ -264,6 +272,12 @@ class Tool:
         order = {"faixas": 0, "partitura": 1, "letra": 2}
         paths = sorted(paths, key=lambda p: order.get(S.classify(p), 9))
         P = self.P
+        whole = [p for p in paths if S.classify(p) == "gravação"]
+        if whole:                              # a música inteira: oferece separar (e abre o resto agora)
+            self.splitting = {"path": whole[0]}
+            paths = [p for p in paths if p not in whole]
+            if not paths:
+                return
 
         def job():
             kinds = []
@@ -286,7 +300,51 @@ class Tool:
                 self._pick_voice()
             self.guide_key = None
             self._summary(report)
+            if self.wait_note:
+                self.msg, self.wait_note = f"{self.wait_note} {self.msg}" if report else self.wait_note, ""
         self.run_bg(job, done)
+
+    # ---------------------------------------------- separar e afinar a gravação
+    def start_splitting(self):
+        path, self.splitting = self.splitting["path"], None
+        self.cancel.clear()
+        self.engine.pause()
+
+        def done(z):
+            self.wait_note = tt("Faixas guardadas em “{0}”, ao lado da gravação.", os.path.basename(z))
+            self.add_paths([z])
+        self.run_bg(lambda: separacao.separate_to_zip(path, self.progress, self.cancel.is_set), done)
+
+    def _guitar(self) -> int | None:
+        """A trilha de cordas que decide a afinação: a escolhida, ou a 1ª guitarra."""
+        P = self.P
+        if not P.score:
+            return None
+        ok = [i for i, v in enumerate(P.score.voices) if v.instrument == "guitarra" and
+              afinacao.tuning_offset(v.tuning) is not None]
+        return self.voice if self.voice in ok else ok[0] if ok else None
+
+    def open_tuning(self):
+        def done(res):
+            t, bpm = res
+            P, g = self.P, self._guitar()
+            steps = 0
+            if g is not None:                  # a guitarra do aluno na afinação padrão, se for perto
+                k = -(afinacao.tuning_offset(P.score.voices[g].tuning) + P.transpose)
+                steps = k if abs(k - t) <= 2.5 else 0
+            self.tuning = {"t": t, "bpm": bpm, "steps": steps, "keep": abs(steps - t) > 1}
+        self.engine.pause()
+        self.run_bg(lambda: (self.progress(tt("Medindo a afinação…")), (self.P.tuning(), self.P.bpm()))[1], done)
+
+    def apply_tuning(self):
+        J, self.tuning, P = self.tuning, None, self.P
+
+        def done(z):
+            self._load_audio()
+            self.map_changed()
+            self._fix_brush()
+            self.notify(tt("Pronto e gravado em “{0}”. O original não mudou.", os.path.basename(z)), GOOD, 12)
+        self.run_bg(lambda: P.retune(J["steps"], J["keep"], self.progress), done)
 
     def _align(self):
         """Encaixe automático; se não der, a partitura fica solta para arrastar à mão."""
@@ -308,7 +366,7 @@ class Tool:
                 if r.transpose:
                     parts.append(tt("tom da gravação: {0:+d}", r.transpose))
                 if abs(r.tuning) >= 0.15:
-                    parts.append(tt("Lá = {0:.0f} Hz", 440 * 2 ** (r.tuning / 12)))
+                    parts.append(tt("Lá = {0:.0f} Hz: use Tom e afinação…", 440 * 2 ** (r.tuning / 12)))
                 cuts = self.P.cuts()
                 if r.lost > 1:
                     parts.append(tt("a gravação pula {0:.0f} s da partitura", r.lost))
@@ -525,6 +583,7 @@ class Tool:
         L = self.lanes()
         if not self.P.stems and not self.busy:
             self._draw_steps()
+            self._draw_dialogs()
             return
         for name, r in L.items():
             pg.draw.rect(s, PANEL, r, border_radius=4)
@@ -548,14 +607,119 @@ class Tool:
             self._draw_join()
         if self.help_on:
             self._draw_help()
+        self._draw_dialogs()
+
+    def _draw_dialogs(self):
+        """O que aparece por cima de tudo, com ou sem faixas abertas."""
+        pg, s = self.pg, self.screen
+        if self.splitting is not None and not self.busy:
+            self._draw_splitting()
+        if self.tuning is not None and not self.busy:
+            self._draw_tuning()
         if self.busy:
-            box = pg.Rect(0, 0, 520, 70)
+            long = self.frac is not None
+            box = pg.Rect(0, 0, 560 if long else 520, 150 if long else 70)
             box.center = (self.W // 2, self.H // 2)
             pg.draw.rect(s, PANEL_HI, box, border_radius=8)
             pg.draw.rect(s, JAM, box, 2, border_radius=8)
             dots = "." * (int(time.time() * 3) % 4)
-            t = self.mid.render(self.busy.rstrip("…") + dots, True, TEXT)
-            s.blit(t, t.get_rect(center=box.center))
+            txt = self.busy.rstrip("…") + dots
+            f = self.mid if self.mid.size(txt)[0] < box.width - 30 else self.font
+            t = f.render(ui.fit(txt, f, box.width - 24), True, TEXT)
+            s.blit(t, t.get_rect(center=(box.centerx, box.y + 35)))
+            if long:                               # barra e Cancelar
+                self.hits.clear()
+                bar = pg.Rect(box.x + 24, box.y + 64, box.width - 48, 12)
+                pg.draw.rect(s, GRID, bar, border_radius=6)
+                pg.draw.rect(s, JAM, (bar.x, bar.y, max(12, bar.width * min(1.0, self.frac)), 12), border_radius=6)
+                lab = tt("Cancelar")
+                w = ui.button_width(lab, "ESC", 14)
+                ui.button(s, self.hits, (box.centerx - w // 2, box.bottom - 48, w, 34), lab, "cancela", "ESC", size=14)
+
+    def _panel(self, w, h, title, close):
+        pg, s = self.pg, self.screen
+        self.hits.clear()
+        self.hits.add((0, 0, self.W, self.H), close)
+        box = pg.Rect(0, 0, w, h)
+        box.center = (self.W // 2, self.H // 2)
+        self.hits.add(box, "nada")
+        pg.draw.rect(s, (24, 27, 38), box, border_radius=14)
+        pg.draw.rect(s, JAM, box, 1, border_radius=14)
+        ui.text(s, title, (box.x + 24, box.y + 16), 22, bold=True)
+        return box, box.x + 24, box.y + 54
+
+    def _draw_splitting(self):
+        """Janela "separar a gravação": o que vai acontecer, quanto demora e a licença do modelo."""
+        s = self.screen
+        have = separacao.model_path() is not None
+        box, x, y = self._panel(680, 372, tt("Separar a gravação em faixas"), "fecha_separar")
+        w = box.width - 48
+        ui.text(s, os.path.basename(self.splitting["path"]), (x, y), 15, JAM, width=w)
+        y = ui.paragraph(s, tt("Voz, bateria, baixo, guitarra, piano e o resto, no seu próprio computador. A gravação "
+                               "não é enviada a lugar nenhum nem alterada. Leva mais ou menos o tempo da música e usa "
+                               "uns 2,5 GB de memória."), (x, y + 30), w, 15, TEXT)
+        if not have:
+            y = ui.paragraph(s, tt("Na primeira vez, baixa o separador (116 MB)."), (x, y + 8), w, 15, TEXT)
+        y = ui.paragraph(s, tt("Separador: Demucs v4, de Alexandre Défossez e colegas (Meta AI). O programa é livre (MIT), "
+                               "mas o autor já escreveu que o modelo treinado é só para fins científicos. Não o use em "
+                               "trabalho comercial sem conferir essa licença."), (x, y + 12), w, 13, WARN)
+        ui.paragraph(s, tt("Duas guitarras saem juntas numa faixa só. Já tem as faixas do Moises? Use-as: arraste o .zip."),
+                     (x, y + 10), w, 13)
+        lab = tt("Baixar e separar") if not have else tt("Separar")
+        bw = ui.button_width(lab)
+        ui.button(s, self.hits, (box.right - 24 - bw, box.bottom - 54, bw, 38), lab, "separa_ok", primary=True)
+        lab = tt("Cancelar")
+        ui.button(s, self.hits, (x, box.bottom - 54, ui.button_width(lab), 38), lab, "fecha_separar")
+
+    def _draw_tuning(self):
+        """Janela "tom e afinação": como está, como fica, e se o andamento muda junto."""
+        s, J, P = self.screen, self.tuning, self.P
+        box, x, y = self._panel(680, 400, tt("Tom e afinação da gravação"), "fecha_afinar")
+        semis = J["steps"] - J["t"]
+        k = 1.0 if J["keep"] else afinacao.speed_of(semis)
+        g = self._guitar() if P.auto is not None else None
+        cols = (x + 170, x + 400)
+        for c, t in zip(cols, (tt("agora"), tt("como fica"))):
+            ui.text(s, t, (c, y), 13, MUTED)
+        rows = [(tt("Afinação"), tt("Lá = {0:.0f} Hz", 440 * 2 ** (J["t"] / 12)), tt("Lá = {0:.0f} Hz", 440))]
+        if J["bpm"]:
+            rows.append((tt("Andamento"), f"{J['bpm']:.0f} bpm", f"{J['bpm'] * k:.0f} bpm"))
+        if g is not None:
+            o = afinacao.tuning_offset(P.score.voices[g].tuning) + P.transpose
+            now = afinacao.tuning_name(o) if abs(J["t"]) < 0.15 else tt("entre duas afinações")
+            rows.append((tt("Guitarra do aluno"), now, afinacao.tuning_name(o + J["steps"])))
+        y += 22
+        for name, a, b in rows:
+            ui.text(s, name, (x, y), 15, MUTED)
+            ui.text(s, a, (cols[0], y), 15, width=220)
+            ui.text(s, b, (cols[1], y), 15, GOOD, bold=True, width=box.right - cols[1] - 20)
+            y += 26
+        y = box.y + 178
+        ui.text(s, tt("Tom"), (x, y + 6), 15, MUTED)
+        ui.button(s, self.hits, (cols[0], y, 40, 32), "−", ("tom", -1), size=18, enabled=J["steps"] > -7)
+        ui.text(s, f"{semis:+.1f}".replace(".", decimal_mark()).replace("-", "−"), (cols[0] + 84, y + 5), 18, bold=True,
+                align="center")
+        ui.button(s, self.hits, (cols[0] + 128, y, 40, 32), "+", ("tom", 1), size=18, enabled=J["steps"] < 7)
+        ui.text(s, tt("semitons em relação ao som de agora"), (cols[0] + 180, y + 8), 13, MUTED,
+                width=box.right - cols[0] - 200)
+        y += 46
+        ui.text(s, tt("Andamento"), (x, y + 6), 15, MUTED)
+        x1 = cols[0]
+        for keep, lab in ((False, tt("Muda junto")), (True, tt("Fica igual"))):
+            w = ui.font(14, True).size(lab)[0] + 28
+            ui.button(s, self.hits, (x1, y, w, 32), lab, ("andamento", keep), on=J["keep"] == keep, size=14)
+            x1 += w + 8
+        ui.paragraph(s, tt("Só o tom muda, e a bateria não é mexida. Em mais de 3 semitons a voz fica artificial.")
+                     if J["keep"] else tt("Como numa fita: o som não perde nada. É o conserto certo para uma gravação "
+                                          "acelerada ou lenta."), (x, y + 42), box.width - 48, 13, MUTED)
+        ui.paragraph(s, tt("Cria uma cópia ao lado, com os seus ajustes. O original não muda."), (x, box.bottom - 84),
+                     box.width - 48, 13, MUTED)
+        lab = tt("Aplicar")
+        bw = ui.button_width(lab)
+        ui.button(s, self.hits, (box.right - 24 - bw, box.bottom - 54, bw, 38), lab, "afina_ok", primary=True,
+                  enabled=abs(semis) > 0.02)
+        lab = tt("Cancelar")
+        ui.button(s, self.hits, (x, box.bottom - 54, ui.button_width(lab), 38), lab, "fecha_afinar")
 
     def _draw_slots(self):
         pg, s, P = self.pg, self.screen, self.P
@@ -575,7 +739,7 @@ class Tool:
             x -= 10
         w = (self.W - 40 - 20) // 3
         items = [
-            ("faixas", tt("Faixas"), P.title if P.stems else "", tt("zip ou pasta do Moises")),
+            ("faixas", tt("Faixas"), P.title if P.stems else "", tt("zip ou pasta das faixas, ou um MP3")),
             ("partitura", tt("Partitura"), os.path.basename(P.score_path or ""),
              tt(".gp5 .gpx .gp .mid .musicxml .mxl .mscz")),
             ("letra", tt("Letra"), os.path.basename(P.lyrics_src or "") or
@@ -710,6 +874,9 @@ class Tool:
     def _draw_tracks(self):
         pg, s, P = self.pg, self.screen, self.P
         box = pg.Rect(20, 122, self.X0 - 34, self.H - 122 - 40)
+        if P.stems:
+            box.height -= 36
+            ui.button(s, self.hits, (20, box.bottom + 6, box.width, 30), tt("Tom e afinação…"), "afinar", size=13)
         if P.score and len(P.score.voices) > 1:
             box.height -= 36
             ui.button(s, self.hits, (20, box.bottom + 6, box.width, 30), tt("Juntar trilhas…"), "juntar", size=13)
@@ -1144,6 +1311,14 @@ class Tool:
     def key(self, k, mod):
         pg, P = self.pg, self.P
         ctrl, shift = mod & pg.KMOD_CTRL, mod & pg.KMOD_SHIFT
+        if self.busy and self.frac is not None:
+            if k == pg.K_ESCAPE:
+                self.cancel.set()
+            return
+        if self.splitting is not None or self.tuning is not None:
+            if k == pg.K_ESCAPE:
+                self.splitting = self.tuning = None
+            return
         if self.help_on:                      # qualquer tecla fecha a lista de atalhos
             self.help_on = False
         elif k == pg.K_F1:
@@ -1252,6 +1427,23 @@ class Tool:
             self.menu = None
         elif kind == "ligar":
             self.menu = None if self.menu == v else v
+        elif kind == "cancela":
+            self.cancel.set()
+            self.busy = tt("Cancelando…")
+        elif kind == "fecha_separar":
+            self.splitting = None
+        elif kind == "separa_ok":
+            self.start_splitting()
+        elif kind == "afinar":
+            self.open_tuning()
+        elif kind == "fecha_afinar":
+            self.tuning = None
+        elif kind == "tom":
+            self.tuning["steps"] = max(-7, min(7, self.tuning["steps"] + v))
+        elif kind == "andamento":
+            self.tuning["keep"] = v
+        elif kind == "afina_ok":
+            self.apply_tuning()
         elif kind == "fecha_juntar":
             self.joining = None
         elif kind == "nada":
@@ -1429,8 +1621,8 @@ class Tool:
                                              + tt(". Pode abrir a música no OpenJam."), GOOD, 12))
 
     def browse(self, slot: str):
-        exts = {"faixas": (".zip",), "partitura": S.SCORE_EXTS, "letra": S.LYRIC_EXTS}[slot]
-        title = {"faixas": tt("Faixas (zip do Moises)"), "partitura": tt("Partitura"),
+        exts = {"faixas": (".zip",) + S.AUDIO_IN, "partitura": S.SCORE_EXTS, "letra": S.LYRIC_EXTS}[slot]
+        title = {"faixas": tt("Faixas (.zip) ou a música (.mp3)"), "partitura": tt("Partitura"),
                  "letra": tt("Letra sincronizada")}[slot]
         start = os.path.dirname(self.P.stems_path or "") or os.path.expanduser("~/Downloads")
         if not os.path.isdir(start):

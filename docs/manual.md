@@ -651,6 +651,11 @@ criação interativa) e as telas de perfis e de atividade.
 
 ## Créditos
 
+Separação de faixas: [Demucs v4](https://github.com/adefossez/demucs), de Simon Rouard, Francisco Massa e
+Alexandre Défossez (código MIT; modelo baixado à parte, com licença própria), pelo
+[ONNX Runtime](https://onnxruntime.ai) (MIT). Mudança de tom:
+[Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT).
+
 A música demo ("Ode à Alegria", Beethoven) é de domínio público.
 Os ícones de instrumentos dos avatares são do [Noto Emoji](https://github.com/googlefonts/noto-emoji)
 (Google, Apache 2.0) — ver `openjam/assets/avatar/noto/NOTICE.md`.

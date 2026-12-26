@@ -35,6 +35,9 @@ atividade, um PDF ou uma partitura abrem no editor.
 - **Juntar trilhas…** (embaixo da lista): transforma a guitarra limpa e a distorcida numa trilha só, com o
   timbre de cada nota marcado na edição e no jogo.
 
+- **Tom e afinação…** (embaixo da lista): leva a gravação para o Lá 440 e para o tom que quiser, numa cópia.
+- **Só tem o MP3?** Arraste-o no lugar das faixas: o OpenJam [separa](../ferramentas/README.md#separar-a-gravação-aqui-mesmo).
+
 Manual ilustrado em PDF: [português](preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) ·
 [English](preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
 [español](preparar-musicas/OpenJam-Preparar-canciones-es.pdf). Mudou a tela? `python
@@ -110,6 +113,8 @@ ficar sem tradução. `python tests/render_telas.py PASTA` gera as capturas nos 
 ```
 teacher.py          tela inicial, PIN, Entregas, Minha turma, Equipamento
 activity_editor.py  editor visual de atividades (grava com activities.pack)
+separacao.py        separar a gravação em faixas (Demucs v4, ONNX Runtime)
+afinacao.py         mudar tom e andamento de uma gravação
 sync_tool.py        Preparar música (antes em ferramentas/sincronizar.py)
 mic_test.py         teste do microfone
 classroom.py        metrônomo e bases (AudioEngine.loop: repetição sem emenda)

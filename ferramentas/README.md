@@ -63,14 +63,29 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
    Um `.lrc` solto ao lado do zip vai para `~/.cache/openjam/letras_removidas`, para não passar na frente
    da letra do zip.
 
+### Separar a gravação aqui mesmo
+
+Arraste um MP3 (ou WAV, FLAC, OGG) no lugar das faixas. O OpenJam separa em voz, bateria, baixo, guitarra,
+piano e o resto, no próprio computador, e guarda um zip ao lado. Usa o
+[Demucs v4](https://github.com/adefossez/demucs) de seis faixas pelo ONNX Runtime: sem placa de vídeo, em
+Windows, macOS e Linux. Medido em 2 núcleos: 4 min 20 s para uma música de 4 min 48 s, com 2,3 GB de memória.
+
+- O modelo (116 MB) é baixado na primeira vez e conferido pelo SHA-256. Ele **não** faz parte do OpenJam.
+- **Licença:** o código do Demucs é MIT, mas o autor já escreveu que os pesos treinados são só para fins
+  científicos. Confira antes de usar em trabalho comercial.
+- Duas guitarras saem numa faixa só, e o piano é o ponto fraco do modelo. Instrumento que a música não tem
+  não vira faixa.
+
 ### Quando a gravação não é igual à partitura
 
 O encaixe automático percebe três casos e avisa na mensagem do alto:
 
 - **Tom diferente** ("tom da gravação: +2"): a partitura sobe ou desce para o tom da gravação. As casas da
   tablatura não mudam; muda a afinação que o instrumento precisa ter.
-- **Afinação fora do Lá 440** ("Lá = 430 Hz"): entra na comparação, mas o áudio **não** é alterado. Com meio
-  semitom de diferença a guitarra do aluno soa desafinada: corrija o áudio antes de separar as faixas.
+- **Afinação fora do Lá 440** ("Lá = 430 Hz"): a guitarra do aluno soaria desafinada. **Tom e afinação…**,
+  embaixo da lista de trilhas, corrige todas as faixas de uma vez, numa cópia. Com o andamento mudando
+  junto, o som não perde nada (é o conserto de um vídeo acelerado); com o andamento igual, serve para
+  mudar o tom para um cantor.
 - **Trecho que a gravação não tem** (videoclipe, versão de rádio): aparece como uma linha **corte: N
   compassos**, e as notas dele não entram no jogo. Em **Ajustar trechos**, os botões **◂ corte** e **corte ▸**
   mudam o lugar, um compasso por vez.

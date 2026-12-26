@@ -12,7 +12,7 @@ import os
 import re
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 ICON = os.path.join(ROOT, "openjam", "assets", "icon.png")   # o PyInstaller converte (Pillow)
@@ -27,6 +27,7 @@ datas = [
 ]
 datas += collect_data_files("dicebear_styles")
 datas += collect_data_files("dicebear")
+datas += collect_data_files("certifi")
 
 binaries = []
 if sys.platform.startswith("linux"):
@@ -43,8 +44,11 @@ if sys.platform.startswith("linux"):
     else:
         raise SystemExit(f"Não achei o arquivo de {name}")
 
+binaries += collect_dynamic_libs("onnxruntime")      # separar faixas
+
 hiddenimports = collect_submodules("openjam") + [
     "tkinter", "tkinter.filedialog", "guitarpro", "yaml", "mido",
+    "python_stretch", "python_stretch.Signalsmith", "certifi",
 ]
 
 a = Analysis(

@@ -9,3 +9,6 @@ tomli>=2.0; python_version < "3.11"
 dicebear-core>=11.2    # traços de avatar do DiceBear (Open Peeps, Adventurer, Micah)
 dicebear-styles>=11.2
 resvg-py>=0.5          # desenha o SVG dos avatares (wheel pronta, sem bibliotecas do sistema)
+python-stretch>=0.3    # mudar o tom sem mudar o andamento (Signalsmith, MIT)
+onnxruntime>=1.17      # separar a gravação em faixas (o modelo é baixado à parte)
+certifi                # baixar o modelo com conexão segura no programa instalado

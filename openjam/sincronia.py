@@ -46,6 +46,7 @@ from .i18n import decimal_mark, tt
 SR = 22050
 SCORE_EXTS = (".gp3", ".gp4", ".gp5", ".gpx", ".gp", ".mid", ".midi", ".musicxml",
               ".xml", ".mxl", ".mscz", ".mscx")
+AUDIO_IN = (".mp3", ".wav", ".flac", ".ogg", ".opus", ".aif", ".aiff", ".m4a", ".mp4", ".wma", ".aac")
 LYRIC_EXTS = (".lrc", ".yaml", ".yml", ".json")
 STEM_EXTS = (".zip",)
 
@@ -760,15 +761,26 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
     steady = False
     if use_beats and (matched < 0.6 or cost > 0.55):
         # música que repete os acordes, mixagem ou vídeo cortado: poucos trechos, e longos
-        alt = [(i, j) for i, j, st in _solid_runs(long_runs(blocks), s_grid, 6.0, 8) if act_s[i] > 0.2]
-        m2 = len({i for i, _ in alt}) / max(1, min(int(active.sum()), len(a_grid)))
+        # faixa por faixa e com tudo somado: onde só um instrumento toca, a soma acerta mais
+        tries = [blocks]
+        if len(blocks) > 1:
+            t, Cg, db = chroma(mix(sorted({j for g in groups for j in g.stems})), 60.0, 2000.0, tuning=tuning)
+            Fs, As = score_cells([n for ns in notes_by_group for n in ns], se)
+            tries.append([(np.roll(Fs, shift, axis=1), As, *audio_cells(t, Cg, db, ae))])
+        top = max(1, min(int(active.sum()), len(a_grid)))
+        m2, alt = -1.0, []
+        for bs in tries:
+            runs = [(i, j) for i, j, st in _solid_runs(long_runs(bs), s_grid, 6.0, 8) if act_s[i] > 0.2]
+            m = len({i for i, _ in runs}) / top
+            if m > m2 + 0.02:
+                m2, alt, used = m, runs, bs
         if m2 > matched + 0.1:
             steady, matched = True, m2
             keep = {i: j for i, j in alt}               # um tempo da gravação para cada um
             ii = np.array(sorted(keep), int)
             jj = np.array([keep[i] for i in ii], int)
-            F = sum(As[ii] * (1 - np.sum(_center(Fs)[ii] * _center(Fa)[jj], axis=1)) for Fs, As, Fa, _ in blocks)
-            cost = float(np.mean(F)) / len(blocks) * 0.8
+            F = sum(As[ii] * (1 - np.sum(_center(Fs)[ii] * _center(Fa)[jj], axis=1)) for Fs, As, Fa, _ in used)
+            cost = float(np.mean(F)) / len(used) * 0.8
     # cada célula casada dá dois pontos: o começo e (quase) o fim. O fim importa onde o
     # caminho pula um trecho: sem ele, as notas do último tempo antes do pulo seriam
     # esticadas por cima do trecho pulado
@@ -1299,6 +1311,8 @@ def classify(path: str) -> str:
         return "partitura"
     if p.endswith(LYRIC_EXTS):
         return "letra"
+    if p.endswith(AUDIO_IN):
+        return "gravação"                      # a música inteira, ainda por separar
     return ""
 
 
@@ -1317,6 +1331,8 @@ class Projeto:
         self.beats: list = []
         self.grid = ""
         self.title = ""
+        self.meta = ("", "")                   # título e artista
+        self._tuning: Optional[float] = None
         self.score_path: Optional[str] = None  # o que o usuário escolheu (.gp5, .mscz…)
         self.score_src: Optional[str] = None   # o que vai para o pacote (.mscz → .mxl)
         self.score: Optional[Song] = None
@@ -1389,6 +1405,7 @@ class Projeto:
                     f, had = os.path.basename(st.path), linked_files(links_file.get(p - 1))
                     links_file[p - 1] = f if not had else had if f in had else had + (f,)
         self.title = song.title + (f" — {song.artist}" if song.artist else "")
+        self.meta, self._tuning = (song.title, song.artist), None
         self.audio = {}
         for i, st in enumerate(self.stems):
             progress(tt("Lendo {0} ({1}/{2})…", st.name, i + 1, len(self.stems)))
@@ -1771,6 +1788,104 @@ class Projeto:
             # linha terminaria antes da hora
             out.append(f"[{ts(ln.start)}]{body.rstrip()}<{ts(ln.end)}>")
         return "\n".join(out) + "\n"
+
+    # ------------------------------------------------------- afinação e tom
+    def tuning(self) -> float:
+        """Quanto a gravação foge do Lá 440, em semitons (−0,4 ≈ 430 Hz)."""
+        if self._tuning is None:
+            xs = [self.audio[st.path] for st in self.stems if stem_category(st) not in ("bateria", "metronomo")
+                  and st.path in self.audio]
+            n = max(map(len, xs), default=0)
+            mix = np.zeros(n, np.float32)
+            for x in xs:
+                mix[:len(x)] += x
+            self._tuning = tuning_of(mix)
+        return self._tuning
+
+    def bpm(self) -> float:
+        if self.auto is not None and self.score and self.score.bpm and len(self.score.beats) > 16:
+            s = np.array([b[0] for b in self.score.beats if self.timemap.has_place(b[0])])
+            d = (self.timemap(s[8:]) - self.timemap(s[:-8])) / (s[8:] - s[:-8])
+            return float(self.score.bpm / np.median(d))      # o da partitura, na velocidade da gravação
+        ts = np.array([b[0] for b in self.beats])
+        n = min(8, len(ts) - 1)
+        return float(60 * n / np.median(ts[n:] - ts[:-n])) if n > 1 else 0.0
+
+    def retune(self, steps: int, keep_tempo: bool, progress=lambda m: None) -> str:
+        """Leva a gravação para o Lá 440, `steps` semitons acima (ou abaixo) do tom mais próximo, numa
+        CÓPIA ao lado do original; o que já foi ajustado (encaixe, letra, divisões) vai junto.
+        `keep_tempo`: só o tom muda; senão o andamento muda com ele, como numa fita. Devolve o zip."""
+        from . import afinacao as A
+        from .importers.stems import extract_zip, read_audio_any
+        from .separacao import free_name
+        semis = steps - self.tuning()
+        k = 1.0 if keep_tempo else A.speed_of(semis)
+        tmp = tempfile.mkdtemp(prefix="openjam-afinar-")
+        try:
+            names, used = {}, set()
+            for i, st in enumerate(self.stems):
+                progress(tt("Afinando {0} ({1}/{2})…", tt(st.name), i + 1, len(self.stems)))
+                x, sr = read_audio_any(st.path)
+                if not keep_tempo:
+                    x = A.varispeed(x, k)
+                elif stem_category(st) not in ("bateria", "metronomo"):      # tambor não tem tom: fica como é
+                    x = A.pitch_shift(x, sr, semis)
+                old = os.path.basename(st.path)
+                new, j = os.path.splitext(old)[0] + ".ogg", 2
+                while new.lower() in used:
+                    new, j = f"{os.path.splitext(old)[0]} {j}.ogg", j + 1
+                used.add(new.lower())
+                peak = float(np.abs(x).max()) if len(x) else 0.0
+                A.write_ogg(os.path.join(tmp, new), x / peak * 0.99 if peak > 1 else x, sr)
+                names[old] = (new, max(1.0, peak / 0.99))
+            base = os.path.splitext(os.path.abspath(self.stems_path))[0] if self.stems_path.lower().endswith(".zip") \
+                else os.path.abspath(self.stems_path).rstrip("/\\")
+            tag = tt("afinada")
+            base = re.sub(rf" \({re.escape(tag)}\)( \(\d+\))?$", "", base)
+            out = free_name(f"{base} ({tag}).zip")
+            head = "# Gerado pelo OpenJam\n" + "".join(f"{key} = {_toml_str(v)}\n" for key, v in
+                                                       zip(("titulo", "artista"), self.meta) if v)
+            with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_STORED) as z:
+                z.writestr("openjam.toml", head)
+                for new, _g in names.values():
+                    z.write(os.path.join(tmp, new), new)
+            os.replace(out + ".tmp", out)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        folder = extract_zip(out)
+        # tudo o que aponta para um instante da gravação muda na mesma proporção
+        for st in self.stems:
+            new, gain = names[os.path.basename(st.path)]
+            st.path, st.offset, st.duration = os.path.join(folder, new), st.offset / k, st.duration / k
+            st.gain *= gain
+        to = lambda f: names[f][0] if f in names else f
+        self.links = {i: f if f is None else to(f) if isinstance(f, str) else tuple(map(to, f))
+                      for i, f in self.links.items()}
+        self.splits = {to(f): {"n": sp["n"], "segs": [[a / k, b / k, w] for a, b, w in sp["segs"]]}
+                       for f, sp in self.splits.items()}
+        self.split_files, self.splits_saved, self.links_saved = {}, {}, None
+        if self.auto is not None:
+            self.auto = TimeMap([(s, a / k) for s, a in self.auto.points])
+            self.pins = [[s, d / k] for s, d in self.pins]
+            self.transpose += steps
+        if self.lyrics_raw:
+            lines = copy.deepcopy(self.lyrics_raw)
+            for ln in lines:
+                ln.start, ln.end = ln.start / k, ln.end / k
+                for w in ln.words:
+                    w.start /= k
+            self.lyrics_raw = lines
+            self.lyric_offset_ms = round(self.lyric_offset_ms / k)
+            self.line_shift = [d / k for d in self.line_shift]
+            self.line_dur = [d if d is None else d / k for d in self.line_dur]
+            self.lyrics_cut = self.lyrics_cut or k != 1.0
+        self.beats = [(b[0] / k, *b[1:]) for b in self.beats]
+        self.stems_path, self.folder = out, folder
+        self.audio = {st.path: load_mono(st.path) for st in self.stems}
+        self._tuning, self.result, self.history = None, None, []
+        progress(tt("Gravando…"))
+        self.save(progress)
+        return out
 
     # -------------------------------------------------- ajustes manuais/mapa
     def correction(self, s):
