@@ -530,7 +530,7 @@ def open_input(instrument: str, name: Optional[str] = None):
             return ComputerKeys(instrument)
     if not list_ports():
         if name:
-            print(f"Aviso: a entrada MIDI “{name}” não está ligada — usando o teclado do computador")
+            print(f"Warning: MIDI input “{name}” is not connected — using the computer keyboard")
         return ComputerKeys(instrument)
     try:
         inp = open_port(name)
@@ -538,6 +538,6 @@ def open_input(instrument: str, name: Optional[str] = None):
             inp.note_map = drum_map(inp.name)
         return inp
     except Exception as e:
-        print(f"Aviso: {e} — usando o teclado do computador")
+        print(f"Warning: {e} — using the computer keyboard")
         return ComputerKeys(instrument)
 

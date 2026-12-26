@@ -73,13 +73,15 @@ def run_tuner(inp, sr: int = 44100, standalone: bool = True, instrument: str = "
     """Janela do afinador. ESC sai (devolve True se a janela foi fechada)."""
     import pygame
 
+    from . import display
+
     from .app import H, W, set_window_icon
 
     tuner = Tuner(sr, profile=profile_for(instrument))
     if standalone or pygame.display.get_surface() is None:
         pygame.init()
         set_window_icon()
-        screen = pygame.display.set_mode((W, H))
+        screen = display.open_window()
     else:
         screen = pygame.display.get_surface()
     pygame.display.set_caption(tt("OpenJam — afinador"))
@@ -91,7 +93,7 @@ def run_tuner(inp, sr: int = 44100, standalone: bool = True, instrument: str = "
     t = 0.0
     try:
         while True:
-            for ev in pygame.event.get():
+            for ev in display.events():
                 if ev.type == pygame.QUIT:
                     closed = True
                     return closed

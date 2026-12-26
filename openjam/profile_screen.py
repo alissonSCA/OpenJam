@@ -24,6 +24,7 @@ from typing import Optional
 
 import pygame
 
+from . import display
 from . import avatar as AV
 from .app import BG, MUTED, TEXT, H, W, load_icon
 from .store import Profile, Store
@@ -310,7 +311,7 @@ class ProfileScreen:
             col = (255, 150, 60)
         else:
             hint = (tt("←→ escolher  ·  ENTER entrar  ·  N novo  ·  F2 editar  ·  T turma  "
-                       "·  C conquistas  ·  DEL apagar  ·  ESC sair"))
+                       "·  C conquistas  ·  DEL apagar  ·  F11 janela  ·  ESC fechar"))
             col = MUTED
         h = self.font_small.render(hint, True, col)
         s.blit(h, (W / 2 - h.get_width() / 2, H - 34))
@@ -383,7 +384,7 @@ class ProfileScreen:
         fps = pygame.time.Clock()
         try:
             while True:
-                for ev in pygame.event.get():
+                for ev in display.events():
                     act = self.handle_event(ev)
                     if act == "quit":
                         return None

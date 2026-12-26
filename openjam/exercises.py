@@ -331,7 +331,7 @@ def guitar_exercises() -> list[Exercise]:
     return [
         # ---------------------------------------------------------- iniciante
         _gx("g-penta-mi", "iniciante", tt("Pentatônica menor de Mi (aberta)"),
-            tt("Escala pentatônica · cordas soltas · rock em Mi menor"),
+            tt("Escala pentatônica · cordas soltas · rock · tom Em"),
             tt("A primeira escala de solo: só as casas 0, 2 e 3. Suba e desça uma nota por "
                "tempo."),
             [tt("Dedo 2 na casa 2 e dedo 3 na casa 3 — o dedo 1 descansa."),
@@ -340,7 +340,7 @@ def guitar_exercises() -> list[Exercise]:
             70, "rock", PENTA_MI_ABERTA, E, ROCK_MI,
             1.0, 1),
         _gx("g-penta-la", "iniciante", tt("Pentatônica menor de Lá (casa 5)"),
-            tt("Forma 1 da pentatônica · rock em Lá menor"),
+            tt("Forma 1 da pentatônica · rock · tom Am"),
             tt("A forma mais usada em solos de rock e blues. Dedo 1 na casa 5, dedo 3/4 na "
                "7/8."),
             [tt("Dedo 1 na 5ª casa, dedo 3 na 7ª, dedo 4 na 8ª."),
@@ -349,7 +349,7 @@ def guitar_exercises() -> list[Exercise]:
             80, "rock", PENTA_LA_5, A, ROCK_LA,
             1.0, 2),
         _gx("g-maior-sol", "iniciante", tt("Escala maior de Sol (aberta)"),
-            tt("Escala maior · duas oitavas · pop em Sol"),
+            tt("Escala maior · duas oitavas · pop · tom G"),
             tt("Do Sol grave (6ª corda, casa 3) ao Sol agudo (1ª corda, casa 3) e de volta."),
             [tt("Um dedo por casa: casa 1 = dedo 1, casa 2 = dedo 2, casa 3 = dedo 3, casa 4 "
                 "= dedo 4."),
@@ -358,7 +358,7 @@ def guitar_exercises() -> list[Exercise]:
             85, "pop", MAIOR_SOL_ABERTA, G, ["G", "D", "Em", "C"],
             1.0, 3),
         _gx("g-penta-la-dupla", "iniciante", tt("Palhetada alternada na pentatônica"),
-            tt("Pentatônica de Lá · cada nota 2× em colcheias · rock em Lá menor"),
+            tt("Pentatônica de Lá · cada nota 2× em colcheias · rock · tom Am"),
             tt("Duas palhetadas por nota (baixo-cima) num andamento tranquilo: a base da "
                "velocidade."),
             [tt("Sempre baixo-cima, mesmo ao trocar de corda."),
@@ -368,7 +368,7 @@ def guitar_exercises() -> list[Exercise]:
             0.5, 4, each=2),
         # ------------------------------------------------------ intermediário
         _gx("g-penta-la-3", "intermediario", tt("Pentatônica de Lá em grupos de 3"),
-            tt("Sequência 1-2-3, 2-3-4… em colcheias · rock em Lá menor"),
+            tt("Sequência 1-2-3, 2-3-4… em colcheias · rock · tom Am"),
             tt("Sequências quebram a escala 'em linha reta' e soam como frases de solo."),
             [tt("Conte '1-2-3' em voz alta: o grupo cruza o tempo (é de propósito)."),
              tt("Comece com a exigência em Iniciante até a sequência sair sem pensar."),
@@ -376,15 +376,15 @@ def guitar_exercises() -> list[Exercise]:
             90, "rock", PENTA_LA_5, A, ROCK_LA,
             0.5, 10, group=3),
         _gx("g-blues-la", "intermediario", tt("Escala blues de Lá"),
-            tt("Pentatônica + blue note (Mi♭) · blues em Lá, 12 compassos"),
+            tt("Pentatônica + blue note (Mi♭) · blues · tom A, 12 compassos"),
             tt("A pentatônica com a 'blue note' (5ª diminuta): o som do blues. 12 compassos."),
             [tt("A blue note (casa 6 na 5ª corda, casa 8 na 3ª) é de passagem: não pare nela."),
-             tt("Repare na troca de acorde no compasso 5 (Ré7) e no 9 (Mi7)."),
+             tt("Repare na troca de acorde no compasso 5 (D7) e no 9 (E7)."),
              tt("Depois de dominar, tente bends de ½ tom na 3ª corda, casa 7.")],
             90, "blues", BLUES_LA_5, A, BLUES_LA,
             0.5, 11, bars_multiple=12),
         _gx("g-menor-la", "intermediario", tt("Escala menor natural de Lá"),
-            tt("Modo eólio · casa 5 · balada em Lá menor"),
+            tt("Modo eólio · casa 5 · balada · tom Am"),
             tt("Sete notas, com a mão parada na 5ª casa: a escala das baladas e do rock "
                "melódico."),
             [tt("Na 3ª corda a forma começa na casa 4 (Si): estique o dedo 1."),
@@ -393,7 +393,7 @@ def guitar_exercises() -> list[Exercise]:
             85, "balada", MENOR_LA_5, A, ["Am", "F", "C", "G"],
             0.5, 12),
         _gx("g-dorico-mi", "intermediario", tt("Modo dórico de Mi (funk)"),
-            tt("Dórico · posição aberta · funk em Mi menor (Em7–A7)"),
+            tt("Dórico · posição aberta · funk · tom Em (Em7–A7)"),
             tt("O som 'menor com sexta maior' do funk e do jazz-fusion, sobre Em7 e A7."),
             [tt("A nota característica é o Dó# (5ª corda casa 4, 2ª corda casa 2)."),
              tt("Palhetada leve e curta: o funk pede notas secas."),
@@ -402,7 +402,7 @@ def guitar_exercises() -> list[Exercise]:
             0.5, 13),
         # ----------------------------------------------------------- avançado
         _gx("g-penta-la-4", "avancado", tt("Pentatônica de Lá em grupos de 4"),
-            tt("Sequência em semicolcheias · rock em Lá menor"),
+            tt("Sequência em semicolcheias · rock · tom Am"),
             tt("Quatro notas por tempo, em grupos 1-2-3-4, 2-3-4-5…: velocidade e precisão."),
             [tt("Cada grupo começa no tempo: acentue a 1ª nota."),
              tt("Se embolar, abaixe a exigência; o andamento é o que é."),
@@ -410,7 +410,7 @@ def guitar_exercises() -> list[Exercise]:
             80, "rock", PENTA_LA_5, A, ROCK_LA,
             0.25, 20, group=4),
         _gx("g-maior-sol-3npc", "avancado", tt("Escala maior de Sol — 3 notas por corda"),
-            tt("Tercinas · do 3º ao 10º traste · pop/rock em Sol"),
+            tt("Tercinas · do 3º ao 10º traste · pop/rock · tom G"),
             tt("Três notas em cada corda, três por tempo: o desenho dos solos rápidos."),
             [tt("A mão sobe ao longo do braço: na 4ª corda ela já está na casa 4."),
              tt("Tercina: '1-e-a, 2-e-a'. A 1ª de cada corda cai no tempo."),
@@ -418,11 +418,11 @@ def guitar_exercises() -> list[Exercise]:
             90, "pop", MAIOR_SOL_3NPC, G, ["G", "Em", "C", "D"],
             1 / 3, 21),
         Exercise("g-arpejos", "guitarra", "avancado", tt("Arpejos que seguem os acordes"),
-                 tt("Am · G · F · E em colcheias · rock em Lá menor"),
+                 tt("Am · G · F · E em colcheias · rock · tom Am"),
                  tt("Tocar as notas de cada acorde na hora em que ele soa: a base de um solo "
                     "que 'fala' com a harmonia."),
                  [tt("Am = Lá Dó Mi, G = Sol Si Ré, F = Fá Lá Dó, E = Mi Sol# Si."),
-                  tt("Repare no Sol# do Mi maior: ele 'puxa' de volta para Lá menor."),
+                  tt("Repare no Sol# do acorde E: ele 'puxa' de volta para o Am."),
                   tt("A tablatura mostra a digitação sugerida, perto da 5ª casa.")],
                  90, "rock", lambda tb: (_arpejos(tb), ["Am", "G", "F", "E"]),
                  root_pc=A, pattern=tt("Am: Lá Dó Mi Lá · G: Sol Si Ré Sol · F: Fá Lá Dó Fá "
@@ -465,7 +465,7 @@ def _cx(id, level, title, subtitle, goal, tips, bpm, style, prog, beats, order,
 
 def chord_exercises() -> list[Exercise]:
     return [
-        _cx("g-acordes-em-am", "iniciante", tt("Acordes: Mi menor e Lá menor"),
+        _cx("g-acordes-em-am", "iniciante", tt("Acordes: Em e Am"),
             tt("Dois acordes abertos · uma batida a cada 2 tempos · rock"),
             tt("Os dois acordes mais fáceis: Em e Am têm o mesmo desenho, só mudam de corda."),
             [tt("Em: dedos 2 e 3 na casa 2 (5ª e 4ª cordas). Toque as 6 cordas."),
@@ -473,23 +473,23 @@ def chord_exercises() -> list[Exercise]:
                 "toque a 6ª."),
              tt("Troque no tempo 4, sem parar a mão direita: o acorde chega junto com o '1'.")],
             70, "rock", ["Em", "Am"], 2.0, 30),
-        _cx("g-acordes-g-c-d", "iniciante", tt("Acordes: Sol, Dó e Ré"),
-            tt("Três acordes · mínimas · pop em Sol"),
+        _cx("g-acordes-g-c-d", "iniciante", tt("Acordes: G, C e D"),
+            tt("Três acordes · mínimas · pop · tom G"),
             tt("A progressão de milhares de músicas (I–IV–V). Uma batida a cada 2 tempos."),
             [tt("G: dedos 2 e 3 na 3ª casa das cordas graves, dedo 4 na 1ª corda."),
              tt("C: não toque a 6ª corda. D: só as 4 cordas de baixo (Ré, Sol, Si, Mi)."),
              tt("O nome do acorde aparece em cima da tablatura e o desenho no painel à "
                 "direita.")],
             75, "pop", ["G", "C", "G", "D"], 2.0, 31),
-        _cx("g-acordes-e-a-d", "intermediario", tt("Acordes: Mi, Lá e Ré em semínimas"),
-            tt("Uma batida por tempo · rock em Mi"),
+        _cx("g-acordes-e-a-d", "intermediario", tt("Acordes: E, A e D em semínimas"),
+            tt("Uma batida por tempo · rock · tom E"),
             tt("Trocas mais rápidas: quatro batidas por compasso, sem atrasar a primeira."),
             [tt("Prepare o próximo acorde no tempo 4: levante os dedos um pouco antes."),
              tt("A: dedos 1-2-3 juntos na casa 2 (4ª, 3ª e 2ª cordas)."),
              tt("Se a troca atrasa, o OpenJam mostra: a nota do acorde cai pelo tempo.")],
             90, "rock", ["E", "A", "D", "A"], 1.0, 32),
         _cx("g-acordes-blues", "intermediario", tt("Blues de 12 compassos com sétimas"),
-            tt("A7 · D7 · E7 · semínimas · blues em Lá"),
+            tt("A7 · D7 · E7 · semínimas · blues · tom A"),
             tt("Os acordes com sétima do blues, na forma de 12 compassos."),
             [tt("A7, D7 e E7 são as formas abertas: veja o desenho no painel."),
              tt("Conte os compassos: 4 de A7, 2 de D7, 2 de A7, E7-D7-A7-E7."),
@@ -545,7 +545,7 @@ def keyboard_exercises() -> list[Exercise]:
              tt("Se quiser, toque com o teclado do computador: A S D F G (Z desce a oitava).")],
             80, "balada", ["C", "G"], [(m - 12, KEY_LH) for m in up_down5], 1.0, 41,
             pattern=tt("Dó Ré Mi Fá Sol Fá Mi Ré (dedos 5 4 3 2 1 2 3 4)")),
-        _kx("k-acordes-cfg", "iniciante", tt("Acordes de Dó, Fá e Sol"),
+        _kx("k-acordes-cfg", "iniciante", tt("Acordes C, F e G"),
             tt("Tríades na mão direita · um acorde por compasso"),
             tt("Os três acordes principais de Dó maior, com a mão quase parada (inversões)."),
             [tt("C: Dó-Mi-Sol (dedos 1-3-5). F: Dó-Fá-Lá (1-3-5). G: Si-Ré-Sol (1-2-5)."),
@@ -563,7 +563,7 @@ def keyboard_exercises() -> list[Exercise]:
             90, "pop", ["C", "F", "G", "C"],
             [(m, KEY_RH) for m in [60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65, 64, 62]],
             1.0, 43, pattern=tt("Dó Ré Mi Fá Sol Lá Si Dó (1 2 3 1 2 3 4 5)")),
-        _kx("k-arpejos-cfg", "intermediario", tt("Arpejos de Dó, Fá e Sol"),
+        _kx("k-arpejos-cfg", "intermediario", tt("Arpejos de C, F e G"),
             tt("Colcheias · mão direita · acompanha os acordes"),
             tt("As notas de cada acorde uma de cada vez, seguindo o acompanhamento."),
             [tt("C: Dó Mi Sol Mi. F: Dó Fá Lá Fá. G: Si Ré Sol Ré."),
@@ -808,8 +808,8 @@ def find(ex_id: str) -> Optional[Exercise]:
 def describe_all() -> str:
     """Lista para a linha de comando (--exercicios)."""
     lines = []
-    for inst, name in (("voz", "Canto"), ("guitarra", "Guitarra"), ("teclado", "Teclado"),
-                       ("bateria", "Bateria")):
+    for inst, name in (("voz", tt("Canto")), ("guitarra", tt("Guitarra")), ("teclado", tt("Teclado")),
+                       ("bateria", tt("Bateria"))):
         lines.append(f"{name}:")
         for e in exercises_for(inst):
             lines.append(f"  {e.id:20s} [{e.level_name:13s}] {e.title} — {e.bpm:g} bpm")

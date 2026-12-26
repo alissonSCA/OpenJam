@@ -229,5 +229,5 @@ def test_linha_de_comando_lista_exercicios(capsys):
     from openjam.__main__ import main
     assert main(["--exercicios"]) == 0
     out = capsys.readouterr().out
-    assert "g-penta-la" in out and "v-cinco-notas" in out and "Avançado" in out
+    assert "g-penta-la" in out and "v-cinco-notas" in out and "Advanced" in out
     assert main(["--exercicio", "nao-existe"]) == 1

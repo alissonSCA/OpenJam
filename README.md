@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/logo.png" alt="OpenJam" width="480"></p>
 
+<p align="center"><b>Português</b> · <a href="README.en.md">English</a> · <a href="README.es.md">Español</a></p>
+
 # OpenJam
 
 Programa **open source em Python** para estudar música, no estilo Yousician: você toca ou canta e
@@ -44,9 +46,11 @@ aperte `ENTER`. `F1` alterna entre **Tocar** (músicas) e **Estudar** (exercíci
 
 ```bash
 python -m openjam --demo                         # demonstração
-python -m openjam musica.gp5 --instrumento guitarra
-python -m openjam --help                         # todas as opções
+python -m openjam musica.gp5 --instrument guitar
+python -m openjam --help                         # todas as opções (em inglês; os nomes antigos em português também valem)
 ```
+
+O programa abre em **tela cheia**: `F11` alterna com a janela e `ESC` volta, ou fecha na primeira tela.
 
 Abre UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3 e pastas/zips de faixas separadas.
 

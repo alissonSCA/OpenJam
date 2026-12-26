@@ -81,7 +81,7 @@ class AudioEngine:
                 self.stream.start()
                 self.output_latency = float(self.stream.latency or 0.0)
             except Exception as e:  # sem PortAudio / sem placa
-                print("Aviso: sem saída de áudio, seguindo em silêncio:", e)
+                print("Warning: no audio output, continuing without sound:", e)
                 self.backend = "null"
 
     # --------------------------------------------------------------- faixas

@@ -1051,7 +1051,7 @@ def main(argv=None) -> int:
     import argparse
     from .importers.audio import read_audio
     ap = argparse.ArgumentParser(prog="python -m openjam.guitar",
-                                 description="Analisa uma gravação de guitarra ou baixo (notas soltas)")
+                                 description="Analyze a guitar or bass recording (single notes)")
     ap.add_argument("wav")
     ap.add_argument("--instrumento", choices=list(PROFILES), default="guitarra")
     a = ap.parse_args(argv)
@@ -1063,7 +1063,7 @@ def main(argv=None) -> int:
 
 def report(notes: list[PlayedNote], profile: Optional[InstrumentProfile] = None) -> str:
     tuning = (profile or GUITAR).tuning
-    lines = [f"{len(notes)} ataques detectados", "  tempo     nota    cents  confiança  posição sugerida"]
+    lines = [f"{len(notes)} attacks detected", "  time      note    cents  confidence suggested position"]
     for p in notes:
         if p.midi is None:
             lines.append(f"  {p.onset:7.3f}s  ?        —       {p.confidence:4.0%}")

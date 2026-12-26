@@ -38,6 +38,7 @@ from typing import Callable, Optional
 
 import pygame
 
+from . import display
 from .app import (BG, GRID, GRID_C, MUTED, STRING_COLORS, TEXT, VOICE_COLORS, H, W, dim,
                   load_icon)
 from .library import INSTRUMENTS, SongEntry, search, sort_entries
@@ -274,7 +275,7 @@ class Menu:
             self.error = tt("Não consegui gravar a entrega: {0}", e)
             return
         from .store import fmt_code
-        print("Entrega:", path)
+        print("Report:", path)
         self.notify(tt("Entrega salva em {0} (código {1}) — mande ao professor", _short(path), fmt_code(self.store.current.code)), 8)
 
     def open_picker(self):
@@ -313,7 +314,7 @@ class Menu:
         th.start()
         clock = pygame.time.Clock()
         while th.is_alive():
-            for ev in pygame.event.get():
+            for ev in display.events():
                 if ev.type == pygame.QUIT:
                     self.closed = True
             self.draw(screen, loading=label)
@@ -328,7 +329,7 @@ class Menu:
         try:
             act = self.busy(tt("Importando a atividade…"), lambda: import_zip(path, self.store))
         except ActivityError as e:
-            print(f"Não consegui importar {path}:\n{e}")
+            print(f"Could not import {path}:\n{e}")
             first = str(e).splitlines()[0]
             more = tt(" (mais problemas no terminal)") if "\n" in str(e) else ""
             self.error = tt("Atividade com problema: {0}{1}", first, more)
@@ -365,7 +366,8 @@ class Menu:
             elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and n:
                 self.import_path(self.picker[self.picker_sel]["path"])
             elif ev.key == pygame.K_o and ev.mod & pygame.KMOD_CTRL:
-                path = _ask_file()
+                with display.windowed():
+                    path = _ask_file()
                 if path:
                     self.import_path(path)
         elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
@@ -1293,7 +1295,7 @@ class Menu:
         fps = pygame.time.Clock()
         try:
             while True:
-                for ev in pygame.event.get():
+                for ev in display.events():
                     act = self.handle_event(ev)
                     if act == "quit":
                         return None

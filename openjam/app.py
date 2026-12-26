@@ -44,6 +44,7 @@ from typing import Optional
 import numpy as np
 import pygame
 
+from . import display
 from .audio_io import render_guide
 from .engine import AudioEngine, Track, resample
 from .guitar import (ONSET_BUFFER, PLUCKED, InstrumentProfile, PluckScorer, SpectrumHistory,
@@ -328,7 +329,7 @@ class App(MidiViews):
             pass
         if not headless:
             set_window_icon()
-        self._init_fonts(pygame.display.set_mode((W, H)) if not headless else pygame.Surface((W, H)))
+        self._init_fonts(display.open_window() if not headless else pygame.Surface((W, H)))
 
     def _init_fonts(self, screen):
         self.screen = screen
@@ -368,7 +369,7 @@ class App(MidiViews):
             try:
                 x, fsr = read_audio_any(path, "int16")   # 16 bits: metade da memória
             except Exception as e:
-                print(f"Aviso: não consegui ler {path}: {e}")
+                print(f"Warning: could not read {path}: {e}")
                 continue
             if fsr != sr:
                 x = resample(x.astype(np.float32) / 32768.0, fsr, sr)
@@ -720,7 +721,7 @@ class App(MidiViews):
         try:
             outcome = self.on_finish(self)
         except Exception as e:          # banco ocupado/corrompido: não derruba a música
-            print("Aviso: não consegui guardar o resultado:", e)
+            print("Warning: could not save the result:", e)
             return
         if outcome is None:
             return
@@ -1563,7 +1564,7 @@ class App(MidiViews):
         last_wall = time.perf_counter()
         try:
             while running:
-                for ev in pygame.event.get():
+                for ev in display.events():
                     if ev.type == pygame.QUIT:
                         running = False; closed = True
                     elif ev.type in (pygame.KEYDOWN, pygame.KEYUP):

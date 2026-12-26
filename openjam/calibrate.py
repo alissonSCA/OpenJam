@@ -99,6 +99,8 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
 
     import pygame
 
+    from . import display
+
     from . import settings
     from .app import BG, GRID, HIT, MISS, MUTED, TEXT, H, W, set_window_icon
     from .engine import AudioEngine, Track
@@ -109,7 +111,7 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
     if standalone or pygame.display.get_surface() is None:
         pygame.init()
         set_window_icon()
-        screen = pygame.display.set_mode((W, H))
+        screen = display.open_window()
     else:
         screen = pygame.display.get_surface()
     pygame.display.set_caption(tt("OpenJam — calibrar latência"))
@@ -123,7 +125,7 @@ def run_calibration(inp, sr: int = 44100, engine=None, instrument: str = "guitar
     started, saved, result = False, None, None
     try:
         while True:
-            for ev in pygame.event.get():
+            for ev in display.events():
                 if ev.type == pygame.QUIT:
                     return True, saved
                 if ev.type == pygame.KEYDOWN:

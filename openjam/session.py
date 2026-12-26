@@ -62,7 +62,7 @@ def attach(app, play: Play, store) -> None:
             from .medals import new_medals
             out.new_medals = [m.name for m in new_medals(store, store.current.id)]
         except Exception as e:                # medalha nunca derruba o resultado
-            print("Aviso: medalhas:", e)
+            print("Warning: medals:", e)
         return out
     app.on_finish = on_finish
 

@@ -5,8 +5,9 @@ O professor tem uma tela própria, no mesmo programa e com os mesmos dados dos a
 ![modo professor](../exemplos/preview_professor.png)
 
 **Como abrir:** botão **Modo Professor** na tela "Quem vai estudar?" (tecla `P`), o atalho
-**OpenJam Professor** (Windows e Linux) ou `python -m openjam --professor`. `ESC` volta para a tela
-dos alunos.
+**OpenJam Professor** (Windows e Linux) ou `python -m openjam --teacher`. `ESC` volta para a tela
+dos alunos; se abriu direto no Modo Professor (atalho ou `--teacher`), `ESC` fecha o programa e `A`
+vai para a tela dos alunos.
 
 | | Cartão | O que faz |
 |---|---|---|
@@ -34,12 +35,25 @@ Num computador usado também pelos alunos, **Proteger com PIN** pede 4 números 
 a curiosidade, não é segurança: os dados do OpenJam ficam abertos no computador. Quem esquecer o PIN
 apaga a linha `professor_pin` do `config.json` (o caminho aparece na tela do PIN).
 
+## Tela cheia
+
+O programa abre em tela cheia. `F11` alterna com a janela e a escolha fica salva; `--windowed` abre em
+janela só uma vez. `ESC` volta uma tela e, na primeira, fecha o programa. Para **arrastar arquivos**,
+use a janela (`F11`) ou os botões de abrir, que saem da tela cheia sozinhos enquanto o seletor está
+aberto.
+
 ## Idiomas
 
 Português, inglês e espanhol (América Latina). Troque em **PT / EN / ES**, no alto das telas de
-alunos e do professor (tecla `F9`), ou com `--idioma en`. Na primeira vez vale o idioma do sistema.
+alunos e do professor (tecla `F9`), ou com `--language en`. Na primeira vez vale o idioma do sistema.
 As notas acompanham: Dó Ré Mi, C D E ou Do Re Mi. O que as pessoas escrevem (nomes, títulos, textos)
-não é traduzido, e as mensagens do terminal e as chaves do `atividade.toml` continuam em português.
+não é traduzido, e as chaves do `atividade.toml` continuam em português.
+
+O **terminal é sempre em inglês**, e as opções ganharam nomes em inglês (`--tuner`, `--import`…). Os
+nomes antigos em português (`--afinador`, `--importar`…) continuam valendo.
+
+**Acordes e tons** aparecem em cifra nos três idiomas (Cm, G7, tom Am). Notas soltas e escalas usam o
+nome da nota (Dó, Pentatônica menor de Lá).
 
 **Para quem desenvolve:** o texto no código é o português, marcado com `tt("…")`; as traduções ficam
 em `openjam/assets/locales/en.json` e `es.json`. `tests/test_idiomas.py` falha se um texto novo
@@ -55,4 +69,6 @@ mic_test.py         teste do microfone
 classroom.py        metrônomo e bases (AudioEngine.loop: repetição sem emenda)
 ui.py               botões, campos de texto e avisos dessas telas
 i18n.py             idiomas
+cli.py              opções da linha de comando (inglês, com os nomes em português como sinônimos)
+display.py          tela cheia, F11 e seletores de arquivo
 ```

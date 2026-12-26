@@ -495,10 +495,11 @@ def _icon(s, name: str, c, col):
 
 
 class TeacherHome(ui.Screen):
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, direct: bool = False):
         super().__init__()
         self.caption = tt("OpenJam — Modo Professor")
         self.store = store
+        self.direct = direct                 # aberto pelo atalho do professor: ESC fecha
         self.sel = 0
 
     def cards(self) -> list[tuple[str, str, str, str]]:
@@ -525,6 +526,8 @@ class TeacherHome(ui.Screen):
         if ev.type == pygame.KEYDOWN:
             k = ev.key
             if k == pygame.K_ESCAPE:
+                return "quit" if self.direct else "voltar"
+            if k == pygame.K_a:
                 return "voltar"
             if k == pygame.K_F9:
                 self.set_lang(next_language())
@@ -560,8 +563,9 @@ class TeacherHome(ui.Screen):
         pygame.draw.rect(s, ui.JAM, b, border_radius=14)
         ui.text(s, lab, (b.centerx, b.top + 5), 15, (24, 22, 10), bold=True, align="center")
         back = tt("Tela dos alunos")
-        w = ui.button_width(back, "ESC")
-        ui.button(s, self.hits, (W - 40 - w, 30, w, 38), back, "voltar", "ESC")
+        kk = "A" if self.direct else "ESC"
+        w = ui.button_width(back, kk)
+        ui.button(s, self.hits, (W - 40 - w, 30, w, 38), back, "voltar", kk)
         language_pills(s, self.hits, W - 60 - w, 34)
         ui.text(s, tt("O que vamos fazer hoje?"), (40, 106), 30, bold=True)
         cw, ch, gap = (W - 80 - 2 * 22) / 3, 214, 22
@@ -583,7 +587,7 @@ class TeacherHome(ui.Screen):
         lab = tt("PIN: ligado") if pin_set() else tt("Proteger com PIN")
         wp = ui.button_width(lab, size=13)
         ui.button(s, self.hits, (40, H - 48, wp, 30), lab, "pin", size=13)
-        ui.text(s, tt("1–6 abrir  ·  arraste uma entrega para a janela a qualquer momento"),
+        ui.text(s, tt("1–6 abrir  ·  F11 tela cheia/janela") + (tt("  ·  ESC fechar") if self.direct else ""),
                 (W - 40, H - 41), 13, MUTED, align="right")
         self.draw_message(s, H - 60)
 
@@ -604,15 +608,15 @@ def language_pills(s, hits: ui.Hits, right: float, y: float) -> pygame.Rect:
     return box
 
 
-def enter_teacher(screen, store: Store, actions: dict[str, Callable]) -> str:
+def enter_teacher(screen, store: Store, actions: dict[str, Callable], direct: bool = False) -> str:
     """O Modo Professor inteiro. `actions`: o que depende do áudio e da linha de comando
     (entrada, calibrar, midi, afinador, microfone), cada uma `f(screen, instrumento)` →
     "quit", uma mensagem ou None. Devolve "voltar" (tela dos alunos) ou "quit"."""
     if pin_set():
         got = ui.run_screen(screen, PinScreen())
         if got != "ok":
-            return got
-    home = TeacherHome(store)
+            return "quit" if direct else got
+    home = TeacherHome(store, direct)
     gear = GearScreen(str(settings.get("professor_instrumento") or "voz"))
     while True:
         got = ui.run_screen(screen, home)
@@ -631,7 +635,6 @@ def enter_teacher(screen, store: Store, actions: dict[str, Callable]) -> str:
                     home.notify(tt("PIN ligado: ele será pedido ao entrar no Modo Professor."), 5, ui.GREEN)
         elif got == "musica":
             end = _run_sync(screen)
-            screen = pygame.display.get_surface()
         elif got == "atividade":
             from .activity_editor import ActivityEditor
             end = ui.run_screen(screen, ActivityEditor(store))
@@ -663,7 +666,6 @@ def _run_sync(screen, paths=()):
     from .sync_tool import Tool
     tool = Tool(paths, size=(W, H), embedded=True)
     tool.run()
-    pygame.display.set_mode((W, H))                      # a ferramenta deixa redimensionar
     return "quit" if tool.closed else None
 
 

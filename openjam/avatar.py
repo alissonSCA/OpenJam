@@ -432,7 +432,7 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
                 _cache[key] = out
                 return out
             except Exception as e:                    # traço com problema: cai no do OpenJam
-                print(f"Aviso: avatar no traço {traco}:", e)
+                print(f"Warning: avatar style {traco}:", e)
     surf = pygame.Surface((S, S), pygame.SRCALPHA)
     skin = _hex(SKIN[a["pele"]][0])
     tokens = {"pele": skin, "pele_sombra": tuple(int(c * 0.8) for c in skin),

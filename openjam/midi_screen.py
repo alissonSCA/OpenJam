@@ -21,6 +21,7 @@ from typing import Optional
 
 import pygame
 
+from . import display
 from . import drums as dr
 from . import keyboard as kb
 from .midi_in import (COMPUTER, ComputerKeys, drum_map, list_ports, open_port, rescan,
@@ -474,7 +475,7 @@ def run_midi_screen(screen=None, instrument: str = "teclado", engine=None):
         pygame.init()
         from .app import H, W, set_window_icon
         set_window_icon()
-        screen = pygame.display.set_mode((W, H))
+        screen = display.open_window()
     pygame.display.set_caption(tt("OpenJam — dispositivos MIDI"))
     ms = MidiScreen(instrument, engine=engine)
     fonts = _fonts()
@@ -482,7 +483,7 @@ def run_midi_screen(screen=None, instrument: str = "teclado", engine=None):
     try:
         while True:
             ms._open_selected()
-            for ev in pygame.event.get():
+            for ev in display.events():
                 r = ms.handle(ev)
                 if r is not None:
                     return None if r == "back" else r

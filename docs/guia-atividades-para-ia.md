@@ -186,9 +186,9 @@ O `id` precisa existir (lista completa: `python -m openjam --exercicios`). Os de
 |---|---|---|---|
 | `k-cinco-dedos-d` | iniciante | Cinco dedos, mão direita | 80 |
 | `k-cinco-dedos-e` | iniciante | Cinco dedos, mão esquerda | 80 |
-| `k-acordes-cfg` | iniciante | Acordes de Dó, Fá e Sol | 70 |
+| `k-acordes-cfg` | iniciante | Acordes C, F e G | 70 |
 | `k-escala-do` | intermediário | Escala de Dó maior | 90 |
-| `k-arpejos-cfg` | intermediário | Arpejos de Dó, Fá e Sol | 80 |
+| `k-arpejos-cfg` | intermediário | Arpejos de C, F e G | 80 |
 
 **Bateria (`d-`)**
 

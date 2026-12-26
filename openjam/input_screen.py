@@ -153,6 +153,8 @@ def run_input_picker(screen, sr: int = 44100) -> object:
     """Mostra a tela. Devolve o dict escolhido (já salvo), None (ESC) ou "quit" (fechou)."""
     import pygame
 
+    from . import display
+
     from .audio_io import list_inputs
     picker = InputPicker(list_inputs(), saved(), sr)
     fname = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
@@ -162,7 +164,7 @@ def run_input_picker(screen, sr: int = 44100) -> object:
     rects: list = []
     try:
         while True:
-            for ev in pygame.event.get():
+            for ev in display.events():
                 if ev.type == pygame.QUIT:
                     return "quit"
                 if ev.type == pygame.KEYDOWN:

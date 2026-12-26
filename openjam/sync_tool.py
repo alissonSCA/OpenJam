@@ -116,6 +116,9 @@ class Tool:
         self.embedded = embedded        # aberta pelo Modo Professor: não encerra o pygame
         if headless:
             self.screen = pygame.Surface(size)
+        elif embedded and pygame.display.get_surface() is not None:
+            self.screen = pygame.display.get_surface()         # a mesma janela (tela cheia ou não)
+            pygame.display.set_caption(tt("OpenJam — sincronizar faixas, partitura e letra"))
         else:
             self.screen = pygame.display.set_mode(size, pygame.RESIZABLE)
             pygame.display.set_caption(tt("OpenJam — sincronizar faixas, partitura e letra"))
@@ -682,7 +685,7 @@ class Tool:
             self.closed = True
         elif ev.type == getattr(pg, "DROPFILE", -1):
             self._drops.append(ev.file)
-        elif ev.type == pg.VIDEORESIZE:
+        elif ev.type == pg.VIDEORESIZE and not self.embedded:
             self.W, self.H = max(900, ev.w), max(600, ev.h)
             self.screen = pg.display.set_mode((self.W, self.H), pg.RESIZABLE)
         elif ev.type == pg.KEYDOWN:
@@ -831,7 +834,9 @@ class Tool:
         start = os.path.dirname(self.P.stems_path or "") or os.path.expanduser("~/Downloads")
         if not os.path.isdir(start):
             start = os.path.expanduser("~")
-        p = pick_file(title, exts, start)
+        from . import display
+        with display.windowed():
+            p = pick_file(title, exts, start)
         if p:
             self.add_paths([p])
 
@@ -1046,7 +1051,8 @@ class Tool:
 
     # --------------------------------------------------------------- laço
     def frame(self):
-        for ev in self.pg.event.get():
+        from . import display
+        for ev in (display.events() if self.embedded else self.pg.event.get()):
             self.handle(ev)
         if self._drops and not self.busy:
             drops, self._drops = self._drops, []
@@ -1095,39 +1101,44 @@ def run_auto(paths: list[str], save: bool = True) -> int:
     P = S.Projeto()
     order = {"faixas": 0, "partitura": 1, "letra": 2}
     for p in sorted(paths, key=lambda p: order.get(S.classify(p), 9)):
-        print(f"{S.classify(p) or '?'}: {p}")
+        kind = {"faixas": "tracks", "partitura": "score", "letra": "lyrics"}.get(S.classify(p), "?")
+        print(f"{kind}: {p}")
         P.add(p, print)
     if not P.stems:
-        print("Faltam as faixas (zip ou pasta).")
+        print("The tracks are missing (zip or folder).")
         return 2
     if P.score:
         r = P.sync_score(print)
-        print("Partitura:", r.describe())
+        print("Score:", r.describe())
         for n in r.notes:
             print("  -", n)
         if r.confidence == "baixa":
-            print("  Confiança baixa: confira na janela (sem --auto).")
+            print("  Low confidence: check it in the window (without --auto).")
     if P.lyrics_raw:
         a = P.sync_lyrics(print)
-        print("Letra:", "sem faixa de voz para comparar" if a is None
-              else f"{a.describe()} (confiança {tt(a.confidence)})")
+        print("Lyrics:", "no vocal track to compare with" if a is None
+              else f"{a.describe()} (confidence {tt(a.confidence)})")
     if save:
         for line in P.save():
-            print("Gravado:", line)
+            print("Saved:", line)
     return 0
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Sincroniza faixas (Moises), partitura e letra "
-                                 "para o OpenJam.")
-    ap.add_argument("arquivos", nargs="*", help="zip/pasta das faixas, partitura, letra")
-    ap.add_argument("--auto", action="store_true", help="sem janela: sincroniza e grava")
-    ap.add_argument("--nao-gravar", action="store_true", help="com --auto: só mostra o resultado")
-    ap.add_argument("--captura", metavar="PNG", help="(testes) desenha a janela num PNG e sai")
-    ap.add_argument("--sem-som", action="store_true")
+    ap = argparse.ArgumentParser(description="Sync tracks (Moises), score and lyrics "
+                                 "for OpenJam.")
+    ap.add_argument("arquivos", nargs="*", help="tracks zip/folder, score, lyrics")
+    ap.add_argument("--auto", action="store_true", help="no window: sync and save")
+    ap.add_argument("--no-save", "--nao-gravar", dest="nao_gravar", action="store_true",
+                    help="with --auto: only show the result")
+    ap.add_argument("--screenshot", "--captura", dest="captura", metavar="PNG",
+                    help="(tests) draw the window to a PNG and exit")
+    ap.add_argument("--mute", "--sem-som", dest="sem_som", action="store_true", help="no sound")
     a = ap.parse_args(argv)
     if a.auto:
-        return run_auto(a.arquivos, save=not a.nao_gravar)
+        from .i18n import using
+        with using("en"):
+            return run_auto(a.arquivos, save=not a.nao_gravar)
     if a.captura:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
         tool = Tool(a.arquivos, headless=True, audio=False)
@@ -1137,7 +1148,7 @@ def main(argv=None) -> int:
         tool.view_t0 = max(0.0, tool.engine.now() - 4)
         tool.draw()
         tool.pg.image.save(tool.screen, a.captura)
-        print("captura:", a.captura)
+        print("screenshot:", a.captura)
         return 0
     Tool(a.arquivos, audio=not a.sem_som).run()
     return 0

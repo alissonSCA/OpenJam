@@ -19,7 +19,6 @@ from . import ui
 from .app import BG, MUTED, TEXT, H, W
 from .engine import AudioEngine, Track
 from .i18n import TRows, tt
-from .pitch import NOTE_NAMES_PT
 
 BPM_MIN, BPM_MAX = 30, 240
 METERS = [2, 3, 4, 5, 6, 7]
@@ -265,7 +264,7 @@ class ClassroomTools(ui.Screen):
         ui.text(s, tt("Progressão"), (x, y), 14, MUTED)
         y = ui.chips(s, self.hits, x, y + 22, [p[:2] for p in PROGRESSIONS], self.prog, "prog", h=34) + 14
         ui.text(s, tt("Tom"), (x, y), 14, MUTED)
-        y = ui.chips(s, self.hits, x, y + 22, [(i, NOTE_NAMES_PT[i]) for i in range(12)], self.key,
+        y = ui.chips(s, self.hits, x, y + 22, [(i, B.chord_label(n)) for i, n in enumerate(B._NAMES_EN)], self.key,
                      "key", size=13, h=34, gap=6) + 14
         ui.text(s, tt("Estilo"), (x, y), 14, MUTED)
         ui.chips(s, self.hits, x, y + 22, STYLES, self.style, "style", h=34)

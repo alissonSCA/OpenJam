@@ -195,6 +195,9 @@ class LyricsPanel:
 
         def run():
             self._picked = pick_file_dialog(start)
+        from . import display
+        self._windowed = display.windowed()          # o seletor ficaria atrás da tela cheia
+        self._windowed.__enter__()
         self._picked = None
         self._picker = threading.Thread(target=run, daemon=True)
         self._picker.start()
@@ -206,6 +209,7 @@ class LyricsPanel:
             self._align_done()
         if self._picker and not self._picker.is_alive():
             self._picker = None
+            self._windowed.__exit__(None, None, None)
             path, err = self._picked or (None, "")
             if path:
                 self.use_file(path)

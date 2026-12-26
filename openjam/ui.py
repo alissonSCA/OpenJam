@@ -12,6 +12,7 @@ from typing import Callable, Optional
 
 import pygame
 
+from . import display
 from .app import BG, MUTED, TEXT, H, W, load_icon
 from .i18n import tt
 
@@ -290,6 +291,8 @@ def run_screen(screen: pygame.Surface, view: Screen, fps: int = 30):
         while True:
             # um por vez: o que sobrar na fila é da próxima tela
             while (ev := pygame.event.poll()).type != pygame.NOEVENT:
+                if display.handle(ev):
+                    continue
                 got = "quit" if ev.type == pygame.QUIT else view.handle_event(ev)
                 if got is not None:
                     return got
@@ -310,18 +313,19 @@ def ask_file(view: Screen, title: str, exts: tuple, start: Optional[str] = None)
     start = start or downloads_dir()
     box: dict = {}
     th = threading.Thread(target=lambda: box.update(p=pick_file(title, exts, start)), daemon=True)
-    th.start()
     clock = pygame.time.Clock()
-    while th.is_alive():
-        for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
-                pygame.event.post(pygame.event.Event(pygame.QUIT))
-                return None
-        if view.window is not None:
-            view.hits.clear()
-            view.draw(view.window)
-            pygame.display.flip()
-        clock.tick(20)
+    with display.windowed():
+        th.start()
+        while th.is_alive():
+            for ev in display.events():
+                if ev.type == pygame.QUIT:
+                    pygame.event.post(pygame.event.Event(pygame.QUIT))
+                    return None
+            if view.window is not None:
+                view.hits.clear()
+                view.draw(view.window)
+                pygame.display.flip()
+            clock.tick(20)
     return box.get("p")
 
 

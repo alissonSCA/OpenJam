@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from contextlib import contextmanager
 
 LANGUAGES = [("pt", "Português", "PT"), ("en", "English", "EN"), ("es", "Español", "ES")]
 CODES = [c for c, _n, _s in LANGUAGES]
@@ -102,6 +103,17 @@ def set_language(code: str, save: bool = True) -> str:
 def next_language() -> str:
     """Passa para o próximo idioma (tecla F9)."""
     return set_language(CODES[(CODES.index(language()) + 1) % len(CODES)])
+
+
+@contextmanager
+def using(code: str):
+    """Só dentro do `with`, sem salvar (o terminal é sempre em inglês)."""
+    before = language()
+    set_language(code, save=False)
+    try:
+        yield
+    finally:
+        set_language(before, save=False)
 
 
 def tt(text: str, *args) -> str:

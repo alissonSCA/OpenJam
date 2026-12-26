@@ -864,7 +864,7 @@ _BUILTIN_TEXT = {
     "voz": {"iniciante": "Notas longas, escala de 5 notas e terças.",
             "intermediario": "Arpejos, escala maior e menor, quintas e oitavas.",
             "avancado": "Agilidade (9 notas), salto de oitava e escala cromática."},
-    "teclado": {"iniciante": "Cinco dedos com cada mão e os acordes de Dó, Fá e Sol.",
+    "teclado": {"iniciante": "Cinco dedos com cada mão e os acordes C, F e G.",
                 "intermediario": "Escala de Dó maior (passagem do polegar) e arpejos."},
     "bateria": {"iniciante": "Primeiras levadas (semínimas, rock básico, balada) e as primeiras "
                              "viradas com tons e surdo.",
@@ -918,7 +918,7 @@ def load_all(store) -> list[Activity]:
         try:
             out.append(load(folder, imported=when))
         except ActivityError as e:
-            print(f"Aviso: atividade {act_id} com problema: {e}")
+            print(f"Warning: activity {act_id} has a problem: {e}")
     out.sort(key=lambda a: (a.due or _dt.date.max, -a.imported))
     return out
 
@@ -964,6 +964,9 @@ def open_external(target: str) -> None:
     """Abre um link no navegador ou um arquivo no programa padrão do sistema."""
     import subprocess
     import webbrowser
+
+    from .display import step_aside
+    step_aside()
     if re.match(r"^https?://", target):
         webbrowser.open(target)
         return
@@ -1166,32 +1169,32 @@ def read_reports(folder: str) -> list[dict]:
 
 
 def summarize_reports(folder: str, csv_path: Optional[str] = None) -> str:
-    """Tabela (texto) das entregas de uma pasta + CSV opcional (uma linha por aluno e item)."""
+    """Tabela (texto, em inglês: é do terminal) das entregas de uma pasta + CSV opcional (uma linha por aluno e item)."""
     import csv
     docs = [d for d in (read_report_file(p) for p in _report_files(folder)) if d]
     reps = read_reports(folder)
     if not docs:
-        return f"Nenhuma entrega do OpenJam em {folder}"
+        return f"No OpenJam reports in {folder}"
     lines = []
     for d in sorted((d for d in docs if d["formato"] == ENTREGA_V2),
                     key=lambda d: -d["progresso"].get("minutos_semana", 0)):
         pr = d["progresso"]
-        lines.append(f"{d['aluno']}: {pr.get('texto_semana', '?')} de prática na semana, "
-                     f"sequência {pr.get('sequencia', 0)}, {len(pr.get('medalhas', []))} medalhas "
-                     f"(gerado {d['gerado_em']})")
+        lines.append(f"{d['aluno']}: {pr.get('texto_semana', '?')} of practice this week, "
+                     f"streak {pr.get('sequencia', 0)}, {len(pr.get('medalhas', []))} medals "
+                     f"(created {d['gerado_em']})")
     if lines:
         lines.append("")
     for d in sorted(reps, key=lambda d: (d["atividade"], d["aluno"].lower())):
         lines.append(f"{d['atividade']} — {d['aluno']}: {d['concluidos']}/{d['total']} "
-                     f"(gerado {d['gerado_em']})")
+                     f"(created {d['gerado_em']})")
         for it in d["itens"]:
             mark = "✔" if it["concluido"] else "·"
             if it["tipo"] in ("video", "pdf"):
-                res = f"visto {it['visto_em']}" if it["visto_em"] else "não visto"
+                res = f"seen {it['visto_em']}" if it["visto_em"] else "not seen"
             else:
-                res = (f"nota {it['melhor_nota']} (meta {it['meta']}), "
+                res = (f"score {it['melhor_nota']} (goal {it['meta']}), "
                        f"{it['minutos_praticados']} min" if it["melhor_nota"] is not None
-                       else f"sem resultado (meta {it['meta']}), {it['minutos_praticados']} min")
+                       else f"no result (goal {it['meta']}), {it['minutos_praticados']} min")
             lines.append(f"   {mark} {it['titulo']}: {res}")
     if csv_path:
         with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -1204,7 +1207,7 @@ def summarize_reports(folder: str, csv_path: Optional[str] = None) -> str:
                                 "sim" if it["concluido"] else "não", it["meta"],
                                 it["melhor_nota"], it["precisao"], it["data_melhor"],
                                 it["minutos_praticados"], it["visto_em"]])
-        lines.append(f"\nPlanilha: {csv_path}")
+        lines.append(f"\nSpreadsheet: {csv_path}")
     return "\n".join(lines).strip()
 
 
@@ -1393,11 +1396,11 @@ def interactive_new(out_zip: Optional[str] = None, ask=input, say=print) -> Opti
             if not raw:
                 continue
             if choices and raw not in choices:
-                say(f"  escolha uma opção: {', '.join(choices)}"); continue
+                say(f"  choose one of: {', '.join(choices)}"); continue
             try:
                 return conv(raw)
             except (ValueError, ActivityError) as e:
-                say(f"  valor inválido: {e}")
+                say(f"  invalid value: {e}")
 
     def int_list(s):
         return [int(x) for x in re.split(r"[\s,;]+", s.strip()) if x]
@@ -1405,85 +1408,86 @@ def interactive_new(out_zip: Optional[str] = None, ask=input, say=print) -> Opti
     def float_list(s):
         return [float(x.replace(",", ".")) for x in re.split(r"[\s;]+|,(?=\s)", s.strip()) if x]
 
-    say("Nova atividade do OpenJam — ENTER aceita o valor entre colchetes.\n")
-    head = {"titulo": q("Título da atividade"), "professor": q("Seu nome (professor)", ""),
-            "instrumento": q("Instrumento (guitarra/voz)", "guitarra",
+    say("New OpenJam activity — ENTER accepts the value in brackets.\n")
+    head = {"titulo": q("Activity title"), "professor": q("Your name (teacher)", ""),
+            "instrumento": q("Instrument (guitarra = guitar, voz = voice)", "guitarra",
                              choices=["guitarra", "voz"])}
-    prazo = q("Prazo (AAAA-MM-DD, vazio = sem prazo)", "")
+    prazo = q("Due date (YYYY-MM-DD, empty = none)", "")
     if prazo:
         head["prazo"] = _dt.date.fromisoformat(prazo)
-    head["meta"] = q("Nota para concluir cada exercício (0–100)", 70, int)
+    head["meta"] = q("Score needed to complete each exercise (0–100)", 70, int)
     work = tempfile.mkdtemp(prefix="openjam-nova-")
     items: list[dict] = []
-    menu = ("1 texto  2 vídeo  3 pdf  4 exercício do OpenJam  5 exercício novo de guitarra  "
-            "6 vocalise novo  7 partitura/música  0 terminar")
+    menu = ("1 text  2 video  3 pdf  4 OpenJam exercise  5 new guitar exercise  "
+            "6 new vocal exercise  7 score/song  0 finish")
     while True:
         say("\n" + menu)
-        op = q("Adicionar", "0", choices=list("01234567"))
+        op = q("Add", "0", choices=list("01234567"))
         it: dict = {}
         if op == "0":
             if items:
                 break
-            say("  adicione pelo menos um item"); continue
+            say("  add at least one item"); continue
         if op == "1":
-            it = {"tipo": "texto", "texto": q("Texto")}
+            it = {"tipo": "texto", "texto": q("Text")}
         elif op == "2":
-            it = {"tipo": "video", "titulo": q("Título", "Vídeo"), "url": q("Link (https://…)")}
+            it = {"tipo": "video", "titulo": q("Title", "Video"), "url": q("Link (https://…)")}
         elif op in ("3", "7"):
-            src = os.path.expanduser(q("Caminho do arquivo no seu computador"))
+            src = os.path.expanduser(q("Path of the file on your computer"))
             if not os.path.exists(src):
-                say("  arquivo não encontrado"); continue
+                say("  file not found"); continue
             sub = "material" if op == "3" else "musicas"
             os.makedirs(os.path.join(work, sub), exist_ok=True)
             rel = f"{sub}/{os.path.basename(src)}"
             (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(work, rel))
             it = {"tipo": "pdf" if op == "3" else "musica", "arquivo": rel,
-                  "titulo": q("Título", os.path.splitext(os.path.basename(src))[0])}
+                  "titulo": q("Title", os.path.splitext(os.path.basename(src))[0])}
             if op == "7":
-                it["trilha"] = q("Trilha/voz que o aluno toca (vazio = automática)", "", int) or None
-                pct = q("Andamento em % do original", 100, float)
+                it["trilha"] = q("Part/voice the student plays (empty = automatic)", "", int) or None
+                pct = q("Tempo in % of the original", 100, float)
                 if pct != 100:
                     it["andamento"] = round(pct / 100, 3)
-                it["meta"] = q("Meta (nota)", head["meta"], int)
+                it["meta"] = q("Goal (score)", head["meta"], int)
         elif op == "4":
             say(describe_all())
-            it = {"tipo": "exercicio", "id": q("Id do exercício")}
-            bpm = q("Andamento em bpm (vazio = o do exercício)", "", float)
+            it = {"tipo": "exercicio", "id": q("Exercise id")}
+            bpm = q("Tempo in bpm (empty = the exercise's own)", "", float)
             if bpm:
                 it["bpm"] = bpm
-            it["meta"] = q("Meta (nota)", head["meta"], int)
+            it["meta"] = q("Goal (score)", head["meta"], int)
         elif op == "5":
-            it = {"tipo": "exercicio", "instrumento": "guitarra", "titulo": q("Título"),
-                  "nivel": q("Nível", "intermediario", choices=LEVEL_ORDER)}
-            say("  Forma: para cada corda (6 = Mi grave … 1 = Mi agudo), as casas separadas por "
-                "espaço; vazio = corda não usada.")
+            it = {"tipo": "exercicio", "instrumento": "guitarra", "titulo": q("Title"),
+                  "nivel": q("Level", "intermediario", choices=LEVEL_ORDER)}
+            say("  Shape: for each string (6 = low E … 1 = high E), the frets separated by "
+                "spaces; empty = string not used.")
             forma = {}
             for corda in range(6, 0, -1):
-                cs = q(f"   corda {corda}", "", int_list)
+                cs = q(f"   string {corda}", "", int_list)
                 if cs:
                     forma[str(corda)] = cs
             it["forma"] = forma
-            it["tonica"] = q("Tônica (Lá, Ré#, …)")
-            it["acordes"] = q("Acordes (um por compasso, ex.: Am G F G)", "").split() or None
-            it["estilo"] = q("Estilo", "rock", choices=list(ESTILOS))
-            it["bpm"] = q("Andamento (bpm)", 80, float)
-            it["figura"] = q("Figura", "seminima",
+            it["tonica"] = q("Root (A, D#, …)")
+            it["acordes"] = q("Chords (one per bar, e.g. Am G F G)", "").split() or None
+            it["estilo"] = q("Style (balada = ballad)", "rock", choices=list(ESTILOS))
+            it["bpm"] = q("Tempo (bpm)", 80, float)
+            it["figura"] = q("Note value (seminima = quarter, colcheia = eighth, tercina = triplet, "
+                             "semicolcheia = sixteenth)", "seminima",
                              choices=["seminima", "colcheia", "tercina", "semicolcheia"])
-            it["grupos"] = q("Grupos (0 = sobe e desce; 3 = grupos de 3)", 0, int)
-            it["meta"] = q("Meta (nota)", head["meta"], int)
+            it["grupos"] = q("Groups (0 = up and down; 3 = groups of 3)", 0, int)
+            it["meta"] = q("Goal (score)", head["meta"], int)
         elif op == "6":
-            it = {"tipo": "exercicio", "instrumento": "voz", "titulo": q("Título"),
-                  "nivel": q("Nível", "iniciante", choices=LEVEL_ORDER),
-                  "graus": q("Graus (1 = tônica, 8 = oitava, 0 = pausa), ex.: 1 3 5 8 5 3 1",
+            it = {"tipo": "exercicio", "instrumento": "voz", "titulo": q("Title"),
+                  "nivel": q("Level", "iniciante", choices=LEVEL_ORDER),
+                  "graus": q("Degrees (1 = root, 8 = octave, 0 = rest), e.g. 1 3 5 8 5 3 1",
                              conv=int_list)}
-            it["duracoes"] = q("Durações em tempos (mesma quantidade), ex.: 1 1 1 1 1 1 2",
+            it["duracoes"] = q("Durations in beats (same count), e.g. 1 1 1 1 1 1 2",
                                conv=float_list)
-            it["escala"] = q("Escala", "maior", choices=[k for k in ESCALAS if k.isascii()])
-            it["tonalidades"] = q("Tonalidades", "sobe-desce-meio-tom",
+            it["escala"] = q("Scale (maior = major, menor = minor)", "maior", choices=[k for k in ESCALAS if k.isascii()])
+            it["tonalidades"] = q("Keys (sobe-desce = up and down, meio-tom = semitone, fixa = fixed)", "sobe-desce-meio-tom",
                                   choices=["sobe-desce-meio-tom", "sobe-desce-tom", "fixa"])
-            it["ate"] = q("Até quantos semitons acima", 4, int)
-            it["bpm"] = q("Andamento (bpm)", 90, float)
-            it["meta"] = q("Meta (nota)", head["meta"], int)
+            it["ate"] = q("Up to how many semitones above", 4, int)
+            it["bpm"] = q("Tempo (bpm)", 90, float)
+            it["meta"] = q("Goal (score)", head["meta"], int)
         it = {k: v for k, v in it.items() if v not in (None, "", [])}
         # confere o item já, para o professor corrigir na hora
         with open(os.path.join(work, MANIFEST), "w", encoding="utf-8") as f:
@@ -1491,15 +1495,15 @@ def interactive_new(out_zip: Optional[str] = None, ask=input, say=print) -> Opti
         try:
             load(work)
         except ActivityError as e:
-            say("  Problema: " + str(e).splitlines()[-1] + " — item descartado, tente de novo.")
+            say("  Problem: " + str(e).splitlines()[-1] + " — item discarded, try again.")
             continue
         items.append(it)
-        say(f"  ok ({len(items)} itens)")
+        say(f"  ok ({len(items)} items)")
     with open(os.path.join(work, MANIFEST), "w", encoding="utf-8") as f:
         f.write(dump_manifest(head, items))
     from .store import slug
     out_zip = out_zip or os.path.abspath(slug(head["titulo"]) + ".zip")
     path, act = pack(work, out_zip)
     shutil.rmtree(work, ignore_errors=True)
-    say(f"\nPronto: {path}  ({len(act.items)} itens). Mande este arquivo aos alunos.")
+    say(f"\nDone: {path}  ({len(act.items)} items). Send this file to your students.")
     return path
