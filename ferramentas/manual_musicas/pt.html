@@ -1,0 +1,115 @@
+<section class="cover"><img src="{{logo}}" alt="OpenJam">
+<h1>Como preparar músicas</h1>
+<p class="lead">Do arquivo de áudio até a música pronta para o aluno tocar, com a partitura no tempo certo da gravação.</p>
+<ol class="steps">
+<li data-n="1"><b>Reúna os arquivos:</b> as faixas separadas e a partitura.</li>
+<li data-n="2"><b>Abra tudo</b> em [[Preparar música]]. O encaixe é automático.</li>
+<li data-n="4"><b>Confira as ligações:</b> qual trilha é qual faixa.</li>
+<li data-n="5"><b>Ouça e corrija</b> só o que estiver fora do lugar.</li>
+<li data-n="7"><b>Junte ou divida</b> trilhas, se a aula pedir.</li>
+<li data-n="9"><b>Grave</b> e mande um único arquivo para os alunos.</li>
+</ol>
+<p>Os números são os capítulos deste manual. Se a partitura combina com a gravação, bastam o 1, o 2, o 4, o 5 e o 9.</p>
+<div class="tip"><p><b>Duas palavras que este manual usa o tempo todo.</b> <b>Trilha</b> é uma parte da <i>partitura</i> (voz, guitarra 1, baixo). <b>Faixa</b> é um pedaço do <i>áudio</i> (o som só da voz, só da guitarra).</p></div>
+<p>Vale para as versões do OpenJam depois da 0.8.0.</p></section>
+
+<h2 class="new"><span class="n">1</span>Reúna os arquivos</h2>
+<table><tr><th>Arquivo</th><th>O que é e onde conseguir</th></tr>
+<tr><td><b>Faixas</b><br>obrigatório</td><td>A gravação separada em voz, guitarra, baixo, bateria… Envie a música ao Moises (ou a outro separador), exporte <b>todas as faixas</b> e use o <code>.zip</code> ou a pasta, sem renomear nada.</td></tr>
+<tr><td><b>Partitura</b><br>para o aluno ver as notas</td><td>Guitar Pro (<code>.gp3</code> a <code>.gp</code>), MusicXML (<code>.musicxml</code>, <code>.mxl</code>), MIDI ou MuseScore (<code>.mscz</code>). Para guitarra e baixo, prefira Guitar Pro ou MusicXML com tablatura: trazem corda, casa e timbre.</td></tr>
+<tr><td><b>Letra</b><br>opcional</td><td>Um <code>.lrc</code>. Se a partitura já traz a letra nas notas da voz, não precisa.</td></tr></table>
+<p><b>Escolha a mesma versão.</b> Ao vivo, acústica, videoclipe e álbum costumam ter durações, tons e trechos diferentes. Quanto mais perto a partitura estiver da gravação, menos trabalho você terá.</p>
+<div class="tip"><p>Guarde uma cópia do <code>.zip</code> original. Ao gravar, o OpenJam põe a partitura e os ajustes dentro do próprio <code>.zip</code>.</p></div>
+
+<h2><span class="n">2</span>Abra tudo</h2>
+<p>Na tela inicial, clique em [[Modo Professor]] e depois em [[Preparar música]].</p>
+{{img:professor|O cartão [[Preparar música]] é o primeiro do Modo Professor.}}
+<p>Arraste as faixas, a partitura e a letra para a janela, em qualquer ordem, ou clique em cada quadro do alto. Em tela cheia, aperte <code>F11</code> para poder arrastar. Uma pasta de faixas só entra arrastada; pelo clique, use o <code>.zip</code>.</p>
+<p>Espere a mensagem do alto. <b>“Partitura encaixada (confiança alta)”</b> é o melhor caso; com confiança menor, confira com mais cuidado.</p>
+
+<h2 class="new"><span class="n">3</span>Conheça a tela</h2>
+{{img:mapa|A tela inteira. Os números estão explicados abaixo.}}
+<ol class="map">
+<li><b>Os três arquivos.</b> Verde quer dizer que já entrou.</li>
+<li><b>As trilhas da partitura.</b> Clique no nome para ver e editar aquela trilha.</li>
+<li><b>Os três modos</b> de ajuste.</li>
+<li><b>Ouvir ou parar</b> (barra de espaço).</li>
+<li><b>As notas</b>, embaixo da onda da gravação. As linhas amarelas são os compassos.</li>
+<li><b>Gravar</b> (<code>Ctrl+S</code>).</li>
+<li><b>Juntar trilhas</b> numa só.</li></ol>
+
+<h2><span class="n">4</span>Confira as ligações</h2>
+<p>O botão embaixo de cada trilha diz que faixa da gravação ela é. Se o palpite estiver errado ou vazio, clique nele e escolha.</p>
+{{img:ligar|A “Clean Guitar” da partitura é a faixa “Guitar 1”.}}
+<p>Isso define duas coisas: com que som a partitura é comparada e que faixa abaixa quando o aluno toca. Várias trilhas podem usar a mesma faixa. O <b>+</b> liga <b>mais uma</b> faixa à trilha.</p>
+<p>Mudou uma ligação e a partitura está fora do lugar? No modo [[Mover tudo]], clique em [[Encaixar sozinho]].</p>
+
+<h2><span class="n">5</span>Ouça e corrija</h2>
+<p>Ligue [[Som das notas]] e aperte espaço: a trilha escolhida toca por cima da gravação. Se as duas soam juntas, está certo. Confira o <b>começo</b>, o <b>meio</b> e o <b>fim</b>. Clicar na régua ou na onda pula para aquele ponto.</p>
+<h3>A música toda está adiantada ou atrasada</h3>
+<p>Use [[Mover tudo]]. O jeito mais rápido: pare onde a primeira nota da trilha soa e clique em [[Começa aqui]]. Se o fim ainda escapar, pare onde a última nota soa e clique em [[Termina aqui]]. Você também pode arrastar a partitura para os lados.</p>
+{{img:mover|O modo [[Mover tudo]] age na partitura, na letra ou nas duas.}}
+<h3>Só um pedaço está fora</h3>
+<p>Use [[Ajustar trechos]]. Primeiro clique num compasso certo antes do problema e em outro depois: eles ficam presos. Então arraste a linha amarela do compasso errado até o som.</p>
+<p>No mesmo modo, arraste uma linha da letra (as seguintes vão junto) ou uma nota. A borda direita muda onde ela acaba.</p>
+<div class="tip"><p><b>Errou? <code>Ctrl+Z</code>.</b> Ele desfaz qualquer passo, um por vez. E o arquivo original da partitura nunca é alterado.</p></div>
+
+<h2 class="new"><span class="n">6</span>Quando a gravação não é igual à partitura</h2>
+<h3>A gravação pula um trecho</h3>
+<p>É comum em videoclipes e versões de rádio. O OpenJam procura o corte sozinho e o mostra em laranja. As notas que a gravação não tem ficam fora do jogo.</p>
+{{img:trechos|Um corte de 6 compassos e, na letra, linhas espremidas.}}
+<p>Ouça em volta do corte. Se ele estiver no lugar errado, vá em [[Ajustar trechos]], deixe o corte à vista e use [[◂ corte 1 compasso antes]] ou [[corte 1 compasso depois ▸]].</p>
+<p>Uma letra feita para a versão longa pode ter linhas amontoadas nesse ponto. O botão “Tirar … linhas espremidas da letra”, no mesmo modo, apaga só essas.</p>
+<h3>A gravação está em outro tom ou desafinada</h3>
+<p>A mensagem do alto avisa, por exemplo: <b>“tom da gravação: +2 · Lá = 430 Hz”</b>. O número diz quantos semitons a gravação está acima (+) ou abaixo (−) da partitura.</p>
+<ul><li><b>Só o tom aparece:</b> as casas continuam certas, mas o aluno precisa afinar o instrumento esses semitons acima ou abaixo da afinação da partitura.</li>
+<li><b>Aparece “Lá = … Hz”:</b> a guitarra do aluno vai soar desafinada junto com a gravação. Corrija o áudio.</li></ul>
+<p>O OpenJam ainda não corrige o áudio. Faça isso num editor como o Audacity 3, <b>antes</b> de separar as faixas:</p>
+<ol><li>Divida 440 pelo valor do Lá. Exemplo: 440 ÷ 430 = 1,023.</li>
+<li>Multiplique por <b>0,944</b> para cada semitom que quiser descer, ou por <b>1,059</b> para cada um que quiser subir. Para levar o “+2” do exemplo a “+1”: 1,023 × 0,944 = <b>0,966</b>.</li>
+<li>No Audacity, selecione tudo e abra <i>Effect → Pitch and Tempo → Change Speed and Pitch</i>. Escreva o resultado em <i>Speed Multiplier</i>, aplique e exporte.</li>
+<li>Separe as faixas desse novo arquivo e comece de novo no capítulo 2.</li></ol>
+<div class="tip"><p><b>Que tom buscar?</b> “0” deixa a gravação na afinação da própria partitura. Se a partitura pede guitarra meio tom abaixo e seus alunos usam a afinação padrão, busque “+1”.</p></div>
+
+<h2><span class="n">7</span>Junte trilhas</h2>
+<p>Muitas partituras separam o mesmo guitarrista em duas trilhas, uma limpa e outra com distorção. Para o aluno tocar tudo como uma guitarra só:</p>
+<ol><li>Clique em [[Juntar trilhas…]], embaixo da lista.</li><li>Marque as trilhas.</li>
+<li>Escolha qual vale quando elas tocam ao mesmo tempo. Em geral é a que leva a melodia ou o solo.</li><li>Clique em [[Juntar]].</li></ol>
+{{img:juntar|Marque as duas guitarras e diga qual vale nos trechos em comum.}}
+{{img:juntada|A trilha juntada. Azul é guitarra limpa; laranja é distorção.}}
+<p>O <b>timbre</b> vem da partitura e fica marcado em cada nota. Se vier errado, clique na etiqueta ao lado do nome da trilha antes de juntar. Se o separador também dividiu a guitarra em duas faixas, cada trilha juntada mantém a sua ligação.</p>
+{{img:jogo|No jogo, a faixa do alto avisa a hora de trocar o timbre.}}
+<p>Para desfazer depois: [[Juntar trilhas…]] e [[Separar de novo]].</p>
+
+<h2><span class="n">8</span>Divida uma faixa entre alunos</h2>
+<p>Serve para dois a quatro alunos cantarem ou tocarem a mesma faixa, cada um na sua vez.</p>
+<ol><li>Clique na trilha e no modo [[Dividir faixa]].</li><li>Escolha o número de partes.</li>
+<li>Clique em [[Revezar por frase]] ou [[A cada 4 compassos]].</li>
+<li>Para mudar um trecho, escolha a parte e clique ou arraste na linha da divisão, embaixo.</li></ol>
+{{img:dividir|Uma voz dividida entre dois alunos, frase a frase.}}
+<p>O botão [[Todos]] marca os trechos em que todos participam. No jogo, cada parte vira uma voz própria, com as suas notas. A divisão é no tempo: ela não separa dois sons que estão juntos na mesma faixa.</p>
+
+<h2 class="new"><span class="n">9</span>Grave e entregue</h2>
+<ol><li>Aperte <code>Ctrl+S</code> ou [[Gravar]]. Tudo vai para dentro do <code>.zip</code> das faixas.</li>
+<li>Mande esse <code>.zip</code> para o aluno.</li>
+<li>O aluno põe o <code>.zip</code> na pasta de músicas dele, sem descompactar:</li></ol>
+<table><tr><th>Sistema</th><th>Pasta</th></tr><tr><td>Windows</td><td><code>C:\Users\nome\Music\OpenJam</code></td></tr>
+<tr><td>macOS</td><td><code>~/Music/OpenJam</code></td></tr><tr><td>Linux</td><td><code>~/Músicas/OpenJam</code> ou <code>~/Music/OpenJam</code></td></tr></table>
+<p>Se a pasta não existir, é só criar. A música aparece no menu na próxima vez que o OpenJam abrir. Se você trabalhou com uma <b>pasta</b> em vez de um <code>.zip</code>, compacte-a antes de mandar.</p>
+<p>Para mudar algo depois, abra o mesmo <code>.zip</code> em [[Preparar música]]: os ajustes continuam lá.</p>
+<div class="tip"><p>Gravações e partituras costumam ter direitos autorais. Não publique os pacotes em páginas abertas.</p></div>
+
+<h2 class="new"><span class="n">10</span>Antes de mandar</h2>
+<ul><li>Ouvi o começo, o meio e o fim com o som das notas ligado.</li><li>Ouvi em volta de cada corte.</li>
+<li>Cada trilha está ligada à faixa certa.</li><li>A guitarra do aluno está na afinação da gravação.</li><li>Gravei e abri a música no OpenJam como aluno.</li></ul>
+<h3>Problemas comuns</h3>
+<table><tr><th>O que acontece</th><th>O que fazer</th></tr>
+<tr><td>Não encaixou sozinho</td><td>Confira as ligações e clique em [[Encaixar sozinho]]. Se não resolver, use [[Começa aqui]] e [[Termina aqui]].</td></tr>
+<tr><td>Começa certo e vai atrasando</td><td>[[Termina aqui]] na última nota. Se só um pedaço escapa, [[Ajustar trechos]].</td></tr>
+<tr><td>Fica certo até um ponto e depois erra tudo</td><td>A gravação tem um trecho a mais ou a menos. Veja o capítulo 6.</td></tr>
+<tr><td>As notas parecem certas, mas o aluno soa desafinado</td><td>Veja o tom e o Lá na mensagem do alto (capítulo 6). Eles aparecem ao encaixar.</td></tr>
+<tr><td>A guitarra não mostra corda e casa</td><td>A partitura não tem tablatura. Procure em Guitar Pro ou MusicXML com tablatura.</td></tr>
+<tr><td>A música não aparece para o aluno</td><td>Confira a pasta do capítulo 9 e reabra o OpenJam.</td></tr></table>
+<h3>Atalhos</h3>
+<table><tr><th>Tecla</th><th>O que faz</th></tr><tr><td>Espaço</td><td>tocar ou parar</td></tr><tr><td>Roda do mouse · <code>Ctrl</code> + roda</td><td>andar na música · zoom</td></tr>
+<tr><td><code>Z</code></td><td>ver a música inteira</td></tr><tr><td><code>TAB</code></td><td>próxima trilha</td></tr><tr><td><code>Ctrl+Z</code> · <code>Ctrl+S</code></td><td>desfazer · gravar</td></tr><tr><td><code>F1</code></td><td>todos os atalhos</td></tr></table>

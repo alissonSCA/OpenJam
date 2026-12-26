@@ -116,6 +116,14 @@ def test_tablatura_do_musicxml(xml):
     assert [(round(t, 2), n) for t, n in song.sections] == [(0.0, "Intro"), (round(24 * BAR, 2), "Solo")]
 
 
+def test_faixas_com_o_mesmo_nome_se_distinguem(tmp_path):
+    from openjam.importers.stems import load_stems
+    for n in ("Vocals", "Guitar 1", "Guitar 2", "Bass"):
+        sf.write(str(tmp_path / f"Musica-{n}.wav"), np.zeros(8000, np.float32), 8000)
+    assert sorted(s.name for s in load_stems(str(tmp_path), analyze=False, score=False).stems) == \
+        ["Baixo", "Guitar 1", "Guitar 2", "Voz"]
+
+
 # ------------------------------------------------------------------- encaixe
 def test_gravacao_em_outro_tom_e_desafinada(tmp_path, xml):
     song = load_song(xml)

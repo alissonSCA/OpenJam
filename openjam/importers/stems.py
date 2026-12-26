@@ -547,12 +547,16 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
         pre, suf = _common_affixes(bases)
         cores = [b[len(pre): len(b) - len(suf) if suf else None] or b for b in bases]
         choir = any(w in _norm(c) for c in cores for w in CHOIR_WORDS)
-        for f, core in zip(audio, cores):
+        pretty = [_pretty(c) for c in cores]
+        for i, c in enumerate(cores):            # duas guitarras: cada uma com o nome do seu arquivo
+            if [_pretty(k) for k in cores].count(pretty[i]) > 1:
+                pretty[i] = c.replace("_", " ").strip(" -.").title() or c
+        for f, core, name in zip(audio, cores, pretty):
             if re.search(CLICK_RE, _norm(core)):
                 kind = "metronomo"
             else:
                 kind = "voz" if _is_vocal(core, choir) else "acompanhamento"
-            stems.append(Stem(os.path.join(folder, f), _pretty(core), kind))
+            stems.append(Stem(os.path.join(folder, f), name, kind))
     for st in stems:
         st.duration = _audio_duration(st.path)
     if not man.get("faixa"):  # sem manifesto: voz principal primeiro, depois outras vozes

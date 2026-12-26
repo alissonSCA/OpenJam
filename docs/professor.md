@@ -35,6 +35,11 @@ atividade, um PDF ou uma partitura abrem no editor.
 - **Juntar trilhas…** (embaixo da lista): transforma a guitarra limpa e a distorcida numa trilha só, com o
   timbre de cada nota marcado na edição e no jogo.
 
+Manual ilustrado em PDF: [português](preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) ·
+[English](preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
+[español](preparar-musicas/OpenJam-Preparar-canciones-es.pdf). Mudou a tela? `python
+ferramentas/manual_musicas/gerar.py` refaz os três.
+
 Passo a passo completo: [ferramentas](../ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo).
 
 ## Criar atividade

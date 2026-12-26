@@ -57,6 +57,7 @@ Abre UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3 e pastas/zips de
 ## Documentação
 
 - [**Manual**](docs/manual.md) — teclas, formatos, faixas, letra, cada instrumento, arquitetura e testes
+- [**Como preparar músicas** (PDF)](docs/preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) — passo a passo ilustrado
 - [**Modo Professor** e idiomas](docs/professor.md)
 - [Atividades do professor](docs/atividades.md) — e o [guia para gerar atividades com IA](docs/guia-atividades-para-ia.md)
 - [Estudar](docs/estudar.md) · [Turma](docs/turma.md) · [Avatar](docs/avatar.md)
