@@ -18,15 +18,22 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-- **Acordes na guitarra valem pelo que soou.** O OpenJam confere se o acorde certo soou em
-  cada batida: tocar outro acorde (G no lugar de Am, A no lugar de Am…) não vale mais. Medido
-  com guitarra de verdade: acordes certos 100%, errados 0%, com batidas fortes e fracas.
-- **Batidas que o OpenJam perdia agora contam.** A batida lenta (a palheta passando pelas
-  cordas com o acorde anterior ainda soando) passou a ser detectada — numa gravação de batidas
-  seguidas, de 29 para 49 de 62. E se a batida ainda escapar, o acorde vale pelo **som** na
-  hora certa; deixar o acorde anterior soando sem tocar de novo não conta.
-- **Dica: não deixe a entrada saturar.** Som saturado inventa notas e atrapalha a leitura dos
-  acordes. Ajuste o ganho da interface para os picos ficarem bem abaixo do máximo.
-- **Correção.** O jogo não fecha mais ao abafar as cordas logo depois de uma batida.
-- **Para quem desenvolve:** `ferramentas/testar_acordes.py`, uma bancada para ver, batida a
-  batida, o que a conferência de acordes está lendo (e gravar para reanalisar).
+- **Modo Professor.** Uma tela só para o professor, com o que ele usa na aula: preparar músicas
+  (faixas, partitura e letra num arquivo só), criar atividades sem escrever código, receber as
+  entregas, cuidar da turma, conferir o equipamento e ferramentas de aula (metrônomo, bases em
+  repetição e afinador). Abra pelo botão **Modo Professor** ou pelo atalho **OpenJam Professor**
+  (Windows e Linux). Dá para proteger com PIN.
+- **Treino de acordes (guitarra e teclado MIDI).** Acertar X acordes em até Y segundos: o próximo
+  só aparece quando o atual soa certo. O professor escolhe os acordes, a quantidade e o tempo, na
+  aula ou numa atividade para casa. No fim, o tempo médio de cada acorde mostra o que treinar mais.
+  *Reconhecimento novo, medido até aqui só com guitarra sintetizada: se um acorde certo não passar,
+  avise.* Use som limpo, sem distorção.
+- **Português, inglês e espanhol.** Troque em PT / EN / ES, no alto da tela (`F9`). Os acordes
+  aparecem em cifra (Cm, G7) nos três idiomas, e o README também está nos três.
+- **Tela cheia.** O programa abre em tela cheia; `F11` alterna com a janela e `ESC` volta ou fecha.
+- **Diagramas de acorde** mostram a pestana e os dedos certos (F, Bm…).
+- **Terminal em inglês.** As opções ganharam nomes em inglês (`--tuner`, `--import`…); os antigos em
+  português continuam valendo.
+
+**Professores:** uma atividade com treino de acordes só abre na versão 0.8.0 ou mais nova. Peça
+aos alunos que atualizem antes de mandar.
