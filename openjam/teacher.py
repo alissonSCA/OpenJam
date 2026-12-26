@@ -295,6 +295,8 @@ class InboxScreen(ui.Screen):
                     res = tt("visto") if it.get("visto_em") else tt("não visto")
                 elif it.get("melhor_nota") is None:
                     res = tt("sem resultado")
+                elif it.get("treino"):
+                    res = A.drill_result(it)
                 else:
                     res = tt("nota {0}  ·  meta {1}", it["melhor_nota"], it.get("meta"))
                 rr = ui.text(s, res, (x + w, y + 1), 13, ui.GREEN if ok else ui.AMBER if
@@ -519,7 +521,7 @@ class TeacherHome(ui.Screen):
             ("turma", tt("Minha turma"), tt("Alunos, códigos e o ranking de minutos de prática."),
              tt("1 aluno") if n == 1 else tt("{0} alunos", n)),
             ("equipamento", tt("Equipamento"), tt("Entrada, latência, MIDI e teste do microfone."), ""),
-            ("aula", tt("Ferramentas de aula"), tt("Metrônomo, bases para tocar junto e afinador."), ""),
+            ("aula", tt("Ferramentas de aula"), tt("Metrônomo, bases para tocar junto, treino de acordes e afinador."), ""),
         ]
 
     def handle_event(self, ev):
@@ -674,10 +676,29 @@ def _run_classroom(screen, actions):
     engine = actions.get("motor")
     while True:
         got = ui.run_screen(screen, ClassroomTools(engine() if engine else None), fps=60)
+        if got == "treino":
+            if _run_drill(screen, actions) == "quit":
+                return "quit"
+            continue
         if got != "afinador":
             return got
         if actions["afinador"](screen, "guitarra") == "quit":
             return "quit"
+
+
+def _run_drill(screen, actions):
+    """Treino de acordes na aula: escolher → treinar → voltar à escolha."""
+    from .drill_screen import DrillSetup
+    setup = DrillSetup()
+    while True:
+        got = ui.run_screen(screen, setup)
+        if not isinstance(got, tuple):
+            return got
+        end = actions["treino"](screen, got[1])
+        if end == "quit":
+            return "quit"
+        if end:                                   # microfone ocupado, sem entrada…
+            setup.notify(str(end), 7, ui.AMBER)
 
 
 def _run_gear(screen, gear: GearScreen, actions):

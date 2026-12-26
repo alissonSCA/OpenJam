@@ -1056,6 +1056,18 @@ class Menu:
         out = []
         if it.playable:
             b = st.get("best")
+            if it.drill is not None:
+                n = it.drill.count
+                out.append((tt("Meta: {0}", it.drill.goal_text), TEXT))
+                if b is None:
+                    out.append((tt("Você ainda não completou este item"), MUTED))
+                elif st.get("done"):
+                    out.append((tt("✔ Concluído"), (90, 210, 120)))
+                else:
+                    out.append((tt("Seu melhor: {0} de {1}", round(b.nota * n / 100), n), (255, 190, 90)))
+                if st.get("practice", 0) >= 60:
+                    out.append((tt("{0} de prática", fmt_minutes(st['practice'])), MUTED))
+                return out
             meta = tt("Meta: nota {0}", it.meta)
             if it.level:
                 meta += tt(" · exigência {0}", LEVEL_NAMES[it.level])
@@ -1149,6 +1161,10 @@ class Menu:
                 body.append((tt("✔ Visto em {0}", when), (90, 210, 120)))
         else:
             body.append((it.artist, MUTED))
+            if it.drill is not None:
+                body.append((tt("Um acorde atrás do outro: o próximo só aparece quando você acerta o "
+                                "atual."), TEXT))
+                body.append((tt("ENTER abre o treino."), MUTED))
             if it.spec.get("arquivo"):
                 body.append((tt("Arquivo: {0}", it.spec['arquivo']), MUTED))
             if it.voice is not None:

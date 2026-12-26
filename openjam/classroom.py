@@ -4,7 +4,8 @@ Os dois tocam em repetição sem emenda (`AudioEngine.loop`), um de cada vez.
 
   ESPAÇO   liga/para o que está aberto        TAB   metrônomo ↔ bases
   ← →      andamento −1/+1 (SHIFT: 10)        T     marca o andamento batendo a tecla
-  A        afinador                           ESC   volta
+  A        afinador                           C     treino de acordes (drill_screen.py)
+  ESC      volta
 """
 from __future__ import annotations
 
@@ -162,9 +163,11 @@ class ClassroomTools(ui.Screen):
                 self.do_tap()
             elif k == pygame.K_a:
                 return "afinador"
+            elif k == pygame.K_c:
+                return "treino"
         elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             what = self.hits.at(ev.pos)
-            if what in ("voltar", "afinador"):
+            if what in ("voltar", "afinador", "treino"):
                 return what
             if what == "play":
                 self.stop() if self.playing else self.play()
@@ -209,7 +212,11 @@ class ClassroomTools(ui.Screen):
         self.back_button(s)
         lab = tt("Afinador")
         w = ui.button_width(lab, "A")
-        ui.button(s, self.hits, (W - 52 - ui.button_width(tt("Voltar"), "ESC") - w, 28, w, 38), lab, "afinador", "A")
+        x = W - 52 - ui.button_width(tt("Voltar"), "ESC") - w
+        ui.button(s, self.hits, (x, 28, w, 38), lab, "afinador", "A")
+        lab = tt("Treino de acordes")
+        w = ui.button_width(lab, "C")
+        ui.button(s, self.hits, (x - 12 - w, 28, w, 38), lab, "treino", "C")
         ui.chips(s, self.hits, 40, 104, [("metronomo", tt("Metrônomo")), ("bases", tt("Bases"))],
                  self.tab, "aba", size=16, h=38)
         (self._draw_metronome if self.tab == "metronomo" else self._draw_backing)(s)

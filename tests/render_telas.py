@@ -17,6 +17,7 @@ HOME = tempfile.mkdtemp()
 os.environ.update(HOME=HOME, OPENJAM_DATA=os.path.join(HOME, "dados"),
                   OPENJAM_CONFIG=os.path.join(HOME, "config.json"))
 os.environ.pop("OPENJAM_IDIOMA", None)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
@@ -82,6 +83,52 @@ def click(view, what):
 
 def key(view, k, mod=0):
     return view.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=mod, unicode=""))
+
+
+def shot_drill(shot, lang, st, text):
+    """Treino de acordes: a escolha do professor, os três momentos do aluno e o item da atividade."""
+    import test_treino_acordes as TT
+    from openjam.audio_io import FileInput
+    from openjam.drill import Drill
+    from openjam.drill_screen import DrillForm, DrillScreen, DrillSetup
+    from openjam.session import Play, attach
+    chords = ["C", "G", "Am", "Em", "D", "F"]
+    setup = DrillSetup()
+    setup.form = DrillForm(Drill(chords))
+    shot("10_treino_escolha", setup, lang)
+    ed = ActivityEditor(st)
+    ed.instrument = "guitarra"
+    ed.open_drill()
+    ed.form = DrillForm(Drill(chords, 15, 40))
+    shot("10b_treino_atividade", ed, lang)
+    ed.confirm_modal()
+    ed.message = ("", 0, None)
+    shot("10c_treino_item", ed, lang)
+    ed.close()
+    for name, d, last in (("11", Drill(chords, 20, 30, "fixa"), 20), ("12", Drill(chords, 20, 30, "fixa"), 13),
+                          ("13", Drill(chords, 20, 30, "fixa", instrument="teclado"), 0)):
+        rng = random.Random(5)
+        t, hits = 3.2, []
+        for i in range(last):
+            t += rng.uniform(.9, 1.3) + (.7 if chords[i % 6] == "F" else 0)
+            hits.append((t, TT.fret(chords[i % 6])))
+        clock = TT.Clock()
+        keys = d.instrument == "teclado"
+        src = TT.ScriptedInput([(4, 60, 90, 1), (4, 64, 90, 1), (4, 67, 90, 1)]) if keys else \
+            FileInput(TT.strums(hits, 36), 44100)
+        v = DrillScreen(d, src, 44100, clock=clock)
+        attach(v, Play(None, d.instrument, "iniciante", "atx:tela" + name + lang, "", v.title), st)
+        if name != "12":
+            shot(name + "a_treino_pronto", v, lang)
+        v.begin()
+        TT.play(v, clock, hits[7][0] + .5 if hits else 5.5)
+        if name != "12":
+            shot(name + "b_treino_tocando", v, lang)
+        if not keys:
+            TT.play(v, clock, 60)
+            if v.celebration:
+                v.celebration.t0 = time.perf_counter() - 1.2
+            shot(name + "c_treino_fim", v, lang)
 
 
 def main():
@@ -200,6 +247,7 @@ def main():
         tools.engine._pos = tools.engine.loop[0] + int(sr * 60 / 90 * 17.3)
         shot("8b_bases", tools, lang)
         tools.close()
+        shot_drill(shot, lang, st, text)
         shot("9_pin", T.PinScreen(), lang)
 
         from openjam.sync_tool import Tool

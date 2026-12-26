@@ -16,7 +16,7 @@ vai para a tela dos alunos.
 | 3 | **Entregas** | Recebe o arquivo do aluno (arrastar ou abrir), mostra as notas por item e exporta uma planilha CSV. |
 | 4 | **Minha turma** | Ranking, códigos, criar e editar alunos. |
 | 5 | **Equipamento** | Entrada, latência, MIDI, afinador e **teste do microfone**, por instrumento. |
-| 6 | **Ferramentas de aula** | Metrônomo e bases em repetição (7 progressões, 12 tons, 6 estilos). |
+| 6 | **Ferramentas de aula** | Metrônomo, bases em repetição (7 progressões, 12 tons, 6 estilos), afinador e **[treino de acordes](#treino-de-acordes)**. |
 
 Arrastar um arquivo para a tela inicial também funciona: uma entrega abre em Entregas; um `.zip` de
 atividade, um PDF ou uma partitura abrem no editor.
@@ -28,6 +28,31 @@ atividade, um PDF ou uma partitura abrem no editor.
   que importar de novo atualiza a atividade sem perder o progresso.
 - Exercícios novos (forma de guitarra, vocalises) ainda se escrevem no `atividade.toml` — ver
   [atividades.md](atividades.md). Se a atividade aberta tiver um, ele é mantido.
+
+## Treino de acordes
+
+O aluno tem de acertar **X acordes em até Y segundos**: aparece um acorde de cada vez e o próximo só
+vem quando ele acerta o atual. O padrão é 20 acordes em 30 segundos.
+
+![treino de acordes](../exemplos/preview_treino_acordes.png)
+
+O professor escolhe **quais acordes** podem aparecer (12 tons × 8 tipos, ou um grupo pronto), **quantos**
+o aluno precisa acertar, **em quanto tempo**, a ordem (aleatória ou a escolhida) e se a tela mostra o
+desenho ou só o nome. Há dois jeitos de usar:
+
+- **Na aula:** Ferramentas de aula → **Treino de acordes** (tecla `C`). Começa na hora; não guarda resultado.
+- **Para casa:** Criar atividade → **+ Acordes**. O item fica concluído quando o aluno acerta todos no
+  tempo; o melhor resultado ("17 de 20") aparece no perfil dele e na entrega.
+
+Serve para **guitarra** (som limpo, sem efeitos; vale qualquer posição do acorde no braço) e **teclado**
+MIDI (qualquer inversão). O tempo que o programa leva para reconhecer a batida não é descontado do
+aluno. No fim, a tela mostra o tempo médio de cada acorde.
+
+**Limites medidos com guitarra sintetizada** (ainda falta medir com gravações reais): 600 de 600
+batidas completas reconhecidas (sem a 1ª corda, D, Dm e Dsus4 ficam sem a nota que os define e não
+valem); entre acordes do mesmo treino, 8 trocas em 348 foram aceitas por engano,
+quase todas entre um acorde e a versão com sétima (A e A7). Uma corda só, ou fundamental e quinta sem a
+terça, não valem.
 
 ## PIN
 
@@ -67,6 +92,8 @@ activity_editor.py  editor visual de atividades (grava com activities.pack)
 sync_tool.py        Preparar música (antes em ferramentas/sincronizar.py)
 mic_test.py         teste do microfone
 classroom.py        metrônomo e bases (AudioEngine.loop: repetição sem emenda)
+drill.py            treino de acordes: regras e reconhecimento (som e MIDI)
+drill_screen.py     treino de acordes: escolha do professor e tela do aluno
 ui.py               botões, campos de texto e avisos dessas telas
 i18n.py             idiomas
 cli.py              opções da linha de comando (inglês, com os nomes em português como sinônimos)

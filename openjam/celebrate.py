@@ -73,6 +73,9 @@ class Celebration:
 
     def lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         """(texto, cor, destaque) — as linhas sob as notas, na tela de resultado."""
+        return self.record_lines() + self.other_lines()
+
+    def record_lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         o = self.o
         nota = round(o.nota)
         out = []
@@ -104,6 +107,11 @@ class Celebration:
             if pm is not None and pm.perfil != o._me:
                 out.append((tt("Recorde da máquina: {0} ({1})", round(pm.nota), pm.nome),
                             (180, 184, 205), False))
+        return out
+
+    def other_lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
+        """Prática, meta da semana, sequência e medalhas."""
+        o, out = self.o, []
         if o.practice_seconds >= 60:
             out.append((tt("Você já praticou isto por {0}", fmt_minutes(o.practice_seconds)),
                         (150, 210, 160), False))

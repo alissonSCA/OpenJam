@@ -508,8 +508,46 @@ def _teacher_actions(a) -> dict:
                 m.stop()
         return "quit" if got == "quit" else None
 
-    return {"afinador": with_input(tuner), "calibrar": with_input(latency), "entrada": pick_input,
+    def drill(screen, d):
+        return _drill(a, screen, d)
+
+    return {"treino": drill, "afinador": with_input(tuner), "calibrar": with_input(latency), "entrada": pick_input,
             "midi": midi, "microfone": mic, "motor": lambda: _engine(a, 44100)}
+
+
+def _drill(a, screen, drill, play=None, store=None):
+    """Treino de acordes. Devolve "quit" (fechou a janela), uma mensagem de erro ou None. Com
+    `play`, o resultado e a prática ficam no perfil do aluno."""
+    import time
+
+    from .drill_screen import DrillScreen
+    from .session import attach, flush_practice
+    from .ui import run_screen
+    sr, clock = 44100, time.perf_counter
+    try:
+        if drill.instrument == "teclado":
+            from .midi_in import open_input
+            src = open_input("teclado", a.midi)
+        else:
+            src, _, sr, _ = _open_inputs(a, solo=True)
+        engine = _engine(a, sr) if play is not None else None
+    except Exception as e:                    # sem PortAudio, microfone ocupado…
+        return str(e)
+    if a.simular:                             # o WAV começa quando o treino abre
+        t0 = time.perf_counter()
+        clock = lambda: time.perf_counter() - t0      # noqa: E731
+    view = DrillScreen(drill, src, sr, play.title if play else "", engine, clock)
+    if getattr(src, "computer", False):
+        view.notify(tt("Sem instrumento MIDI: toque no teclado do computador ") + tt("(A W S E D… · Z/X oitava)"), 6)
+    save = play is not None and not a.simular
+    if save:
+        attach(view, play, store)
+    try:
+        got = run_screen(screen, view, fps=60)
+    finally:
+        if save:
+            flush_practice(view, play, store)
+    return "quit" if got == "quit" else None
 
 
 def _calibrated(instrument: str) -> bool:
@@ -532,7 +570,7 @@ def _menu(a) -> int:
         print("Tip: to get the icon in the dock (Wayland), run once: "
               "python -m openjam --install-shortcut")
     from .profile_screen import ProfileScreen
-    from .session import attach, flush_practice, prepare
+    from .session import Play, attach, flush_practice, prepare
     dirs = default_dirs(a.biblioteca)
     entries = scan(dirs)
     st = _choose_profile(a.perfil)
@@ -614,6 +652,16 @@ def _menu(a) -> int:
                 if run_tuner(inp, sr, standalone=False, instrument=menu.instrument_id):
                     return 0
                 screen = pygame.display.get_surface()
+                continue
+            if getattr(entry, "drill", None) is not None:        # treino de acordes
+                base, var = entry.record_key(st)
+                got = _drill(a, screen, entry.drill,
+                             Play(None, entry.instrument, entry.level or a.nivel or menu.level, base, var,
+                                  entry.title), st)
+                if got == "quit":
+                    return 0
+                if got:
+                    menu.error = got
                 continue
             try:
                 level = a.nivel or menu.level

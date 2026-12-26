@@ -20,6 +20,7 @@ import pygame
 from . import activities as A
 from . import ui
 from .app import BG, MUTED, TEXT, H, W
+from .drill import Drill
 from .exercises import LEVEL_NAMES, LEVEL_ORDER, all_exercises, exercises_for, find
 from .i18n import date_full, tt
 from .store import slug
@@ -27,7 +28,7 @@ from .store import slug
 ROW_H, ROW_OPEN = 50, 98
 LIST = pygame.Rect(540, 168, W - 40 - 540, H - 168 - 96)
 KIND_COLORS = {"texto": (180, 184, 205), "video": (255, 90, 90), "pdf": (255, 150, 60),
-               "exercicio": (250, 200, 70), "musica": (150, 120, 255)}
+               "exercicio": (250, 200, 70), "musica": (150, 120, 255), "acordes": (90, 210, 170)}
 
 
 def activities_dir() -> str:
@@ -53,7 +54,9 @@ class ActivityEditor(ui.Screen):
         self.sel = -1
         self.scroll = 0
         self.focus: str | None = "title"
-        self.modal: str | None = None           # "exercicio" | "video" | "texto"
+        self.modal: str | None = None           # "exercicio" | "acordes" | "video" | "texto"
+        self.form = None                        # treino de acordes em edição (DrillForm)
+        self.editing: int | None = None         # item que o treino edita (None = novo)
         self.f1 = ui.Field()
         self.f2 = ui.Field()
         self.ex_inst = self.instrument if exercises_for(self.instrument) else "guitarra"
@@ -173,6 +176,8 @@ class ActivityEditor(ui.Screen):
         if it["tipo"] == "exercicio" and it.get("id"):
             ex = find(it["id"])
             return ex.title if ex else it["id"]
+        if it["tipo"] == "acordes":
+            return tt("Treino de acordes")
         return it.get("arquivo") or it.get("url") or tt("Exercício do professor")
 
     def item_detail(self, it: dict) -> str:
@@ -186,6 +191,10 @@ class ActivityEditor(ui.Screen):
             parts.append(A.INSTRUMENTS[it.get("instrumento") or self.instrument])
             parts.append(tt("andamento {0}%", round(float(it.get("andamento", 1)) * 100)))
             parts.append(os.path.basename(it.get("arquivo", "")))
+        elif it["tipo"] == "acordes":
+            from .chords import label
+            d = Drill.from_spec(it, self.instrument)
+            parts += [A.INSTRUMENTS[d.instrument], d.goal_text, " ".join(label(c) for c in d.chords)]
         elif it["tipo"] == "video":
             parts.append(A._short_url(it.get("url", "")))
         elif it["tipo"] == "pdf":
@@ -246,7 +255,7 @@ class ActivityEditor(ui.Screen):
             if ev.key == pygame.K_s and ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_META):
                 self.save()
                 return None
-            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.modal in ("video", "texto"):
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.modal in ("video", "texto", "acordes"):
                 self.confirm_modal()
                 return None
             if ev.key == pygame.K_TAB:
@@ -309,7 +318,19 @@ class ActivityEditor(ui.Screen):
             self.choose(*what)
         return None
 
+    def open_drill(self, index: int | None = None):
+        """Janela do treino de acordes: um novo ou o item `index`."""
+        from .drill_screen import DrillForm
+        self.editing = index
+        self.form = DrillForm(Drill.from_spec(self.items[index], self.instrument)
+                              if index is not None else None)
+        if index is None and self.instrument == "teclado":
+            self.form.instrument = "teclado"
+        self.modal, self.focus = "acordes", None
+
     def choose(self, what: str, v):
+        if self.modal == "acordes" and self.form.choose(what, v):
+            return
         if what == "inst":
             self.instrument = v
             if exercises_for(v):
@@ -326,7 +347,9 @@ class ActivityEditor(ui.Screen):
             self.changed()
         elif what == "novo":
             self.focus = None
-            if v in ("exercicio", "video", "texto"):
+            if v == "acordes":
+                self.open_drill()
+            elif v in ("exercicio", "video", "texto"):
                 self.modal = v
                 self.f1.value = self.f2.value = ""
                 self.f1.limit, self.f2.limit = (600 if v == "texto" else 300), 80
@@ -341,6 +364,8 @@ class ActivityEditor(ui.Screen):
             self.focus = None
         elif what in ("item_meta", "item_ritmo") and 0 <= self.sel < len(self.items):
             self.tune(what, v)
+        elif what == "editar":
+            self.open_drill(v)
         elif what == "ex_inst":
             self.ex_inst, self.ex_scroll = v, 0
         elif what == "ex_level":
@@ -374,6 +399,18 @@ class ActivityEditor(ui.Screen):
             self.add({"tipo": "exercicio", "id": ex_id, "meta": self.goal})
 
     def confirm_modal(self):
+        if self.modal == "acordes":
+            if not self.form.ready:
+                return
+            item = self.form.drill().to_spec()
+            if self.editing is None:
+                if not self.add(item):
+                    return
+            else:                                # mantém o que o formulário não edita (título…)
+                self.items[self.editing] = {**self.items[self.editing], **item}
+                self.changed()
+            self.modal = None
+            return
         v = self.f1.value.strip()
         if self.modal == "video":
             if v and "://" not in v:
@@ -386,7 +423,7 @@ class ActivityEditor(ui.Screen):
 
     # ------------------------------------------------------------- desenho
     def _row_h(self, i: int) -> int:
-        return ROW_OPEN if i == self.sel and self.items[i]["tipo"] in ("exercicio", "musica") else ROW_H
+        return ROW_OPEN if i == self.sel and self.items[i]["tipo"] in ("exercicio", "musica", "acordes") else ROW_H
 
     def _show_selected(self):
         y = sum(self._row_h(i) + 6 for i in range(self.sel))
@@ -445,7 +482,7 @@ class ActivityEditor(ui.Screen):
         x = LIST.left
         ui.text(s, tt("Adicionar ao roteiro"), (x, 112), 13, MUTED)
         bx = x
-        for v, name in (("exercicio", tt("Exercício")), ("musica", tt("Música")), ("pdf", "PDF"),
+        for v, name in (("exercicio", tt("Exercício")), ("acordes", tt("Acordes")), ("musica", tt("Música")), ("pdf", "PDF"),
                         ("video", tt("Vídeo")), ("texto", tt("Texto"))):
             w = ui.font(14, True).size("+  " + name)[0] + 30
             r = ui.button(s, self.hits, (bx, 131, w, 32), "+  " + name, ("novo", v), size=14)
@@ -494,6 +531,10 @@ class ActivityEditor(ui.Screen):
         for lab, what in (("↑", "subir"), ("↓", "descer"), ("✕", "tirar")):
             ui.button(s, self.hits, (bx, r.top + 9, 36, 32), lab, what)
             bx += 40
+        if it["tipo"] == "acordes":
+            lab = tt("Editar o treino")
+            ui.button(s, self.hits, (r.left + 52, r.top + 56, ui.button_width(lab, size=13), 30), lab,
+                      ("editar", i), size=13)
         if it["tipo"] not in ("exercicio", "musica"):
             return
         y = r.top + 56
@@ -519,6 +560,9 @@ class ActivityEditor(ui.Screen):
         s.blit(veil, (0, 0))
         if self.modal == "exercicio":
             self._draw_exercises(s)
+            return
+        if self.modal == "acordes":
+            self._draw_drill(s)
             return
         box = pygame.Rect(0, 0, 720, 330 if self.modal == "video" else 300)
         box.center = (W // 2, H // 2 - 20)
@@ -548,6 +592,24 @@ class ActivityEditor(ui.Screen):
         lab = tt("Cancelar")
         cw = ui.button_width(lab, "ESC")
         ui.button(s, self.hits, (box.right - 44 - bw - cw, y, cw, 42), lab, "fechar_modal", "ESC")
+
+    def _draw_drill(self, s):
+        box = pygame.Rect(20, 24, W - 40, H - 48)
+        pygame.draw.rect(s, (24, 27, 38), box, border_radius=16)
+        pygame.draw.rect(s, ui.LINE, box, 1, border_radius=16)
+        x, w = box.left + 26, box.width - 52
+        ui.text(s, tt("Treino de acordes"), (x, box.top + 16), 24, bold=True)
+        ui.text(s, tt("Um acorde atrás do outro: o próximo só aparece quando o aluno acerta o atual."),
+                (x, box.top + 48), 14, MUTED, width=w)
+        self.form.draw(s, self.hits, x, box.top + 78, w)
+        y = box.bottom - 58
+        lab = tt("Adicionar") if self.editing is None else tt("Salvar")
+        bw = ui.button_width(lab, "ENTER")
+        ui.button(s, self.hits, (box.right - 26 - bw, y, bw, 42), lab, "ok_modal", "ENTER", primary=True,
+                  enabled=self.form.ready)
+        lab = tt("Cancelar")
+        cw = ui.button_width(lab, "ESC")
+        ui.button(s, self.hits, (box.right - 38 - bw - cw, y, cw, 42), lab, "fechar_modal", "ESC")
 
     def _draw_exercises(self, s):
         box = pygame.Rect(120, 50, W - 240, H - 100)

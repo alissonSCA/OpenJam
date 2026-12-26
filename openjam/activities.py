@@ -11,6 +11,7 @@ O professor monta um ROTEIRO de itens, na ordem em que o aluno deve fazer:
                    canto: graus, durações, escala, tonalidades…)
   musica      qualquer arquivo que o OpenJam abre (MuseScore/MusicXML, Guitar Pro, MIDI,
               UltraStar, faixas separadas…), dentro do zip
+  acordes     treino de acordes: acertar N acordes em até S segundos (ver drill.py)
 
 Exercícios e músicas ficam concluídos quando o aluno atinge a `meta` (nota) — contando só
 os resultados depois da importação. PDF e vídeo, quando o aluno marca "visto".
@@ -49,7 +50,7 @@ from .pitch import NOTE_NAMES_PT
 from .i18n import TDict, date_short, language, tt
 
 MANIFEST = "atividade.toml"
-KINDS = ("texto", "video", "pdf", "exercicio", "musica")
+KINDS = ("texto", "video", "pdf", "exercicio", "musica", "acordes")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl", ".gp3", ".gp4", ".gp5",
              ".gpx", ".gp")
 AUDIO_EXT = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".opus")
@@ -105,6 +106,7 @@ class Item:
     spec: dict
     key: str
     exercise: Optional[Exercise] = None     # exercícios (do OpenJam ou novos)
+    drill: Any = None                       # treino de acordes (drill.Drill)
 
     # --- o que a lista do menu espera (mesma "cara" de SongEntry/Exercise)
     path: Optional[str] = None
@@ -126,6 +128,8 @@ class Item:
             return os.path.basename(self.spec.get("arquivo", "PDF"))
         if self.kind == "video":
             return tt("Vídeo")
+        if self.kind == "acordes":
+            return tt("Treino de acordes")
         return self.kind
 
     @property
@@ -137,6 +141,9 @@ class Item:
         if self.kind == "pdf":
             return tt("abre no leitor de PDF")
         parts = [INSTRUMENTS.get(self.instrument, self.instrument)]
+        if self.drill is not None:
+            from .chords import label
+            return " · ".join(parts + [" ".join(label(c) for c in self.drill.chords)])
         if self.exercise is not None:
             parts.append(self.exercise.subtitle)
         if self.level:
@@ -146,15 +153,18 @@ class Item:
     @property
     def kind_label(self) -> str:
         return {"texto": tt("Texto"), "video": tt("Vídeo"), "pdf": "PDF", "exercicio": tt("Exercício"),
-                "musica": tt("Música")}[self.kind]
+                "musica": tt("Música"), "acordes": tt("Acordes")}[self.kind]
 
     @property
     def tag_color(self):
         return {"texto": (180, 184, 205), "video": (255, 90, 90), "pdf": (255, 150, 60),
-                "exercicio": (250, 200, 70), "musica": (150, 120, 255)}[self.kind]
+                "exercicio": (250, 200, 70), "musica": (150, 120, 255),
+                "acordes": (90, 210, 170)}[self.kind]
 
     @property
     def extra(self) -> str:
+        if self.drill is not None:
+            return self.drill.goal_text
         if self.playable:
             return tt("meta {0}", self.meta)
         return ""
@@ -166,7 +176,7 @@ class Item:
     # --- o que o item pede
     @property
     def playable(self) -> bool:
-        return self.kind in ("exercicio", "musica")
+        return self.kind in ("exercicio", "musica", "acordes")
 
     @property
     def external(self) -> bool:
@@ -176,6 +186,8 @@ class Item:
     def instrument(self) -> str:
         if self.exercise is not None:
             return self.exercise.instrument
+        if self.drill is not None:
+            return self.drill.instrument
         return self.spec.get("instrumento") or self.activity.instrument or "voz"
 
     @property
@@ -185,6 +197,8 @@ class Item:
 
     @property
     def meta(self) -> int:
+        if self.kind == "acordes":        # concluir é acertar a quantidade pedida, no tempo
+            return 100
         return int(self.spec.get("meta", self.activity.meta))
 
     @property
@@ -657,7 +671,8 @@ def load(folder: str, imported: float = 0.0, check_files: bool = True) -> Activi
         if not isinstance(sp, dict):
             errors.append(tt("{0}: formato inválido", where)); continue
         kind = str(sp.get("tipo", "")).lower().replace("ú", "u").replace("í", "i")
-        kind = {"exercício": "exercicio", "música": "musica", "vídeo": "video"}.get(kind, kind)
+        kind = {"exercício": "exercicio", "música": "musica", "vídeo": "video",
+                "acorde": "acordes"}.get(kind, kind)
         if kind not in KINDS:
             errors.append(tt("{0}: tipo deve ser {1}", where, ', '.join(KINDS))); continue
         sp = dict(sp); sp["tipo"] = kind
@@ -725,6 +740,18 @@ def _check_item(item: Item, where: str, check_files: bool) -> None:
         d = float(sp.get("duracao", 90))
         if not 15 <= d <= 600:
             raise ActivityError(tt("{0}: duracao de 15 a 600 segundos", where))
+    elif item.kind == "acordes":
+        from .drill import Drill, DrillError
+        try:
+            item.drill = Drill.from_spec(sp, item.activity.instrument or "guitarra")
+        except DrillError as e:
+            raise ActivityError(f"{where}: {e}")
+
+
+def drill_result(it: dict) -> str:
+    """"17 de 20 acordes" — o melhor resultado de um treino, num item de entrega."""
+    d = it.get("treino") or {}
+    return tt("{0} de {1} acordes", d.get("acertos", 0), d.get("quantidade", 0))
 
 
 def _safe_rel(rel: str, where: str) -> None:
@@ -1009,6 +1036,10 @@ def report(act: Activity, store) -> dict:
             "minutos_praticados": round(st["practice"] / 60, 1) if it.playable else None,
             "visto_em": _iso(st["seen"]) if st["seen"] else None,
         })
+        if it.drill is not None:
+            n = it.drill.count
+            items[-1]["treino"] = {"quantidade": n, "segundos": int(it.drill.seconds),
+                                   "acertos": round(b.nota * n / 100) if b else 0}
     done, total = act.progress(store)
     return {"formato": "openjam-entrega/1", "aluno": store.current.name,
             "atividade": act.title, "atividade_id": act.id, "professor": act.teacher,
@@ -1063,7 +1094,7 @@ def export_report(act: Optional[Activity], store, folder: Optional[str] = None) 
     path = os.path.join(folder, f"entrega-{slug(data['aluno'])}-{day}.html")
     esc = html.escape
     kinds = {"texto": tt("Texto"), "video": tt("Vídeo"), "pdf": "PDF",
-             "exercicio": tt("Exercício"), "musica": tt("Música")}
+             "exercicio": tt("Exercício"), "musica": tt("Música"), "acordes": tt("Acordes")}
     sections = []
     for a in data["atividades"]:
         rows = []
@@ -1075,6 +1106,11 @@ def export_report(act: Optional[Activity], store, folder: Optional[str] = None) 
                 res = (tt("<b>{0}</b> (precisão {1}%) em {2}", it['melhor_nota'], it['precisao'], esc(it['data_melhor'])) if it["melhor_nota"] is not None
                        else tt("ainda não completou"))
                 extra = tt("meta {0} · {1} min de prática", it['meta'], it['minutos_praticados'])
+                if it.get("treino"):
+                    if it["melhor_nota"] is not None:
+                        res = tt("<b>{0}</b> em {1}", drill_result(it), esc(it["data_melhor"]))
+                    extra = tt("em até {0} s · {1} min de prática", it["treino"]["segundos"],
+                               it["minutos_praticados"])
             ok = "✔" if it["concluido"] else "—"
             rows.append(f"<tr class='{'ok' if it['concluido'] else ''}'><td>{ok}</td>"
                         f"<td>{esc(it['titulo'])}<div class='s'>{esc(kinds.get(it['tipo'], it['tipo']))}</div></td>"
@@ -1302,6 +1338,15 @@ figura = "colcheia"               # seminima, colcheia, tercina, semicolcheia
 grupos = 3                         # 0 = sobe e desce; 3 = grupos de 3
 dicas = ["Um dedo por casa", "Palhetada alternada"]
 
+# Treino de acordes: acertar 20 acordes em até 30 segundos
+# [[item]]
+# tipo = "acordes"
+# acordes = ["C", "G", "Am", "Em", "D"]
+# quantidade = 20
+# segundos = 30
+# ordem = "aleatoria"               # ou "fixa" (na ordem da lista)
+# desenho = true                    # false = mostra só o nome do acorde
+
 # Vocalise novo (canto)
 # [[item]]
 # tipo = "exercicio"
@@ -1419,10 +1464,10 @@ def interactive_new(out_zip: Optional[str] = None, ask=input, say=print) -> Opti
     work = tempfile.mkdtemp(prefix="openjam-nova-")
     items: list[dict] = []
     menu = ("1 text  2 video  3 pdf  4 OpenJam exercise  5 new guitar exercise  "
-            "6 new vocal exercise  7 score/song  0 finish")
+            "6 new vocal exercise  7 score/song  8 chord drill  0 finish")
     while True:
         say("\n" + menu)
-        op = q("Add", "0", choices=list("01234567"))
+        op = q("Add", "0", choices=list("012345678"))
         it: dict = {}
         if op == "0":
             if items:
@@ -1488,6 +1533,10 @@ def interactive_new(out_zip: Optional[str] = None, ask=input, say=print) -> Opti
             it["ate"] = q("Up to how many semitones above", 4, int)
             it["bpm"] = q("Tempo (bpm)", 90, float)
             it["meta"] = q("Goal (score)", head["meta"], int)
+        elif op == "8":
+            it = {"tipo": "acordes", "acordes": q("Chords (at least 2, e.g. C G Am Em)").split(),
+                  "quantidade": q("How many chords to get right", 20, int),
+                  "segundos": q("In how many seconds", 30, int)}
         it = {k: v for k, v in it.items() if v not in (None, "", [])}
         # confere o item já, para o professor corrigir na hora
         with open(os.path.join(work, MANIFEST), "w", encoding="utf-8") as f:
