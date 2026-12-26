@@ -18,20 +18,21 @@ import io
 import json
 import random
 from typing import Optional
+from .i18n import TDict, tt
 
 # traços oferecidos (os de licença CC BY mostram o crédito no editor e no README)
 STYLES = [("open-peeps", "Open Peeps"), ("adventurer", "Adventurer"), ("micah", "Micah")]
 NAMES = dict(STYLES)
 
-PARTS_PT = {"head": "Cabeça", "hair": "Cabelo", "expression": "Expressão", "eyes": "Olhos",
+PARTS_PT = TDict({"head": "Cabeça", "hair": "Cabelo", "expression": "Expressão", "eyes": "Olhos",
             "eyebrows": "Sobrancelhas", "mouth": "Boca", "nose": "Nariz", "ears": "Orelhas",
             "facialHair": "Barba", "accessories": "Acessório", "glasses": "Óculos",
-            "earrings": "Brincos", "mask": "Máscara", "details": "Detalhes", "clothes": "Roupa"}
-COLORS_PT = {"skin": "Pele", "base": "Pele", "hair": "Cor do cabelo",
+            "earrings": "Brincos", "mask": "Máscara", "details": "Detalhes", "clothes": "Roupa"})
+COLORS_PT = TDict({"skin": "Pele", "base": "Pele", "hair": "Cor do cabelo",
              "headContrast": "Cor do cabelo", "clothing": "Cor da roupa", "shirt": "Cor da roupa",
              "glasses": "Cor dos óculos", "earring": "Cor do brinco", "earrings": "Cor do brinco",
              "eyeShadow": "Sombra", "eyebrows": "Cor das sobrancelhas",
-             "facialHair": "Cor da barba"}
+             "facialHair": "Cor da barba"})
 
 _defs: dict = {}
 _styles: dict = {}
@@ -73,7 +74,7 @@ def credit(name: str) -> str:
     who = meta.get("creator", {}).get("name", "")
     lic = meta.get("license", {}).get("name", "")
     src = meta.get("source", {}).get("name", NAMES.get(name, name))
-    return f"{src}, de {who} ({lic})" if who else f"{src} ({lic})"
+    return tt("{0}, de {1} ({2})", src, who, lic) if who else f"{src} ({lic})"
 
 
 def parts(name: str) -> list[tuple[str, str, bool, list[str]]]:

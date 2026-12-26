@@ -35,6 +35,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -44,6 +45,7 @@ Source: "..\..\dist\OpenJam\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 
 [Icons]
 Name: "{group}\OpenJam"; Filename: "{app}\OpenJam.exe"
+Name: "{group}\OpenJam Professor"; Filename: "{app}\OpenJam.exe"; Parameters: "--professor"
 Name: "{group}\Desinstalar o OpenJam"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\OpenJam"; Filename: "{app}\OpenJam.exe"; Tasks: desktopicon
 

@@ -32,6 +32,7 @@ from typing import Optional
 import numpy as np
 
 from .model import Note, Song, Voice, regular_beats
+from .i18n import tt
 from .pitch import NOTE_NAMES_PT, YinDetector, midi_to_hz, midi_to_name
 
 # afinação padrão, da 6ª corda (mais grave) para a 1ª: Mi2 Lá2 Ré3 Sol3 Si3 Mi4
@@ -833,10 +834,11 @@ def _open_name(tuning, corda: int) -> str:
 def position_label(midi: float, tuning=STANDARD_TUNING) -> str:
     p = suggest_position(midi, tuning)
     if p is None:
-        return "fora do braço"
+        return tt("fora do braço")
     corda, casa = p
     nome = _open_name(tuning, corda)
-    return f"corda {corda} ({nome}) solta" if casa == 0 else f"corda {corda} ({nome}), casa {casa}"
+    return (tt("corda {0} ({1}) solta", corda, nome) if casa == 0 else
+            tt("corda {0} ({1}), casa {2}", corda, nome, casa))
 
 
 def assign_frets(notes: list[Note], tuning=STANDARD_TUNING, max_fret: int = 24,
@@ -903,8 +905,8 @@ def note_position_label(note: Note, tuning=STANDARD_TUNING) -> str:
         return position_label(note.midi, tuning)
     nome = _open_name(tuning, note.string)
     if note.fret == 0:
-        return f"corda {note.string} ({nome}) solta"
-    return f"corda {note.string} ({nome}), casa {note.fret}"
+        return tt("corda {0} ({1}) solta", note.string, nome)
+    return tt("corda {0} ({1}), casa {2}", note.string, nome, note.fret)
 
 
 def nearest_string(midi: float, tuning=STANDARD_TUNING) -> tuple[int, float]:
@@ -1049,7 +1051,7 @@ def main(argv=None) -> int:
     import argparse
     from .importers.audio import read_audio
     ap = argparse.ArgumentParser(prog="python -m openjam.guitar",
-                                 description="Analisa uma gravação de guitarra ou baixo (notas soltas)")
+                                 description="Analyze a guitar or bass recording (single notes)")
     ap.add_argument("wav")
     ap.add_argument("--instrumento", choices=list(PROFILES), default="guitarra")
     a = ap.parse_args(argv)
@@ -1061,7 +1063,7 @@ def main(argv=None) -> int:
 
 def report(notes: list[PlayedNote], profile: Optional[InstrumentProfile] = None) -> str:
     tuning = (profile or GUITAR).tuning
-    lines = [f"{len(notes)} ataques detectados", "  tempo     nota    cents  confiança  posição sugerida"]
+    lines = [f"{len(notes)} attacks detected", "  time      note    cents  confidence suggested position"]
     for p in notes:
         if p.midi is None:
             lines.append(f"  {p.onset:7.3f}s  ?        —       {p.confidence:4.0%}")

@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/logo.png" alt="OpenJam" width="480"></p>
 
+<p align="center"><b>Português</b> · <a href="README.en.md">English</a> · <a href="README.es.md">Español</a></p>
+
 # OpenJam
 
 Programa **open source em Python** para estudar música, no estilo Yousician: você toca ou canta e
@@ -16,6 +18,9 @@ vê na hora se acertou a nota e o tempo, com pontuação de 0 a 100.
 
 Também tem: exercícios por nível com acompanhamento, **contas de alunos** com recordes, avatar e
 meta semanal, **atividades do professor** em `.zip` e ranking da **turma**.
+
+**Para professores:** o [Modo Professor](docs/professor.md) reúne preparar músicas, criar atividades,
+receber entregas, turma, equipamento e metrônomo/bases. Interface em **português, inglês e espanhol**.
 
 ## Instalar
 
@@ -41,15 +46,18 @@ aperte `ENTER`. `F1` alterna entre **Tocar** (músicas) e **Estudar** (exercíci
 
 ```bash
 python -m openjam --demo                         # demonstração
-python -m openjam musica.gp5 --instrumento guitarra
-python -m openjam --help                         # todas as opções
+python -m openjam musica.gp5 --instrument guitar
+python -m openjam --help                         # todas as opções (em inglês; os nomes antigos em português também valem)
 ```
+
+O programa abre em **tela cheia**: `F11` alterna com a janela e `ESC` volta, ou fecha na primeira tela.
 
 Abre UltraStar, MusicXML (MuseScore), MIDI, Guitar Pro, WAV/MP3 e pastas/zips de faixas separadas.
 
 ## Documentação
 
 - [**Manual**](docs/manual.md) — teclas, formatos, faixas, letra, cada instrumento, arquitetura e testes
+- [**Modo Professor** e idiomas](docs/professor.md)
 - [Atividades do professor](docs/atividades.md) — e o [guia para gerar atividades com IA](docs/guia-atividades-para-ia.md)
 - [Estudar](docs/estudar.md) · [Turma](docs/turma.md) · [Avatar](docs/avatar.md)
 - [Guitarra](docs/guitarra.md) · [Baixo](docs/baixo.md) · [Teclado e bateria](docs/teclado-bateria.md) · [Detecção](docs/deteccao.md)

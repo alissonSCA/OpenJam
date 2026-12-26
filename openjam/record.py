@@ -29,9 +29,9 @@ def record(path: str, seconds: float, device=None, channel: int = 0, sr: int = 4
     stream = sd.InputStream(samplerate=sr, channels=n_in, dtype="float32", device=device,
                             blocksize=1024, callback=cb)
     for k in range(countdown, 0, -1):
-        print(f"  começa em {k}…", flush=True)
+        print(f"  starts in {k}…", flush=True)
         time.sleep(1)
-    print(f"Gravando {seconds:g} s do canal {channel + 1}… (Ctrl+C encerra antes)", flush=True)
+    print(f"Recording {seconds:g} s from channel {channel + 1}… (Ctrl+C stops early)", flush=True)
     t0 = time.perf_counter()
     try:
         with stream:
@@ -43,7 +43,7 @@ def record(path: str, seconds: float, device=None, channel: int = 0, sr: int = 4
                     peak = max(peak, p)
                     db = 20 * math.log10(max(p, 1e-6))
                     bar = "#" * max(0, int((db + 60) / 2))
-                    print(f"\r  {time.perf_counter() - t0:5.1f}s  pico {db:6.1f} dBFS  {bar:<30}",
+                    print(f"\r  {time.perf_counter() - t0:5.1f}s  peak {db:6.1f} dBFS  {bar:<30}",
                           end="", flush=True)
     except KeyboardInterrupt:
         pass
@@ -51,9 +51,9 @@ def record(path: str, seconds: float, device=None, channel: int = 0, sr: int = 4
     x = np.concatenate(chunks) if chunks else np.zeros(0, np.float32)
     write_wav(path, x, sr)
     pk = 20 * math.log10(max(peak, 1e-6))
-    print(f"Salvo: {path} ({len(x) / sr:.1f} s, pico {pk:.1f} dBFS)")
+    print(f"Saved: {path} ({len(x) / sr:.1f} s, peak {pk:.1f} dBFS)")
     if pk > -1:
-        print("Atenção: chegou perto de 0 dBFS (pode ter distorcido) — baixe o ganho da interface.")
+        print("Warning: it got close to 0 dBFS (it may be distorted) — lower the interface gain.")
     elif pk < -30:
-        print("Atenção: sinal muito baixo — suba o ganho da interface ou confira o canal (--canais).")
+        print("Warning: very low signal — raise the interface gain or check the channel (--channels).")
     return x

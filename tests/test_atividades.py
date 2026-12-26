@@ -738,7 +738,7 @@ def test_entrega_de_casa_atualiza_o_perfil_na_escola(tmp_path, st):
     with pytest.raises(A.ActivityError, match="nenhum aluno com o código ZZZ-222"):
         A.receive(A.export_report(None, casa, str(tmp_path / "e4")), escola)
     # o resumo do professor mostra a prática da semana
-    assert "de prática na semana" in A.summarize_reports(str(tmp_path / "entregas2"))
+    assert "of practice this week" in A.summarize_reports(str(tmp_path / "entregas2"))
     escola.close(); casa.close()
 
 
@@ -817,7 +817,7 @@ def test_turma_pela_linha_de_comando(tmp_path, st, capsys):
     assert "✔ Ana" in capsys.readouterr().out
     assert main(["--turma"]) == 0
     out = capsys.readouterr().out
-    assert "Esta semana" in out and "Este mês" in out and "15 min" in out
+    assert "This week" in out and "This month" in out and "15 min" in out
     casa.close()
 
 

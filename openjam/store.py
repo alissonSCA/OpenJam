@@ -30,6 +30,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Optional
+from .i18n import TRows, tt
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS perfis (
@@ -94,8 +95,8 @@ CREATE TABLE IF NOT EXISTS hashes (
 # preferências que pertencem ao aluno (o resto do config.json é da máquina)
 PROFILE_KEYS = {"nivel", "modo", "instrumento", "nivel_exercicios"}
 # meta semanal de prática (minutos): (valor, nome) — 0 = sem meta
-WEEKLY_GOALS = [(0, "Sem meta"), (30, "Tranquila"), (60, "Regular"), (90, "Firme"),
-                (150, "Puxada"), (210, "Intensa")]
+WEEKLY_GOALS = TRows([(0, "Sem meta"), (30, "Tranquila"), (60, "Regular"), (90, "Firme"),
+                (150, "Puxada"), (210, "Intensa")])
 STREAK_MIN_SECONDS = 60        # um dia conta para a sequência com pelo menos 1 min de prática
 MAX_PROTECTIONS = 2            # proteções de sequência guardadas, no máximo
 PROTECTION_DAYS = 5            # semana com 5+ dias de prática ganha 1 proteção
@@ -129,7 +130,7 @@ def normalize_code(text: str) -> str:
     """'k7m q2p' / 'K7M-Q2P' → 'K7MQ2P'. Levanta ValueError se não for um código válido."""
     c = re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
     if len(c) != 6 or any(ch not in CODE_ALPHABET for ch in c):
-        raise ValueError("O código tem 6 letras/números, como K7M-Q2P")
+        raise ValueError(tt("O código tem 6 letras/números, como K7M-Q2P"))
     return c
 
 
@@ -311,11 +312,11 @@ class Store:
     def create_profile(self, name: str, prefs: Optional[dict] = None) -> Profile:
         name = " ".join(name.split())
         if not name:
-            raise ValueError("Digite um nome")
+            raise ValueError(tt("Digite um nome"))
         if len(name) > 40:
-            raise ValueError("Nome muito longo (máx. 40 letras)")
+            raise ValueError(tt("Nome muito longo (máx. 40 letras)"))
         if self.find_profile(name):
-            raise ValueError(f"Já existe um aluno chamado {name}")
+            raise ValueError(tt("Já existe um aluno chamado {0}", name))
         n = self.db.execute("SELECT COUNT(*) FROM perfis").fetchone()[0]
         cur = self.db.execute(
             "INSERT INTO perfis (nome, cor, criado, usado, prefs) VALUES (?, ?, ?, ?, ?)",
@@ -329,7 +330,7 @@ class Store:
         code = normalize_code(text)
         other = self.find_by_code(code)
         if other and other.id != pid:
-            raise ValueError(f"O código {fmt_code(code)} já é de {other.name} neste computador")
+            raise ValueError(tt("O código {0} já é de {1} neste computador", fmt_code(code), other.name))
         self.db.execute("UPDATE perfis SET codigo = ? WHERE id = ?", (code, pid))
         self.db.commit()
         if self.current and self.current.id == pid:
@@ -347,10 +348,10 @@ class Store:
     def rename_profile(self, pid: int, name: str) -> None:
         name = " ".join(name.split())
         if not name:
-            raise ValueError("Digite um nome")
+            raise ValueError(tt("Digite um nome"))
         other = self.find_profile(name)
         if other and other.id != pid:
-            raise ValueError(f"Já existe um aluno chamado {name}")
+            raise ValueError(tt("Já existe um aluno chamado {0}", name))
         self.db.execute("UPDATE perfis SET nome = ? WHERE id = ?", (name, pid))
         self.db.commit()
         if self.current and self.current.id == pid:
@@ -447,7 +448,7 @@ class Store:
                    profile: Optional[int] = None, when: Optional[float] = None) -> Outcome:
         pid = profile if profile is not None else (self.current.id if self.current else None)
         if pid is None:
-            raise RuntimeError("Nenhum aluno escolhido")
+            raise RuntimeError(tt("Nenhum aluno escolhido"))
         prev_p = self.best(base, instrument, voice, level, variant, pid)
         prev_m = self.best(base, instrument, voice, level, variant)
         self.db.execute(
@@ -523,7 +524,7 @@ class Store:
         """Prática que veio de outro computador: substitui tudo daquela origem (receber a
         mesma entrega duas vezes não duplica nada)."""
         if origin == self.machine_id():
-            raise ValueError("essa entrega foi gerada neste mesmo computador")
+            raise ValueError(tt("essa entrega foi gerada neste mesmo computador"))
         self.db.execute("DELETE FROM pratica_dia WHERE perfil = ? AND origem = ?", (pid, origin))
         self.db.executemany(
             "INSERT INTO pratica_dia (perfil, dia, origem, segundos) VALUES (?,?,?,?)",
@@ -679,7 +680,7 @@ def reset_for_tests() -> None:
 def fmt_minutes(seconds: float) -> str:
     m = int(round(seconds / 60))
     if seconds < 60:
-        return "menos de 1 min"
+        return tt("menos de 1 min")
     if m < 60:
         return f"{m} min"
-    return f"{m // 60} h {m % 60:02d} min" if m % 60 else f"{m // 60} h"
+    return tt("{0} h {1:02d} min", m // 60, m % 60) if m % 60 else f"{m // 60} h"

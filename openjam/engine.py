@@ -70,6 +70,7 @@ class AudioEngine:
         self.output_latency = 0.0
         self.stream = None
         self.backend = backend
+        self.loop: Optional[tuple[int, int]] = None   # (início, fim) em amostras: repete sem emenda
         self.sfx: list[list] = []         # efeitos avulsos (fanfarra do recorde): [áudio, pos]
         if backend == "sounddevice":
             try:
@@ -80,7 +81,7 @@ class AudioEngine:
                 self.stream.start()
                 self.output_latency = float(self.stream.latency or 0.0)
             except Exception as e:  # sem PortAudio / sem placa
-                print("Aviso: sem saída de áudio, seguindo em silêncio:", e)
+                print("Warning: no audio output, continuing without sound:", e)
                 self.backend = "null"
 
     # --------------------------------------------------------------- faixas
@@ -135,18 +136,27 @@ class AudioEngine:
                 return
             p = self._pos
             mix = np.zeros((frames, 2), np.float32)
-            for tr in self.tracks:
-                g = tr.effective_gain
-                if g <= 0 or p >= len(tr.data):
-                    continue
-                seg = tr.data[p:p + frames]
-                mix[: len(seg)] += seg * (g / 32768.0)
+            done = 0
+            while done < frames:                 # com repetição, o bloco pode cruzar a emenda
+                n = frames - done
+                if self.loop is not None and p < self.loop[1]:
+                    n = min(n, self.loop[1] - p)
+                for tr in self.tracks:
+                    g = tr.effective_gain
+                    if g <= 0 or p >= len(tr.data):
+                        continue
+                    seg = tr.data[p:p + n]
+                    mix[done: done + len(seg)] += seg * (g / 32768.0)
+                p += n
+                done += n
+                if self.loop is not None and p == self.loop[1]:
+                    p = self.loop[0]
             mix *= self.master
             if self.sfx:
                 self._mix_sfx(mix, frames)
             np.clip(mix, -1.0, 1.0, out=mix)
             out[:] = mix
-            self._pos = p + frames
+            self._pos = p
             self._last_cb = time.perf_counter()
 
     # --------------------------------------------------- relógio/transporte
@@ -154,7 +164,11 @@ class AudioEngine:
         """Tempo da música (s) que está saindo no alto-falante agora."""
         if self.backend == "null":
             if self.running:
-                return self._pos / self.sr + (time.perf_counter() - self._wall_start)
+                t = self._pos / self.sr + (time.perf_counter() - self._wall_start)
+                if self.loop is not None and t >= self.loop[1] / self.sr:
+                    a, b = self.loop[0] / self.sr, self.loop[1] / self.sr
+                    t = a + (t - a) % (b - a)
+                return t
             return self._pos / self.sr
         with self._lock:
             base = self._pos / self.sr

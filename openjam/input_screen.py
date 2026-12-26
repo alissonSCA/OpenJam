@@ -19,6 +19,7 @@ import time
 from typing import Callable, Optional
 
 import numpy as np
+from .i18n import tt
 
 SETTINGS_KEY = "entrada"
 
@@ -40,11 +41,11 @@ def short_label(choice: Optional[dict] = None) -> str:
     c = saved() if choice is None else choice
     name = c.get("name")
     if not name:
-        return "padrão do sistema"
+        return tt("padrão do sistema")
     name = name.split(":")[0].strip()          # ALSA: "HD-II: USB Audio (hw:2,0)" → "HD-II"
     if len(name) > 22:
         name = name[:21] + "…"
-    return f"{name} · canal {c.get('channel', 1)}"
+    return tt("{0} · canal {1}", name, c.get('channel', 1))
 
 
 class InputPicker:
@@ -132,7 +133,7 @@ class InputPicker:
             except Exception as e:                     # aparelho ocupado, canal inexistente…
                 self.stream = None
                 self._open_key = self._want
-                self.error = f"não abriu: {e}".splitlines()[0][:110]
+                self.error = tt("não abriu: {0}", e).splitlines()[0][:110]
         self.note = None
         if self.stream is not None:
             try:
@@ -152,16 +153,18 @@ def run_input_picker(screen, sr: int = 44100) -> object:
     """Mostra a tela. Devolve o dict escolhido (já salvo), None (ESC) ou "quit" (fechou)."""
     import pygame
 
+    from . import display
+
     from .audio_io import list_inputs
     picker = InputPicker(list_inputs(), saved(), sr)
     fname = pygame.font.match_font("dejavusans,arial,liberationsans,helvetica")
     fonts = tuple(pygame.font.Font(fname, z) for z in (30, 18, 14, 40))
-    pygame.display.set_caption("OpenJam — entrada de áudio")
+    pygame.display.set_caption(tt("OpenJam — entrada de áudio"))
     clock = pygame.time.Clock()
     rects: list = []
     try:
         while True:
-            for ev in pygame.event.get():
+            for ev in display.events():
                 if ev.type == pygame.QUIT:
                     return "quit"
                 if ev.type == pygame.KEYDOWN:
@@ -200,10 +203,10 @@ def draw_input_picker(s, picker: InputPicker, fonts) -> list:
     from .pitch import midi_to_name
     f_title, f, f_small, f_big = fonts
     s.fill(BG)
-    t = f_title.render("Entrada de áudio", True, TEXT)
+    t = f_title.render(tt("Entrada de áudio"), True, TEXT)
     s.blit(t, (60, 34))
-    sub = f.render("Escolha a interface onde o instrumento está ligado (ou o microfone, para o "
-                   "canto) e o canal.", True, MUTED)
+    sub = f.render(tt("Escolha a interface onde o instrumento está ligado (ou o microfone, "
+                      "para o canto) e o canal."), True, MUTED)
     s.blit(sub, (60, 78))
 
     # lista
@@ -220,12 +223,12 @@ def draw_input_picker(s, picker: InputPicker, fonts) -> list:
         if sel:
             pygame.draw.rect(s, HIT, r, 2, border_radius=10)
         if d["name"] is None:
-            name, info = "Padrão do sistema", "o que o sistema operacional escolher"
+            name, info = tt("Padrão do sistema"), tt("o que o sistema operacional escolher")
         else:
             name = d["name"]
             n = d["channels"]
-            info = f"{d['hostapi']} · {n} canal" + ("is" if n > 1 else "") + \
-                   (" · padrão do sistema" if d["default"] else "")
+            info = f"{d['hostapi']} · " + (tt("1 canal") if n == 1 else tt("{0} canais", n)) + \
+                   (tt(" · padrão do sistema") if d["default"] else "")
         lab = f.render(name, True, TEXT)
         s.blit(lab, (r.left + 16, r.centery - lab.get_height() / 2),
                pygame.Rect(0, 0, r.width - 380, lab.get_height()))
@@ -233,17 +236,17 @@ def draw_input_picker(s, picker: InputPicker, fonts) -> list:
         s.blit(inf, (r.right - 16 - inf.get_width(), r.centery - inf.get_height() / 2))
         rects.append((r, i))
     if len(picker.rows) == 1:
-        m = f.render("Nenhuma entrada encontrada (o PortAudio está instalado? a interface está "
-                     "ligada?)", True, MISS)
+        m = f.render(tt("Nenhuma entrada encontrada (o PortAudio está instalado? a interface "
+                        "está ligada?)"), True, MISS)
         s.blit(m, (60, top + row_h + 10))
 
     # canal + medidor
     by = H - 130
     d = picker.row
     chans = d["channels"]
-    ch_txt = f"Canal: ◀ {picker.channel} ▶" if chans > 1 else "Canal: 1"
+    ch_txt = tt("Canal: ◀ {0} ▶", picker.channel) if chans > 1 else tt("Canal: 1")
     s.blit(f.render(ch_txt, True, TEXT), (60, by))
-    s.blit(f_small.render("(entrada da interface onde o cabo está)" if chans > 1 else "",
+    s.blit(f_small.render(tt("(entrada da interface onde o cabo está)") if chans > 1 else "",
                           True, MUTED), (60, by + 26))
     lvl = picker.level
     db = 20 * math.log10(max(lvl, 1e-6))
@@ -252,16 +255,16 @@ def draw_input_picker(s, picker: InputPicker, fonts) -> list:
     pygame.draw.rect(s, GRID, bar, border_radius=8)
     col = MUTED if db < -40 else (HIT if db < -6 else MISS)
     pygame.draw.rect(s, col, (bar.left, bar.top, bar.width * frac, bar.height), border_radius=8)
-    s.blit(f_small.render("nível", True, MUTED), (bar.left, bar.bottom + 6))
+    s.blit(f_small.render(tt("nível"), True, MUTED), (bar.left, bar.bottom + 6))
     if picker.error:
         s.blit(f_small.render(picker.error, True, MISS), (bar.left, bar.bottom + 26))
     elif db > -6:
-        s.blit(f_small.render("saturando: abaixe o ganho da interface", True, MISS),
+        s.blit(f_small.render(tt("saturando: abaixe o ganho da interface"), True, MISS),
                (bar.left + 60, bar.bottom + 6))
     note = midi_to_name(picker.note, pt=True) if picker.note is not None else "—"
     nl = f_big.render(note, True, TEXT if picker.note is not None else GRID_C)
     s.blit(nl, (bar.right + 40, by - 8))
-    h = f_small.render("↑↓ entrada · ←→ canal · toque uma corda para conferir · ENTER salvar · "
-                       "ESC voltar", True, MUTED)
+    h = f_small.render(tt("↑↓ entrada · ←→ canal · toque uma corda para conferir · ENTER "
+                          "salvar · ESC voltar"), True, MUTED)
     s.blit(h, (W / 2 - h.get_width() / 2, H - 38))
     return rects

@@ -27,6 +27,7 @@ import pygame
 from . import avatar as AV
 from .app import BG, MUTED, TEXT, H, W, dim
 from .store import WEEKLY_GOALS, Profile, Store
+from .i18n import tt
 
 JAM = (240, 192, 32)
 
@@ -171,23 +172,24 @@ class ProfileEditor:
         if key == "codigo":
             from .store import fmt_code
             c = v.replace("-", "").upper() if v else ""
-            return fmt_code(c) if len(c) == 6 else (v or "gerado ao salvar")
+            return fmt_code(c) if len(c) == 6 else (v or tt("gerado ao salvar"))
         if key == "meta":
             name = dict(WEEKLY_GOALS)[v]
-            return name if not v else f"{name}: {v} min por semana"
+            return name if not v else tt("{0}: {1} min por semana", name, v)
         if key == "traco":
             return dict(AV.tracos()).get(v, v)
         if key.startswith("db:") or key.startswith("dbc:"):
             opts = self.options(key)
             if v is None:
-                return "Nenhum"
+                return tt("Nenhum")
             i = opts.index(v) + (0 if None in opts else 1) if v in opts else 1
             n = len([o for o in opts if o is not None])
-            return f"{'Opção' if key.startswith('db:') else 'Cor'} {i} de {n}"
+            return (tt("Opção {0} de {1}", i, n) if key.startswith("db:")
+                    else tt("Cor {0} de {1}", i, n))
         if key in AV.PALETTES:
-            return AV.PALETTES[key][v][1]
+            return tt(AV.PALETTES[key][v][1])
         it = self.cat.get(v)
-        return it.name if it else "Nenhum"
+        return tt(it.name) if it else tt("Nenhum")
 
     def randomize(self, crazy: bool = False):
         self.avatar = AV.random_avatar(self.cat, self.rnd, fun_chance=0.9 if crazy else 0.25,
@@ -202,7 +204,7 @@ class ProfileEditor:
                 code = normalize_code(self.code)
                 other = self.store.find_by_code(code)
                 if other and (self.profile is None or other.id != self.profile.id):
-                    raise ValueError(f"Esse código já é de {other.name} neste computador")
+                    raise ValueError(tt("Esse código já é de {0} neste computador", other.name))
             except ValueError as e:
                 self.error = str(e)
                 self.row, self.editing = 1, "codigo"
@@ -238,7 +240,7 @@ class ProfileEditor:
                     text = text[:-1]
                 elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB, pygame.K_DOWN):
                     if field == "nome" and not self.name.strip():
-                        self.error = "Digite um nome"
+                        self.error = tt("Digite um nome")
                     else:
                         self.editing = None
                         self.row = [k for k, _n in self.rows].index(field) + 1
@@ -291,7 +293,7 @@ class ProfileEditor:
         box = pygame.Rect(60, 40, W - 120, H - 80)
         pygame.draw.rect(s, (26, 29, 40), box, border_radius=18)
         pygame.draw.rect(s, JAM, box, 2, border_radius=18)
-        title = "Novo aluno" if self.profile is None else "Editar aluno"
+        title = tt("Novo aluno") if self.profile is None else tt("Editar aluno")
         t = fonts["mid"].render(title, True, TEXT)
         s.blit(t, (box.left + 30, box.top + 20))
 
@@ -301,13 +303,13 @@ class ProfileEditor:
         s.blit(big, (ax, ay))
         nm = fonts["name"].render(self.name or "…", True, TEXT)
         s.blit(nm, (ax + 130 - nm.get_width() / 2, ay + 272))
-        tip = fonts["small"].render("R sortear" + ("  ·  SHIFT+R sortear maluco"
+        tip = fonts["small"].render(tt("R sortear") + (tt("  ·  SHIFT+R sortear maluco")
                                                    if self.traco == "openjam" else ""),
                                     True, MUTED)
         s.blit(tip, (ax + 130 - tip.get_width() / 2, ay + 306))
         if self.traco != "openjam":
             from . import tracos as T
-            cr = fonts["tiny"].render("Traço: " + T.credit(self.traco), True, MUTED)
+            cr = fonts["tiny"].render(tt("Traço: ") + T.credit(self.traco), True, MUTED)
             s.blit(cr, (ax + 130 - cr.get_width() / 2, ay + 330))
 
         # linhas
@@ -329,7 +331,7 @@ class ProfileEditor:
             if sel:
                 pygame.draw.rect(s, (40, 46, 68), r, border_radius=8)
                 pygame.draw.rect(s, JAM, r, 2, border_radius=8)
-            lab = fonts["small"].render(name, True, MUTED if not sel else TEXT)
+            lab = fonts["small"].render(tt(name), True, MUTED if not sel else TEXT)
             s.blit(lab, (r.left + 12, r.centery - lab.get_height() / 2))
             v = self.value(key)
             text = self.label(key, v)
@@ -394,13 +396,14 @@ class ProfileEditor:
                 self._thumb_rects.append((r, v))
             more = len(opts) - len(shown)
             if more > 0:
-                m = fonts["small"].render(f"{len(opts)} opções  ← →", True, MUTED)
+                m = fonts["small"].render(tt("{0} opções  ← →", len(opts)), True, MUTED)
                 s.blit(m, (tx + len(shown) * (ts + 12) + 6, ty + ts / 2 - m.get_height() / 2))
 
-        hint = (("digite o código que o professor passou (ex.: K7M-Q2P) · ENTER confirma"
-                 if self.editing == "codigo" else "digite o nome · ENTER confirma")
+        hint = ((tt("digite o código que o professor passou (ex.: K7M-Q2P) · ENTER confirma")
+                 if self.editing == "codigo" else tt("digite o nome · ENTER confirma"))
                 if self.editing else
-                "↑↓ escolher  ·  ← → trocar  ·  ENTER salvar  ·  R sortear  ·  ESC cancelar")
+                tt("↑↓ escolher  ·  ← → trocar  ·  ENTER salvar  ·  R sortear  ·  ESC "
+                   "cancelar"))
         if self.error:
             hint = self.error
         h = fonts["small"].render(hint, True, (255, 150, 60) if self.error else MUTED)

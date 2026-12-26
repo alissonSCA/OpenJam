@@ -11,6 +11,7 @@ import numpy as np
 import pygame
 
 from .store import Outcome, fmt_minutes
+from .i18n import tt
 
 CONFETTI_COLORS = [(250, 210, 80), (255, 110, 170), (90, 170, 255), (90, 220, 120),
                    (255, 140, 90), (190, 120, 255), (255, 255, 255)]
@@ -72,54 +73,61 @@ class Celebration:
 
     def lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         """(texto, cor, destaque) — as linhas sob as notas, na tela de resultado."""
+        return self.record_lines() + self.other_lines()
+
+    def record_lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
         o = self.o
         nota = round(o.nota)
         out = []
         if o.personal:
             if o.prev_personal is None:
-                out.append((f"Novo recorde: {nota}!", GOLD, True))
+                out.append((tt("Novo recorde: {0}!", nota), GOLD, True))
             else:
                 prev = round(o.prev_personal.nota)
-                out.append((f"Novo recorde! {prev} → {nota}  (+{nota - prev})", GOLD, True))
+                out.append((tt("Novo recorde! {0} → {1}  (+{2})", prev, nota, nota - prev), GOLD, True))
             who = o.passed_someone
             if who:
-                out.append((f"Recorde da máquina! Você superou {who} "
-                            f"({round(o.prev_machine.nota)})", (255, 140, 200), False))
+                out.append((tt("Recorde da máquina! Você superou {0} ({1})", who, round(o.prev_machine.nota)), (255, 140, 200), False))
             elif o.machine and o.prev_machine is not None:
-                out.append(("E continua sendo o recorde da máquina", (255, 140, 200), False))
+                out.append((tt("E continua sendo o recorde da máquina"), (255, 140, 200), False))
             elif not o.machine and o.prev_machine is not None:
-                out.append((f"Recorde da máquina: {round(o.prev_machine.nota)} "
-                            f"({o.prev_machine.nome})", (180, 184, 205), False))
+                out.append((tt("Recorde da máquina: {0} ({1})", round(o.prev_machine.nota), o.prev_machine.nome), (180, 184, 205), False))
         else:
             best = round(o.prev_personal.nota) if o.prev_personal else 0
             falta = best - nota
             if 0 < falta <= 3:
-                out.append((f"Faltou só {falta} ponto{'s' if falta > 1 else ''} para o seu "
-                            f"recorde ({best})!", (255, 190, 90), True))
+                out.append((tt("Faltou só 1 ponto para o seu recorde ({0})!", best) if falta == 1 else
+                            tt("Faltaram só {0} pontos para o seu recorde ({1})!", falta, best),
+                            (255, 190, 90), True))
             elif falta == 0:
-                out.append((f"Empatou com o seu recorde ({best})!", (255, 190, 90), True))
+                out.append((tt("Empatou com o seu recorde ({0})!", best), (255, 190, 90), True))
             else:
-                out.append((f"Seu recorde: {best}", (200, 204, 220), False))
+                out.append((tt("Seu recorde: {0}", best), (200, 204, 220), False))
             pm = o.prev_machine
             if pm is not None and pm.perfil != o._me:
-                out.append((f"Recorde da máquina: {round(pm.nota)} ({pm.nome})",
+                out.append((tt("Recorde da máquina: {0} ({1})", round(pm.nota), pm.nome),
                             (180, 184, 205), False))
+        return out
+
+    def other_lines(self) -> list[tuple[str, tuple[int, int, int], bool]]:
+        """Prática, meta da semana, sequência e medalhas."""
+        o, out = self.o, []
         if o.practice_seconds >= 60:
-            out.append((f"Você já praticou isto por {fmt_minutes(o.practice_seconds)}",
+            out.append((tt("Você já praticou isto por {0}", fmt_minutes(o.practice_seconds)),
                         (150, 210, 160), False))
         if o.goal_min:
             wk = int(o.week_after // 60)
             if o.goal_reached_now:
-                out.append((f"Meta da semana batida: {wk} de {o.goal_min} min!",
+                out.append((tt("Meta da semana batida: {0} de {1} min!", wk, o.goal_min),
                             (90, 210, 120), True))
             elif wk < o.goal_min:
-                out.append((f"Meta da semana: {wk} de {o.goal_min} min", (150, 210, 160), False))
+                out.append((tt("Meta da semana: {0} de {1} min", wk, o.goal_min), (150, 210, 160), False))
         if o.streak_days >= 2:
-            out.append((f"{o.streak_days} dias seguidos praticando", (255, 170, 70), False))
+            out.append((tt("{0} dias seguidos praticando", o.streak_days), (255, 170, 70), False))
         for name in o.new_medals[:2]:
-            out.append((f"Nova medalha: {name}!", (245, 197, 24), True))
+            out.append((tt("Nova medalha: {0}!", tt(name)), (245, 197, 24), True))
         if len(o.new_medals) > 2:
-            out.append((f"… e mais {len(o.new_medals) - 2} medalhas novas", (245, 197, 24), False))
+            out.append((tt("… e mais {0} medalhas novas", len(o.new_medals) - 2), (245, 197, 24), False))
         return out
 
     def draw_banner(self, s: pygame.Surface, font, center_x: float, y: float, now: float):
@@ -127,8 +135,8 @@ class Celebration:
             return
         dt = now - self.t0
         scale = 1.0 + 0.06 * math.sin(dt * 5.0) if dt < 6 else 1.0
-        text = ("NOVO RECORDE DA MÁQUINA!" if self.big else "NOVO RECORDE!" if self.o.personal
-                else "META DA SEMANA!" if self.o.goal_reached_now else "MEDALHA NOVA!")
+        text = (tt("NOVO RECORDE DA MÁQUINA!") if self.big else tt("NOVO RECORDE!") if self.o.personal
+                else tt("META DA SEMANA!") if self.o.goal_reached_now else tt("MEDALHA NOVA!"))
         surf = font.render(text, True, GOLD)
         if scale != 1.0:
             surf = pygame.transform.smoothscale(

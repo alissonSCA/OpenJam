@@ -21,10 +21,12 @@ from typing import Optional
 
 import pygame
 
+from . import display
 from . import drums as dr
 from . import keyboard as kb
 from .midi_in import (COMPUTER, ComputerKeys, drum_map, list_ports, open_port, rescan,
                       save_drum_map)
+from .i18n import tt
 
 BG = (18, 20, 28)
 PANEL = (26, 29, 40)
@@ -48,7 +50,7 @@ def _name(note: int) -> str:
 def _lane_label(lane: Optional[str]) -> str:
     if lane is None:
         return "?"
-    return dr.LANE_NAME[lane].replace("Prato de ataque", "Ataque")
+    return dr.LANE_SHORT[lane]
 
 
 class MidiScreen:
@@ -90,8 +92,9 @@ class MidiScreen:
         self.sel = min(self.sel, len(opts) - 1)
         if not first:
             n = len(self.ports)
-            self.notify(f"{n} aparelho{'s' if n != 1 else ''} MIDI encontrado{'s' if n != 1 else ''}"
-                        if n else "Nenhum aparelho MIDI encontrado")
+            self.notify(tt("1 aparelho MIDI encontrado") if n == 1 else
+                        tt("{0} aparelhos MIDI encontrados", n) if n else tt("Nenhum aparelho MIDI "
+                                                                       "encontrado"))
 
     def _close(self):
         if self.live is not None:
@@ -117,7 +120,7 @@ class MidiScreen:
             from .midi_in import open_hint
             self.live = None
             detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
-            self.error = f"Não consegui abrir “{want}” ({detail}).\n{open_hint(e)}"
+            self.error = tt("Não consegui abrir “{0}” ({1}).\n{2}", want, detail, open_hint(e))
             print("OpenJam MIDI:", self.error.replace("\n", " "))
 
     @property
@@ -138,7 +141,7 @@ class MidiScreen:
             if e.kind == "cc":
                 if e.note == 64:
                     self.pedal = e.vel >= 64
-                    self.log.appendleft((f"pedal de sustentação {'apertado' if self.pedal else 'solto'}",
+                    self.log.appendleft((tt("pedal de sustentação {0}", tt("apertado") if self.pedal else tt("solto")),
                                          MUTED, now))
                 continue
             if e.kind == "off":
@@ -152,21 +155,21 @@ class MidiScreen:
                 self._drum_hit(e.note, e.vel, mp, now)
             else:
                 self.held[e.note] = e.vel
-                self.log.appendleft((f"{_name(e.note)}   nota {e.note} · força {e.vel}", TEXT, now))
+                self.log.appendleft((tt("{0}   nota {1} · força {2}", _name(e.note), e.note, e.vel), TEXT, now))
                 if self.sound and self.engine is not None:
                     self.engine.play_sfx(kb.key_sound(e.note, self.engine.sr, e.vel), 0.5)
 
     def _drum_hit(self, raw: int, vel: int, mp: dict, now: float):
         if self.teaching and self.pending is None:
             self.pending = raw
-            self.notify(f"Nota {raw}: agora escolha a peça (1–9)", 8)
+            self.notify(tt("Nota {0}: agora escolha a peça (1–9)", raw), 8)
         gm = mp.get(raw, raw)
         lane = dr.lane_of(gm)
         if lane is None:
-            self.log.appendleft((f"nota {raw} → sem peça (A para ensinar) · força {vel}", WARN, now))
+            self.log.appendleft((tt("nota {0} → sem peça (A para ensinar) · força {1}", raw, vel), WARN, now))
             return
         taught = " (ensinada)" if raw in mp else ""
-        self.log.appendleft((f"nota {raw} → {_lane_label(lane)}{taught} · força {vel}",
+        self.log.appendleft((tt("nota {0} → {1}{2} · força {3}", raw, _lane_label(lane), taught, vel),
                              dr.LANE_COLOR[lane], now))
         self.flash[lane] = (now, HIT)
         if self.sound and self.engine is not None:
@@ -181,8 +184,8 @@ class MidiScreen:
         m[self.pending] = item[2]
         save_drum_map(self.live_name, m)
         lane = dr.lane_of(item[2])
-        self.notify(f"Nota {self.pending} agora é {_lane_label(lane)}"
-                    + (" aberto" if item[2] == dr.OPEN_HAT else ""))
+        self.notify(tt("Nota {0} agora é {1}", self.pending, _lane_label(lane))
+                    + (tt(" aberto") if item[2] == dr.OPEN_HAT else ""))
         self.pending = None
         self.teaching = False
         return True
@@ -204,7 +207,7 @@ class MidiScreen:
         if k == pygame.K_ESCAPE:
             if self.teaching:
                 self.teaching, self.pending = False, None
-                self.notify("Ensinar: cancelado")
+                self.notify(tt("Ensinar: cancelado"))
                 return None
             return "back"
         if k == pygame.K_UP:
@@ -227,17 +230,17 @@ class MidiScreen:
             return name
         elif k == pygame.K_s and (not isinstance(self.live, ComputerKeys) or ev.mod & pygame.KMOD_CTRL):
             self.sound = not self.sound
-            self.notify(f"Som do OpenJam: {'ligado' if self.sound else 'desligado'}")
+            self.notify(tt("Som do OpenJam: {0}", tt("ligado") if self.sound else tt("desligado")))
         elif k == pygame.K_a and self.instrument == "bateria" and not isinstance(self.live, ComputerKeys):
             if self.live is None:
-                self.notify("Escolha um aparelho MIDI para ensinar as peças")
+                self.notify(tt("Escolha um aparelho MIDI para ensinar as peças"))
             else:
                 self.teaching, self.pending = True, None
-                self.notify("Ensinar: bata no pad (ou pise no pedal) que quer mudar", 8)
+                self.notify(tt("Ensinar: bata no pad (ou pise no pedal) que quer mudar"), 8)
         elif k in (pygame.K_DELETE, pygame.K_BACKSPACE) and self.instrument == "bateria":
             if self.live_name not in (None, COMPUTER) and self.mapping:
                 save_drum_map(self.live_name, {})
-                self.notify("Peças ensinadas apagadas: vale o General MIDI de novo")
+                self.notify(tt("Peças ensinadas apagadas: vale o General MIDI de novo"))
         return None
 
     # ------------------------------------------------------------- desenho
@@ -245,14 +248,14 @@ class MidiScreen:
         big, mid, font, small = fonts
         W, H = s.get_size()
         s.fill(BG)
-        s.blit(big.render("Dispositivos MIDI", True, TEXT), (40, 26))
-        sub = ("Ligue o teclado ou a bateria eletrônica pelo USB (ou por uma interface MIDI) e "
-               "toque para testar")
+        s.blit(big.render(tt("Dispositivos MIDI"), True, TEXT), (40, 26))
+        sub = (tt("Ligue o teclado ou a bateria eletrônica pelo USB (ou por uma interface "
+                  "MIDI) e toque para testar"))
         s.blit(font.render(sub, True, MUTED), (42, 70))
         # abas teclado / bateria
         x = W - 40
         tabs = []
-        for iid, label in (("bateria", "Bateria"), ("teclado", "Teclado")):
+        for iid, label in (("bateria", tt("Bateria")), ("teclado", tt("Teclado"))):
             lab = mid.render(label, True, BG if self.instrument == iid else TEXT)
             r = pygame.Rect(0, 26, lab.get_width() + 36, 40)
             r.right = x
@@ -268,7 +271,7 @@ class MidiScreen:
         # aparelhos
         lst = pygame.Rect(40, 108, 340, H - 170)
         pygame.draw.rect(s, PANEL, lst, border_radius=14)
-        s.blit(font.render("Aparelhos", True, MUTED), (lst.left + 16, lst.top + 12))
+        s.blit(font.render(tt("Aparelhos"), True, MUTED), (lst.left + 16, lst.top + 12))
         y = lst.top + 40
         for i, o in enumerate(self.options()):
             r = pygame.Rect(lst.left + 10, y, lst.width - 20, 46)
@@ -276,25 +279,27 @@ class MidiScreen:
                 pygame.draw.rect(s, ACCENT, r, border_radius=12)
             name = o if len(o) <= 30 else o[:29] + "…"
             s.blit(font.render(name, True, TEXT), (r.left + 14, r.top + 6))
-            tag = ("em uso" if o == self.saved else "") + \
-                  ("  ·  teclas do computador" if o == COMPUTER else "")
+            tag = (tt("em uso") if o == self.saved else "") + \
+                  (tt("  ·  teclas do computador") if o == COMPUTER else "")
             if tag:
                 s.blit(small.render(tag.strip(" ·"), True, (220, 230, 255) if i == self.sel else MUTED),
                        (r.left + 14, r.top + 26))
             y += 52
         if not self.ports:
-            msg = ["Nenhum aparelho MIDI encontrado.", "", "• Ligue o cabo USB do instrumento",
-                   "  (ou da interface MIDI) e ligue-o;", "• aperte F5 para procurar de novo;",
-                   "• no Linux, confira se aparece em", "  “aconnect -l”."]
+            msg = [tt("Nenhum aparelho MIDI encontrado."), "", tt("• Ligue o cabo USB do "
+                                                              "instrumento"),
+                   tt("  (ou da interface MIDI) e ligue-o;"), tt("• aperte F5 para procurar de "
+                                                             "novo;"),
+                   tt("• no Linux, confira se aparece em"), "  “aconnect -l”."]
             for k, line in enumerate(msg):
                 s.blit(small.render(line, True, WARN if k == 0 else MUTED), (lst.left + 16, y + 10 + 20 * k))
-        hint = "↑↓ aparelho  ·  ENTER usar este  ·  F5 procurar de novo"
+        hint = tt("↑↓ aparelho  ·  ENTER usar este  ·  F5 procurar de novo")
         s.blit(small.render(hint, True, MUTED), (lst.left + 16, lst.bottom - 28))
 
         # teste ao vivo
         area = pygame.Rect(lst.right + 24, 108, W - lst.right - 64, H - 170)
         pygame.draw.rect(s, PANEL, area, border_radius=14)
-        title = "Teste — toque o instrumento" if self.live is not None else "Teste"
+        title = tt("Teste — toque o instrumento") if self.live is not None else tt("Teste")
         s.blit(font.render(title, True, MUTED), (area.left + 18, area.top + 12))
         if self.error:
             self._draw_error(s, area, fonts)
@@ -305,10 +310,10 @@ class MidiScreen:
             self._draw_drums(s, area, fonts)
 
         # rodapé
-        foot = ("S som do OpenJam" + (" (Ctrl+S)" if isinstance(self.live, ComputerKeys) else "")
-                + ("  ·  A ensinar uma peça  ·  DEL apagar o que foi ensinado"
+        foot = (tt("S som do OpenJam") + (" (Ctrl+S)" if isinstance(self.live, ComputerKeys) else "")
+                + (tt("  ·  A ensinar uma peça  ·  DEL apagar o que foi ensinado")
                    if self.instrument == "bateria" else "")
-                + "  ·  TAB teclado/bateria  ·  ESC voltar")
+                + tt("  ·  TAB teclado/bateria  ·  ESC voltar"))
         f = small.render(foot, True, MUTED)
         s.blit(f, (W / 2 - f.get_width() / 2, H - 34))
         text, until = self.message
@@ -338,7 +343,7 @@ class MidiScreen:
             if line:
                 s.blit(f.render(line, True, col), (area.left + 18, y)); y += f.get_height() + 8
         y += 10
-        s.blit(font.render("O que o sistema está mostrando (F5 atualiza):", True, MUTED),
+        s.blit(font.render(tt("O que o sistema está mostrando (F5 atualiza):"), True, MUTED),
                (area.left + 18, y))
         y += 26
         for line in describe_devices()[:14]:
@@ -376,7 +381,7 @@ class MidiScreen:
                 pygame.draw.rect(s, col, r, border_radius=3)
                 pygame.draw.rect(s, (60, 64, 80), r, 1, border_radius=3)
                 if white and m % 12 == 0:
-                    lab = small.render(f"Dó{m // 12 - 1}", True, (90, 94, 110))
+                    lab = small.render(tt("Dó{0}", m // 12 - 1), True, (90, 94, 110))
                     s.blit(lab, (r.centerx - lab.get_width() / 2, r.bottom - 18))
         y = top + kh + 22
         if self.held:
@@ -386,7 +391,7 @@ class MidiScreen:
             s.blit(mid.render("—", True, MUTED), (area.left + 18, y))
         y += 44
         # força
-        s.blit(small.render(f"força da última nota: {self.last_vel}", True, MUTED), (area.left + 18, y))
+        s.blit(small.render(tt("força da última nota: {0}", self.last_vel), True, MUTED), (area.left + 18, y))
         bar = pygame.Rect(area.left + 220, y + 3, 220, 10)
         pygame.draw.rect(s, LINE, bar, border_radius=5)
         pygame.draw.rect(s, HIT, (bar.left, bar.top, bar.width * self.last_vel / 127, bar.height),
@@ -394,18 +399,18 @@ class MidiScreen:
         y += 26
         if self.seen_lo is not None:
             n = self.seen_hi - self.seen_lo + 1
-            ext = f"extensão tocada até agora: {_name(self.seen_lo)} a {_name(self.seen_hi)} ({n} teclas)"
+            ext = tt("extensão tocada até agora: {0} a {1} ({2} teclas)", _name(self.seen_lo), _name(self.seen_hi), n)
         else:
-            ext = "extensão: toque a tecla mais grave e a mais aguda do seu teclado"
+            ext = tt("extensão: toque a tecla mais grave e a mais aguda do seu teclado")
         s.blit(small.render(ext, True, MUTED), (area.left + 18, y))
         y += 22
-        s.blit(small.render(f"pedal de sustentação: {'apertado' if self.pedal else 'solto'}"
-                            f"   ·   notas recebidas: {self.count}", True, MUTED), (area.left + 18, y))
+        s.blit(small.render(tt("pedal de sustentação: {0}   ·   notas recebidas: {1}", tt("apertado") if self.pedal else tt("solto"), self.count), True, MUTED), (area.left + 18, y))
         y += 34
-        s.blit(font.render("Mensagens", True, MUTED), (area.left + 18, y))
+        s.blit(font.render(tt("Mensagens"), True, MUTED), (area.left + 18, y))
         self._draw_log(s, pygame.Rect(area.left + 18, y + 26, area.width - 36, area.bottom - y - 40), fonts)
         if isinstance(self.live, ComputerKeys):
-            tip = f"Teclado do computador: A W S E D F T G Y H U J K…  ·  Z/X oitava (Dó{self.live.base // 12 - 1})"
+            tip = tt("Teclado do computador: A W S E D F T G Y H U J K…  ·  Z/X oitava "
+                      "(Dó{0})", self.live.base // 12 - 1)
             s.blit(small.render(tip, True, MUTED), (area.left + 18, area.bottom - 26))
 
     def _draw_drums(self, s, area, fonts):
@@ -417,20 +422,20 @@ class MidiScreen:
         lx = kit.right + 16
         y = area.top + 48
         if self.teaching:
-            s.blit(font.render("Ensinar uma peça", True, (240, 192, 32)), (lx, y))
+            s.blit(font.render(tt("Ensinar uma peça"), True, (240, 192, 32)), (lx, y))
             y += 26
             if self.pending is None:
-                s.blit(small.render("Bata no pad que quer mudar…", True, TEXT), (lx, y))
+                s.blit(small.render(tt("Bata no pad que quer mudar…"), True, TEXT), (lx, y))
             else:
-                s.blit(small.render(f"Nota {self.pending}: qual peça é?", True, TEXT), (lx, y))
+                s.blit(small.render(tt("Nota {0}: qual peça é?", self.pending), True, TEXT), (lx, y))
             y += 26
             for key, lane, gm in TEACH:
                 ln = dr.lane_of(gm)
-                lab = f"{key}  {_lane_label(ln)}" + (" aberto" if gm == dr.OPEN_HAT else "")
+                lab = f"{key}  {_lane_label(ln)}" + (tt(" aberto") if gm == dr.OPEN_HAT else "")
                 s.blit(small.render(lab, True, dr.LANE_COLOR[ln]), (lx, y))
                 y += 19
         else:
-            s.blit(font.render("Peças", True, MUTED), (lx, y))
+            s.blit(font.render(tt("Peças"), True, MUTED), (lx, y))
             y += 26
             for lane in dr.LANE_IDS:
                 dr.draw_icon(s, lane, lx + 12, y + 9, 13, dr.LANE_COLOR[lane])
@@ -442,17 +447,18 @@ class MidiScreen:
             mp = self.mapping
             if mp:
                 y += 6
-                s.blit(small.render("ensinadas: " + ", ".join(
+                s.blit(small.render(tt("ensinadas:") + " " + ", ".join(
                     f"{k}→{_lane_label(dr.lane_of(v))}" for k, v in sorted(mp.items()))[:60],
                     True, MUTED), (lx, y))
         y = kit.bottom + 8
-        s.blit(small.render(f"batidas recebidas: {self.count}   ·   força da última: {self.last_vel}",
+        s.blit(small.render(tt("batidas recebidas: {0}   ·   força da última: {1}", self.count, self.last_vel),
                             True, MUTED), (area.left + 18, y))
         y += 26
-        s.blit(font.render("Mensagens", True, MUTED), (area.left + 18, y))
+        s.blit(font.render(tt("Mensagens"), True, MUTED), (area.left + 18, y))
         self._draw_log(s, pygame.Rect(area.left + 18, y + 26, area.width - 36, area.bottom - y - 40), fonts)
         if isinstance(self.live, ComputerKeys):
-            tip = "Teclado do computador: Z bumbo · X caixa · C chimbal · J K L tons · U I pratos"
+            tip = tt("Teclado do computador: Z bumbo · X caixa · C chimbal · J K L tons · U "
+                     "I pratos")
             s.blit(small.render(tip, True, MUTED), (area.left + 18, area.bottom - 26))
 
 
@@ -469,15 +475,15 @@ def run_midi_screen(screen=None, instrument: str = "teclado", engine=None):
         pygame.init()
         from .app import H, W, set_window_icon
         set_window_icon()
-        screen = pygame.display.set_mode((W, H))
-    pygame.display.set_caption("OpenJam — dispositivos MIDI")
+        screen = display.open_window()
+    pygame.display.set_caption(tt("OpenJam — dispositivos MIDI"))
     ms = MidiScreen(instrument, engine=engine)
     fonts = _fonts()
     clock = pygame.time.Clock()
     try:
         while True:
             ms._open_selected()
-            for ev in pygame.event.get():
+            for ev in display.events():
                 r = ms.handle(ev)
                 if r is not None:
                     return None if r == "back" else r

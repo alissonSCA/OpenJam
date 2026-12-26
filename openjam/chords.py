@@ -87,20 +87,73 @@ OPEN_SHAPES = {
 }
 OPEN_TUNING = (64, 59, 55, 50, 45, 40)       # corda 1 … 6
 
+# formas móveis (pestana): casas da 6ª à 1ª corda com a fundamental na 6ª ("E") ou na 5ª ("A")
+_MOVABLE = {
+    "E": {"": (0, 2, 2, 1, 0, 0), "m": (0, 2, 2, 0, 0, 0), "7": (0, 2, 0, 1, 0, 0),
+          "m7": (0, 2, 0, 0, 0, 0), "maj7": (0, 2, 1, 1, 0, 0), "sus4": (0, 2, 2, 2, 0, 0),
+          "5": (0, 2, 2, None, None, None)},
+    "A": {"": (None, 0, 2, 2, 2, 0), "m": (None, 0, 2, 2, 1, 0), "7": (None, 0, 2, 0, 2, 0),
+          "m7": (None, 0, 2, 0, 1, 0), "maj7": (None, 0, 2, 1, 2, 0),
+          "sus4": (None, 0, 2, 2, 3, 0), "5": (None, 0, 2, 2, None, None),
+          "dim": (None, 0, 1, 2, 1, None)},
+}
+# abertas que não saem das móveis e que todo método ensina assim
+_MORE_OPEN = {
+    "Cmaj7": {5: 3, 4: 2, 3: 0, 2: 0, 1: 0}, "Dmaj7": {4: 0, 3: 2, 2: 2, 1: 2},
+    "Dm7": {4: 0, 3: 2, 2: 1, 1: 1}, "Dsus4": {4: 0, 3: 2, 2: 3, 1: 3},
+    "D5": {4: 0, 3: 2, 2: 3}, "B7": {5: 2, 4: 1, 3: 2, 2: 0, 1: 2},
+    "Fmaj7": {4: 3, 3: 2, 2: 1, 1: 0}, "Gmaj7": {6: 3, 5: 2, 4: 0, 3: 0, 2: 0, 1: 2},
+}
+
+
+def shape_for(name: str) -> dict[int, int]:
+    """Uma forma usual para qualquer cifra que o OpenJam conhece (backing.QUALITIES): a aberta,
+    se houver; senão a pestana mais perto da pestana do braço."""
+    from .backing import parse_chord
+    pc, q = parse_chord(name)
+    for shapes in (OPEN_SHAPES, _MORE_OPEN):
+        for n, sh in shapes.items():
+            if parse_chord(n) == (pc, q):
+                return dict(sh)
+    options = [((pc - root) % 12, _MOVABLE[kind][q]) for kind, root in (("E", 4), ("A", 9))
+               if q in _MOVABLE[kind]]
+    fret, frets = min(options, key=lambda o: o[0])
+    return {6 - i: f + fret for i, f in enumerate(frets) if f is not None}
+
+
+def is_open(name: str) -> bool:
+    """A forma mostrada usa corda solta (sem pestana)?"""
+    return 0 in shape_for(name).values()
+
 
 def shape_notes(shape: dict[int, int], tuning=OPEN_TUNING) -> list[tuple[int, int, int]]:
     """Forma → [(midi, corda, casa)] da corda mais grave para a mais aguda."""
     return [(tuning[c - 1] + f, c, f) for c, f in sorted(shape.items(), reverse=True)]
 
 
+def barre(frets: dict[int, int]) -> Optional[tuple[int, int, int]]:
+    """Pestana da forma: (casa, corda mais grave, corda mais aguda) ou None. É pestana quando
+    não há corda solta e a casa mais baixa aparece em duas ou mais cordas."""
+    played = {c: f for c, f in frets.items() if f is not None}
+    if not played or 0 in played.values():
+        return None
+    lo = min(played.values())
+    at = [c for c, f in played.items() if f == lo]
+    return (lo, max(at), min(at)) if len(at) >= 2 else None
+
+
 def fingers(frets: dict[int, int]) -> dict[int, int]:
     """Dedos sugeridos (1 indicador … 4 mínimo) pela ordem das casas: casa mais baixa,
     dedo mais baixo; na mesma casa, a corda mais grave primeiro. Simples, mas acerta as
-    formas abertas comuns."""
+    formas abertas comuns. Na pestana, o indicador fica com toda a casa mais baixa."""
     pressed = sorted(((f, -c) for c, f in frets.items() if f and f > 0))
     out = {}
     lo = pressed[0][0] if pressed else 1
     used = 0
+    if barre(frets):
+        out = {-mc: 1 for f, mc in pressed if f == lo}
+        pressed = [p for p in pressed if p[0] > lo]
+        used = 1
     for f, mc in pressed:
         d = max(used + 1, 1 + (f - lo))
         d = min(4, d)
@@ -110,7 +163,8 @@ def fingers(frets: dict[int, int]) -> dict[int, int]:
 
 
 def draw_diagram(s, rect, frets: dict[int, int], n_strings: int = 6, font=None,
-                 col=(235, 238, 245), dot=(240, 192, 32), muted_col=(130, 136, 160)) -> None:
+                 col=(235, 238, 245), dot=(240, 192, 32), muted_col=(130, 136, 160),
+                 numbers: bool = True) -> None:
     """Diagrama do acorde (braço na vertical, 6ª corda à esquerda, como nas revistas de
     cifra): bolinhas com o dedo, "x" corda que não soa, "o" corda solta e a casa inicial
     ao lado quando a forma não está no começo do braço."""
@@ -137,6 +191,10 @@ def draw_diagram(s, rect, frets: dict[int, int], n_strings: int = 6, font=None,
         pygame.draw.line(s, muted_col, (x, top), (x, top + nfr * gap_y), 1 + (c > 3))
     fing = fingers(frets)
     r = max(5, int(min(gap_x, gap_y) * 0.36))
+    bar = barre(frets)
+    if bar:
+        y = top + (bar[0] - first + 0.5) * gap_y
+        pygame.draw.line(s, dot, (xs[bar[1]], y), (xs[bar[2]], y), max(4, r))
     for c in range(1, n_strings + 1):
         x = xs[c]
         f = frets.get(c)
@@ -150,7 +208,7 @@ def draw_diagram(s, rect, frets: dict[int, int], n_strings: int = 6, font=None,
             continue
         y = top + (f - first + 0.5) * gap_y
         pygame.draw.circle(s, dot, (int(x), int(y)), r)
-        if font is not None and c in fing:
+        if numbers and font is not None and c in fing:
             d = font.render(str(fing[c]), True, (18, 20, 28))
             s.blit(d, (x - d.get_width() / 2, y - d.get_height() / 2))
 

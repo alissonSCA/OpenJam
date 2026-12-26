@@ -27,6 +27,10 @@ def icon_path() -> str:
     return os.path.join(_data_home(), "icons", "hicolor", "512x512", "apps", f"{APP_ID}.png")
 
 
+def teacher_desktop_path() -> str:
+    return os.path.join(_data_home(), "applications", f"{APP_ID}-professor.desktop")
+
+
 def install(extra_args: str = "") -> str:
     from .app import ICON_PATH
     os.makedirs(os.path.dirname(icon_path()), exist_ok=True)
@@ -58,6 +62,12 @@ def install(extra_args: str = "") -> str:
     with open(desktop_path(), "w", encoding="utf-8") as f:
         f.write(content)
     os.chmod(desktop_path(), 0o755)
+    from .i18n import tt                       # 2º atalho: o mesmo programa no Modo Professor
+    teacher = (content.replace("Name=OpenJam", "Name=OpenJam " + tt("Professor"))
+               .replace(f"Exec={exec_line}", f"Exec={exec_line} --professor"))
+    with open(teacher_desktop_path(), "w", encoding="utf-8") as f:
+        f.write(teacher)
+    os.chmod(teacher_desktop_path(), 0o755)
     for cmd in (["update-desktop-database", os.path.dirname(desktop_path())],
                 ["gtk-update-icon-cache", "-q", "-t", os.path.join(_data_home(), "icons", "hicolor")]):
         if shutil.which(cmd[0]):
@@ -67,7 +77,7 @@ def install(extra_args: str = "") -> str:
 
 def uninstall() -> list[str]:
     gone = []
-    for p in (desktop_path(), icon_path()):
+    for p in (desktop_path(), teacher_desktop_path(), icon_path()):
         if os.path.exists(p):
             os.remove(p); gone.append(p)
     return gone

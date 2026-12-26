@@ -46,6 +46,7 @@ import numpy as np
 
 from ..model import Note, Song, Stem, Voice
 from ..pitch import YinDetector, track_pitch
+from ..i18n import tt
 
 AUDIO_EXT = (".wav", ".ogg", ".oga", ".flac", ".mp3", ".opus", ".aif", ".aiff")
 SCORE_EXT = (".musicxml", ".mxl", ".xml", ".mid", ".midi", ".txt",
@@ -190,7 +191,7 @@ def extract_zip(path: str) -> str:
     dest = os.path.join(_cache_dir(), "zips",
                         re.sub(r"[^\w.-]+", "_", os.path.splitext(os.path.basename(path))[0])[:60] + "-" + key)
     if not os.path.exists(os.path.join(dest, ".ok")):
-        print(f"Extraindo {os.path.basename(path)} (só na primeira vez)...")
+        print(f"Extracting {os.path.basename(path)} (first time only)...")
         os.makedirs(dest, exist_ok=True)
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
@@ -329,7 +330,7 @@ def _analysis_cached(path: str, x: Optional[np.ndarray], sr: int):
         return notes, np.array(d["t"], np.float32), m, d["tuning"]
     if x is None:
         x, sr = read_audio_any(path)
-    print(f"Analisando a melodia de {os.path.basename(path)} (só na primeira vez)...")
+    print(f"Analyzing the melody of {os.path.basename(path)} (first time only)...")
     notes, t, m, tuning = analyze_vocal(x, sr)
     os.makedirs(os.path.dirname(cf), exist_ok=True)
     json.dump({"notes": [[round(n.start, 4), round(n.end, 4), n.midi] for n in notes],
@@ -366,10 +367,10 @@ def _beats_cached(stems: list[Stem]) -> list:
         x, sr = read_audio_any(click[0].path)
         beats, bpm, bar = detect_clicks(x, sr)
         beats = [(t + click[0].offset, b) for t, b in beats]
-        print(f"Metrônomo: ~{bpm:.0f} bpm, {bar} tempos por compasso")
+        print(f"Metronome: ~{bpm:.0f} bpm, {bar} beats per bar")
         _save_beats(cf, beats, bpm)
         return beats
-    print(f"Detectando o andamento ({', '.join(st.name for st in src)}) — só na primeira vez...")
+    print(f"Detecting the tempo ({', '.join(st.name for st in src)}) — first time only...")
     mix, sr = None, 44100
     for st in src:
         x, sr_i = read_audio_any(st.path)
@@ -388,7 +389,7 @@ def _beats_cached(stems: list[Stem]) -> list:
             mix = np.pad(mix, (0, n - len(mix))) + np.pad(x, (0, n - len(x)))
     beats, bpm = detect_beats(mix, sr, duration=max(st.offset + st.duration for st in stems))
     if bpm:
-        print(f"Andamento: ~{bpm:.0f} bpm")
+        print(f"Tempo: ~{bpm:.0f} bpm")
     _save_beats(cf, beats, bpm)
     return beats
 
@@ -430,7 +431,7 @@ def load_stems(path: str, analyze: bool = True, score: bool = True) -> Song:
     files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
     audio = [f for f in files if f.lower().endswith(AUDIO_EXT)]
     if not audio:
-        raise ValueError(f"Nenhum arquivo de áudio em {folder}")
+        raise ValueError(tt("Nenhum arquivo de áudio em {0}", folder))
 
     stems: list[Stem] = []
     if man.get("faixa"):

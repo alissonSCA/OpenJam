@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OpenJam Professor
+Name[en]=OpenJam Teacher
+Name[es]=OpenJam Profesor
+Comment=Modo Professor: preparar músicas, criar atividades e receber entregas
+Exec=openjam --professor
+Icon=openjam
+Terminal=false
+Categories=AudioVideo;Audio;Music;Education;
+Keywords=karaoke;canto;afinação;música;guitarra;
+StartupWMClass=openjam

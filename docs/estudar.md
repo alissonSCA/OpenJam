@@ -40,17 +40,17 @@ que uma atividade do professor. `F1` alterna; a escolha fica salva no perfil do 
 
 | id | Nível | Exercício | Resumo | bpm | Acompanhamento | Acordes | Duração |
 |---|---|---|---|---|---|---|---|
-| `g-penta-mi` | Iniciante | Pentatônica menor de Mi (aberta) | Escala pentatônica · cordas soltas · rock em Mi menor | 70 | rock | Em D C | 1.7 min |
-| `g-penta-la` | Iniciante | Pentatônica menor de Lá (casa 5) | Forma 1 da pentatônica · rock em Lá menor | 80 | rock | Am G F | 1.5 min |
-| `g-maior-sol` | Iniciante | Escala maior de Sol (aberta) | Escala maior · duas oitavas · pop em Sol | 85 | pop | G D Em C | 1.7 min |
-| `g-penta-la-dupla` | Iniciante | Palhetada alternada na pentatônica | Pentatônica de Lá · cada nota 2× em colcheias · rock em Lá menor | 70 | rock | Am G F | 1.7 min |
-| `g-penta-la-3` | Intermediário | Pentatônica de Lá em grupos de 3 | Sequência 1-2-3, 2-3-4… em colcheias · rock em Lá menor | 90 | rock | Am G F | 1.7 min |
-| `g-blues-la` | Intermediário | Escala blues de Lá | Pentatônica + blue note (Mi♭) · blues em Lá, 12 compassos | 90 | blues | A7 D7 E7 | 1.7 min |
-| `g-menor-la` | Intermediário | Escala menor natural de Lá | Modo eólio · casa 5 · balada em Lá menor | 85 | balada | Am F C G | 1.6 min |
-| `g-dorico-mi` | Intermediário | Modo dórico de Mi (funk) | Dórico · posição aberta · funk em Mi menor (Em7–A7) | 95 | funk | Em7 A7 | 1.6 min |
-| `g-penta-la-4` | Avançado | Pentatônica de Lá em grupos de 4 | Sequência em semicolcheias · rock em Lá menor | 80 | rock | Am G F | 1.6 min |
-| `g-maior-sol-3npc` | Avançado | Escala maior de Sol — 3 notas por corda | Tercinas · do 3º ao 10º traste · pop/rock em Sol | 90 | pop | G Em C D | 1.6 min |
-| `g-arpejos` | Avançado | Arpejos que seguem os acordes | Am · G · F · E em colcheias · rock em Lá menor | 90 | rock | Am G F E | 1.5 min |
+| `g-penta-mi` | Iniciante | Pentatônica menor de Mi (aberta) | Escala pentatônica · cordas soltas · rock · tom Em | 70 | rock | Em D C | 1.7 min |
+| `g-penta-la` | Iniciante | Pentatônica menor de Lá (casa 5) | Forma 1 da pentatônica · rock · tom Am | 80 | rock | Am G F | 1.5 min |
+| `g-maior-sol` | Iniciante | Escala maior de Sol (aberta) | Escala maior · duas oitavas · pop · tom G | 85 | pop | G D Em C | 1.7 min |
+| `g-penta-la-dupla` | Iniciante | Palhetada alternada na pentatônica | Pentatônica de Lá · cada nota 2× em colcheias · rock · tom Am | 70 | rock | Am G F | 1.7 min |
+| `g-penta-la-3` | Intermediário | Pentatônica de Lá em grupos de 3 | Sequência 1-2-3, 2-3-4… em colcheias · rock · tom Am | 90 | rock | Am G F | 1.7 min |
+| `g-blues-la` | Intermediário | Escala blues de Lá | Pentatônica + blue note (Mi♭) · blues · tom A, 12 compassos | 90 | blues | A7 D7 E7 | 1.7 min |
+| `g-menor-la` | Intermediário | Escala menor natural de Lá | Modo eólio · casa 5 · balada · tom Am | 85 | balada | Am F C G | 1.6 min |
+| `g-dorico-mi` | Intermediário | Modo dórico de Mi (funk) | Dórico · posição aberta · funk · tom Em (Em7–A7) | 95 | funk | Em7 A7 | 1.6 min |
+| `g-penta-la-4` | Avançado | Pentatônica de Lá em grupos de 4 | Sequência em semicolcheias · rock · tom Am | 80 | rock | Am G F | 1.6 min |
+| `g-maior-sol-3npc` | Avançado | Escala maior de Sol — 3 notas por corda | Tercinas · do 3º ao 10º traste · pop/rock · tom G | 90 | pop | G Em C D | 1.6 min |
+| `g-arpejos` | Avançado | Arpejos que seguem os acordes | Am · G · F · E em colcheias · rock · tom Am | 90 | rock | Am G F E | 1.5 min |
 | `g-harmonica-la` | Avançado | Escala menor harmônica de Lá | Semicolcheias · casa 5 · Am–Dm–E7 (clima neoclássico) | 75 | rock | Am Dm E7 | 1.6 min |
 
 As formas (casas por corda) estão em `exercises.py` (`PENTA_LA_5`, `BLUES_LA_5`, …); o teste

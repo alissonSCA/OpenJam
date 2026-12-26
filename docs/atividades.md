@@ -219,6 +219,24 @@ bpm = 90
 `semitons = [0, 1, 2, 3, 4, 3, 2, 1, 0]` substitui `graus` para desenhos cromáticos. O
 acompanhamento é o piano dos vocalises, com o acorde de cada tonalidade.
 
+### Treino de acordes (guitarra e teclado)
+
+```toml
+[[item]]
+tipo = "acordes"
+acordes = ["C", "G", "Am", "Em", "D"]  # pelo menos 2, em cifra
+quantidade = 20                        # quantos acertar (padrão 20)
+segundos = 30                          # em até quantos segundos (padrão 30)
+ordem = "aleatoria"                    # ou "fixa": na ordem da lista, em roda
+desenho = true                         # false = mostra só o nome do acorde
+# instrumento = "teclado"              # padrão: o da atividade (senão, guitarra)
+```
+
+O próximo acorde só aparece quando o atual soa certo. O item fica concluído quando o aluno acerta a
+quantidade pedida dentro do tempo (a `meta` não se aplica). Tipos aceitos: maior, `m`, `7`, `m7`,
+`maj7` (ou `7M`), `sus4`, `5` e `dim`. Precisa do OpenJam com o treino de acordes: versões anteriores
+recusam a atividade inteira.
+
 ### Partitura ou música (MuseScore, Guitar Pro, MIDI…)
 
 ```toml

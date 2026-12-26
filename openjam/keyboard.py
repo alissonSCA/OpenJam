@@ -16,11 +16,13 @@ from typing import Optional
 import numpy as np
 
 from .model import Note, Song, Voice, regular_beats
+from .i18n import NoteNames
 
 RIGHT = (170, 110, 255)     # mão direita: roxo (Yousician)
 LEFT = (80, 150, 255)       # mão esquerda: azul
 WHITE_PCS = (0, 2, 4, 5, 7, 9, 11)
-NAMES = ["Dó", "Dó♯", "Ré", "Ré♯", "Mi", "Fá", "Fá♯", "Sol", "Sol♯", "Lá", "Lá♯", "Si"]
+NAMES = NoteNames(["Dó", "Dó♯", "Ré", "Ré♯", "Mi", "Fá", "Fá♯", "Sol", "Sol♯", "Lá", "Lá♯", "Si"],
+                  sharp="♯")
 
 
 def is_white(m: int) -> bool:

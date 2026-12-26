@@ -31,6 +31,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from typing import Optional
+from .i18n import tt
 
 try:
     import tomllib
@@ -96,7 +97,7 @@ class Item:
         if not self.period:
             return ""
         d, m = self.period[1][3:], self.period[1][:2]
-        return f"{self.pack_name} · até {d}/{m}"
+        return tt("{0} · até {1}/{2}", tt(self.pack_name), d, m)
 
 
 # ----------------------------------------------------------------- catálogo
@@ -114,9 +115,9 @@ def _period(raw, where: str) -> Optional[tuple[str, str]]:
     try:
         a, b = str(raw["de"]), str(raw["ate"])
     except (KeyError, TypeError):
-        raise AvatarError(f"{where}: periodo = {{ de = \"12-01\", ate = \"01-06\" }}")
+        raise AvatarError(tt("{0}: periodo = {{ de = \"12-01\", ate = \"01-06\" }}", where))
     if not (_PERIOD.match(a) and _PERIOD.match(b)):
-        raise AvatarError(f"{where}: datas do período no formato MM-DD (ex.: \"12-01\")")
+        raise AvatarError(tt("{0}: datas do período no formato MM-DD (ex.: \"12-01\")", where))
     return a, b
 
 
@@ -127,15 +128,15 @@ SHAPE_KEYS = {"circulo": ("x", "y", "r"), "elipse": ("x", "y", "w", "h"),
 
 def _check_shapes(shapes, where: str) -> list:
     if not isinstance(shapes, list):
-        raise AvatarError(f"{where}: formas deve ser uma lista")
+        raise AvatarError(tt("{0}: formas deve ser uma lista", where))
     for sh in shapes:
         kind = sh.get("tipo") if isinstance(sh, dict) else None
         if kind not in SHAPE_KEYS:
-            raise AvatarError(f"{where}: forma com tipo desconhecido ({kind}); use "
+            raise AvatarError(tt("{0}: forma com tipo desconhecido ({1}); use ", where, kind)
                               + ", ".join(SHAPE_KEYS))
         for k in SHAPE_KEYS[kind]:
             if k not in sh:
-                raise AvatarError(f"{where}: {kind} precisa de {k}")
+                raise AvatarError(tt("{0}: {1} precisa de {2}", where, kind, k))
         _color(sh.get("cor", "#000000"), {}, where)
     return shapes
 
@@ -149,7 +150,7 @@ def load_pack(folder: str) -> list[Item]:
         raise AvatarError(f"{MANIFEST}: {e}")
     pid = re.sub(r"[^a-z0-9-]", "", str(data.get("id", "")).lower())
     if not pid:
-        raise AvatarError("o pacote precisa de um id (letras minúsculas, números e -)")
+        raise AvatarError(tt("o pacote precisa de um id (letras minúsculas, números e -)"))
     pname = str(data.get("nome", pid))
     pperiod = _period(data.get("periodo"), "pacote")
     items = []
@@ -157,28 +158,28 @@ def load_pack(folder: str) -> list[Item]:
         where = f"item {i}"
         cat = raw.get("categoria")
         if cat not in CATEGORY_IDS:
-            raise AvatarError(f"{where}: categoria deve ser {', '.join(CATEGORY_IDS)}")
+            raise AvatarError(tt("{0}: categoria deve ser {1}", where, ', '.join(CATEGORY_IDS)))
         iid = re.sub(r"[^a-z0-9-]", "", str(raw.get("id", "")).lower())
         if not iid:
-            raise AvatarError(f"{where}: falta o id")
+            raise AvatarError(tt("{0}: falta o id", where))
         image = None
         if raw.get("imagem"):
             rel = os.path.normpath(str(raw["imagem"]))
             if os.path.isabs(rel) or rel.startswith("..") or not rel.lower().endswith(".png"):
-                raise AvatarError(f"{where}: imagem deve ser um .png dentro do pacote")
+                raise AvatarError(tt("{0}: imagem deve ser um .png dentro do pacote", where))
             image = os.path.join(folder, rel)
             if not os.path.exists(image):
-                raise AvatarError(f"{where}: não encontrei {raw['imagem']}")
+                raise AvatarError(tt("{0}: não encontrei {1}", where, raw['imagem']))
         box = None
         if raw.get("caixa") is not None:
             c = raw["caixa"]
             try:
                 box = tuple(float(c[k]) for k in ("x", "y", "w", "h"))
             except (KeyError, TypeError, ValueError):
-                raise AvatarError(f"{where}: caixa = {{ x = 60, y = 60, w = 40, h = 40 }}")
+                raise AvatarError(tt("{0}: caixa = {{ x = 60, y = 60, w = 40, h = 40 }}", where))
             if not (-20 <= box[0] <= 120 and -20 <= box[1] <= 120 and 0 < box[2] <= 140
                     and 0 < box[3] <= 140):
-                raise AvatarError(f"{where}: caixa fora da área do avatar (0 a 100)")
+                raise AvatarError(tt("{0}: caixa fora da área do avatar (0 a 100)", where))
         items.append(Item(f"{pid}/{iid}", cat, str(raw.get("nome", iid)),
                           _check_shapes(raw.get("formas", []), where),
                           _check_shapes(raw.get("atras", []), where), image,
@@ -186,7 +187,7 @@ def load_pack(folder: str) -> list[Item]:
                           bool(raw.get("divertido", False)), box=box,
                           sticker=bool(raw.get("selo", False))))
     if not items:
-        raise AvatarError("o pacote não tem nenhum [[item]]")
+        raise AvatarError(tt("o pacote não tem nenhum [[item]]"))
     return items
 
 
@@ -242,26 +243,27 @@ def install_pack(zip_path: str) -> tuple[str, int]:
         try:
             z = zipfile.ZipFile(zip_path)
         except (OSError, zipfile.BadZipFile):
-            raise AvatarError("o arquivo não é um .zip válido")
+            raise AvatarError(tt("o arquivo não é um .zip válido"))
         with z:
             names = [n for n in z.namelist() if n.rsplit("/", 1)[-1] == MANIFEST
                      and n.count("/") <= 1]
             if not names:
-                raise AvatarError(f"este zip não é um pacote de itens de avatar (falta {MANIFEST})")
+                raise AvatarError(tt("este zip não é um pacote de itens de avatar (falta "
+                                      "{0})", MANIFEST))
             prefix = min(names, key=lambda n: n.count("/"))[:-len(MANIFEST)]
             infos = [i for i in z.infolist() if not i.is_dir() and i.filename.startswith(prefix)]
             if len(infos) > 300 or sum(i.file_size for i in infos) > 50 * 1024 * 1024:
-                raise AvatarError("pacote grande demais (máx. 300 arquivos, 50 MB)")
+                raise AvatarError(tt("pacote grande demais (máx. 300 arquivos, 50 MB)"))
             root = os.path.realpath(tmp)
             for info in infos:
                 rel = info.filename[len(prefix):]
                 if not (rel == MANIFEST or rel.lower().endswith(".png")):
                     continue
                 if ".." in rel.split("/") or os.path.isabs(rel) or ":" in rel:
-                    raise AvatarError(f"caminho perigoso no zip: {info.filename}")
+                    raise AvatarError(tt("caminho perigoso no zip: {0}", info.filename))
                 target = os.path.realpath(os.path.join(root, rel))
                 if not target.startswith(root + os.sep):
-                    raise AvatarError(f"caminho perigoso no zip: {info.filename}")
+                    raise AvatarError(tt("caminho perigoso no zip: {0}", info.filename))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with z.open(info) as src, open(target, "wb") as out:
                     shutil.copyfileobj(src, out)
@@ -362,15 +364,15 @@ def _color(c, tokens: dict, where: str = "") -> tuple:
     if isinstance(c, str) and c.startswith("$"):
         if not tokens:
             if c[1:] not in ("pele", "pele_sombra", "cabelo", "camiseta"):
-                raise AvatarError(f"{where}: cor {c} desconhecida "
-                                  "($pele, $pele_sombra, $cabelo, $camiseta)")
+                raise AvatarError(tt("{0}: cor {1} desconhecida ($pele, $pele_sombra, "
+                                      "$cabelo, $camiseta)", where, c))
             return (0, 0, 0)
         return tokens.get(c[1:], (255, 0, 255))
     if isinstance(c, str) and re.match(r"^#[0-9a-fA-F]{6}$", c):
         return _hex(c)
     if isinstance(c, list) and len(c) in (3, 4):
         return tuple(int(x) for x in c)
-    raise AvatarError(f"{where}: cor inválida {c!r} (use \"#rrggbb\" ou $pele/$cabelo/$camiseta)")
+    raise AvatarError(tt("{0}: cor inválida {1!r} (use \"#rrggbb\" ou $pele/$cabelo/$camiseta)", where, c))
 
 
 def _draw_shapes(surf, shapes, k: float, tokens: dict):
@@ -430,7 +432,7 @@ def render(avatar: Optional[dict], size: int, cat: Optional[Catalog] = None,
                 _cache[key] = out
                 return out
             except Exception as e:                    # traço com problema: cai no do OpenJam
-                print(f"Aviso: avatar no traço {traco}:", e)
+                print(f"Warning: avatar style {traco}:", e)
     surf = pygame.Surface((S, S), pygame.SRCALPHA)
     skin = _hex(SKIN[a["pele"]][0])
     tokens = {"pele": skin, "pele_sombra": tuple(int(c * 0.8) for c in skin),

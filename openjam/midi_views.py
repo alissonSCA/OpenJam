@@ -16,6 +16,7 @@ import pygame
 
 from . import drums as dr
 from . import keyboard as kb
+from .i18n import tt
 
 MIDI_INSTRUMENTS = ("teclado", "bateria")
 H_FULL = 720
@@ -118,7 +119,7 @@ class MidiViews:
         r, hit_y, kb_h = self._key_area()
         lay = self._key_layout()
         pps = self.pps * 0.9
-        tt = now - self.latency
+        tnow = now - self.latency
         area = pygame.Rect(r.left, r.top, r.width, hit_y - r.top)
         pygame.draw.rect(s, (22, 24, 33), area)
         # faixas das teclas pretas (guia para o olho) e linhas de Dó
@@ -129,16 +130,16 @@ class MidiViews:
             elif m % 12 == 0:
                 pygame.draw.line(s, GRID, (x, area.top), (x, area.bottom), 1)
         clip = s.get_clip(); s.set_clip(area)
-        t_top = tt + (hit_y - r.top) / pps
-        for bt, is_bar in self.song.beats_between(tt - 0.2, t_top):
-            y = hit_y - (bt - tt) * pps
+        t_top = tnow + (hit_y - r.top) / pps
+        for bt, is_bar in self.song.beats_between(tnow - 0.2, t_top):
+            y = hit_y - (bt - tnow) * pps
             pygame.draw.line(s, BAR_LINE if is_bar else BEAT_LINE, (r.left, y), (r.right, y),
                              2 if is_bar else 1)
         v = self.song.voices[self.voice_idx]
         sc = self.singers[0].scorers[self.voice_idx]
         expected_now = {}
         for n in v.notes:
-            if n.end < tt - 0.05 or n.start > t_top:
+            if n.end < tnow - 0.05 or n.start > t_top:
                 continue
             m = int(round(n.midi))
             if not lay.lo <= m <= lay.hi:
@@ -150,11 +151,11 @@ class MidiViews:
             x, w = lay.rect_x(m)
             if kb.is_white(m):
                 x, w = x + 2, w - 4
-            y0 = hit_y - (n.end - tt) * pps
-            y1 = hit_y - (n.start - tt) * pps
+            y0 = hit_y - (n.end - tnow) * pps
+            y1 = hit_y - (n.start - tnow) * pps
             rect = pygame.Rect(x, y0, max(4, w), max(6, y1 - y0))
             acc = sc.note_accuracy(n)
-            if acc is not None and n.start <= tt:
+            if acc is not None and n.start <= tnow:
                 pygame.draw.rect(s, _dim(col, 0.5), rect, border_radius=6)
                 pygame.draw.rect(s, _acc_color(acc), rect, 3, border_radius=6)
             else:
@@ -165,7 +166,7 @@ class MidiViews:
                 if lab.get_width() > w - 2:
                     lab = self.font_small.render(kb.NAMES[m % 12][:3], True, BG)
                 s.blit(lab, (x + w / 2 - lab.get_width() / 2, rect.bottom - lab.get_height() - 3))
-            if n.start - 0.03 <= tt <= n.end:
+            if n.start - 0.03 <= tnow <= n.end:
                 expected_now[m] = col
         s.set_clip(clip)
         pygame.draw.line(s, NOW, (r.left, hit_y), (r.right, hit_y), 2)
@@ -187,7 +188,7 @@ class MidiViews:
                 pygame.draw.rect(s, col, rect, border_radius=4)
                 pygame.draw.rect(s, (60, 64, 80), rect, 1, border_radius=4)
                 if pass_white and m % 12 == 0:
-                    lab = self.font_small.render(f"Dó{m // 12 - 1}", True, (90, 94, 110))
+                    lab = self.font_small.render(tt("Dó{0}", m // 12 - 1), True, (90, 94, 110))
                     s.blit(lab, (rect.centerx - lab.get_width() / 2, rect.bottom - 20))
 
     # ---------------------------------------------------------- bateria
@@ -230,7 +231,7 @@ class MidiViews:
         nl = len(lanes)
         gap = area.height / (nl + 0.2)
         rad = int(max(7, min(16, gap * 0.34)))
-        tt = now - self.latency
+        tnow = now - self.latency
         t0 = now - (self.now_x - area.left) / self.pps
         t1 = now + (area.right - self.now_x) / self.pps
         inp = self.singers[0].inp
@@ -255,7 +256,7 @@ class MidiViews:
                 k = 1.0 - (now - fl[0]) / 0.25
                 pygame.draw.circle(s, _dim(fl[1], 0.3 + 0.7 * k), (44, int(y)), int(size * 0.98), 3)
             dr.draw_icon(s, lane, 44, y, size, col, bright)
-            name = dr.LANE_NAME[lane].replace("Prato de ataque", "Ataque")
+            name = dr.LANE_SHORT[lane]
             lab = self.font_small.render(name, True, col)
             s.blit(lab, (84, y - lab.get_height() / 2 - (7 if lane in keys else 0)))
             if lane in keys:
@@ -278,7 +279,7 @@ class MidiViews:
             x, y = self.x_of(n.start, now), self._lane_y(idx[lane], nl)
             col = dr.LANE_COLOR[lane]
             acc = sc.note_accuracy(n)
-            done = acc is not None and n.start <= tt
+            done = acc is not None and n.start <= tnow
             open_hat = int(round(n.midi)) == dr.OPEN_HAT
             c = (int(x), int(y))
             if done:
@@ -329,16 +330,16 @@ class MidiViews:
         s = self.screen
         px, top, wdt = self.roll.right + 20, self.roll.top, 190
         sg = self.singers[0]
-        tt = now - self.latency
+        tnow = now - self.latency
         v = self.song.voices[self.voice_idx]
         drums = self.instrument == "bateria"
-        s.blit(self.font.render("Você tocou", True, MUTED), (px, top))
+        s.blit(self.font.render(tt("Você tocou"), True, MUTED), (px, top))
         last = getattr(sg, "last_hit", None)
         if last is not None and time.perf_counter() - last[3] < 2.5:
             _th, note, matched, _w = last
             if drums:
                 lane = dr.lane_of(note)
-                name = dr.LANE_NAME.get(lane, f"nota {note}").replace("Prato de ataque", "Ataque")
+                name = dr.LANE_SHORT.get(lane, f"nota {note}")
                 col = dr.LANE_COLOR.get(lane, TEXT)
             else:
                 name = kb.NAMES[note % 12] + str(note // 12 - 1)
@@ -348,17 +349,18 @@ class MidiViews:
                 dt = (_th - matched.start) * 1000
                 sc = sg.scorers[self.voice_idx]
                 if abs(dt) <= sc.full_window * 1000:
-                    msg, c = "no tempo!", HIT
+                    msg, c = tt("no tempo!"), HIT
                 else:
                     msg, c = f"{abs(dt):.0f} ms {'adiantado' if dt < 0 else 'atrasado'}", MISS
             else:
-                msg, c = ("peça que não estava escrita" if drums else "nota que não estava escrita"), WRONG
+                msg, c = (tt("peça que não estava escrita") if drums else tt("nota que não "
+                                                                           "estava escrita")), WRONG
             s.blit(self.font_small.render(msg, True, c), (px, top + 54))
         else:
             s.blit(self.font_mid.render("—", True, MUTED), (px, top + 22))
         # o que vem
-        s.blit(self.font.render("Agora / próxima", True, MUTED), (px, top + 82))
-        nxt = [n for n in v.notes if n.start >= tt - 0.06][:12]
+        s.blit(self.font.render(tt("Agora / próxima"), True, MUTED), (px, top + 82))
+        nxt = [n for n in v.notes if n.start >= tnow - 0.06][:12]
         if nxt:
             t_n = nxt[0].start
             group = [n for n in nxt if abs(n.start - t_n) < 0.02]
@@ -387,10 +389,10 @@ class MidiViews:
         else:
             if self.hand_only:
                 s.blit(self.font_small.render(
-                    f"só a mão {'direita' if self.hand_only == 'D' else 'esquerda'} (H)",
+                    tt("só a mão {0} (H)", tt("direita") if self.hand_only == 'D' else tt("esquerda")),
                     True, kb.RIGHT if self.hand_only == "D" else kb.LEFT), (px, y))
                 y += 20
-            for lab_, col in (("mão direita", kb.RIGHT), ("mão esquerda", kb.LEFT)):
+            for lab_, col in ((tt("mão direita"), kb.RIGHT), (tt("mão esquerda"), kb.LEFT)):
                 pygame.draw.rect(s, col, (px, y + 3, 14, 10), border_radius=3)
                 s.blit(self.font_small.render(lab_, True, MUTED), (px + 20, y))
                 y += 18
@@ -399,16 +401,16 @@ class MidiViews:
         # entrada
         inp = sg.inp
         name = getattr(inp, "name", "MIDI")
-        som = "som do OpenJam: " + ("ligado" if self.local_sound else "desligado")
-        s.blit(self.font_small.render(f"entrada: {name}"[:34], True, MUTED),
+        som = tt("som do OpenJam: ") + ("ligado" if self.local_sound else "desligado")
+        s.blit(self.font_small.render(tt("entrada: {0}", name)[:34], True, MUTED),
                (px, self.roll.bottom + 8))
         hint = "Ctrl+S" if getattr(inp, "computer", False) else "S"
         s.blit(self.font_small.render(f"{som} ({hint})", True, MUTED), (px, self.roll.bottom + 26))
         if getattr(inp, "computer", False):
             if drums:
-                tip = "Z bumbo · X caixa · C chimbal"
+                tip = tt("Z bumbo · X caixa · C chimbal")
             else:
-                tip = f"A W S E D…  ·  Z/X oitava (Dó{inp.base // 12 - 1})"
+                tip = tt("A W S E D…  ·  Z/X oitava (Dó{0})", inp.base // 12 - 1)
             s.blit(self.font_small.render(tip, True, MUTED), (px, self.roll.bottom + 44))
 
     def _midi_summary(self, sc) -> str:
@@ -416,14 +418,18 @@ class MidiViews:
         notes = [n for n in sc.voice.notes if n.scored]
         dts = [sc.timing_of(n) for n in notes]
         dts = [d for d in dts if d is not None]
-        what = "batidas" if self.instrument == "bateria" else "notas"
+        drums = self.instrument == "bateria"
         if not dts:
-            return f"nenhuma das {what} foi tocada no tempo"
+            return (tt("nenhuma das batidas foi tocada no tempo") if drums
+                    else tt("nenhuma das notas foi tocada no tempo"))
         med = float(np.median(dts)) * 1000
-        side = ("atrasada" if med > 0 else "adiantada") if self.instrument == "bateria" else \
-               ("atrasado" if med > 0 else "adiantado")
-        head = "batida mediana" if self.instrument == "bateria" else "ataque mediano"
-        out = f"{head} {abs(med):.0f} ms {side} · {len(dts)}/{len(notes)} {what} tocadas"
+        ms, n, tot = abs(med), len(dts), len(notes)
+        if drums:
+            out = (tt("batida mediana {0:.0f} ms atrasada · {1}/{2} batidas tocadas", ms, n, tot) if med > 0 else
+                   tt("batida mediana {0:.0f} ms adiantada · {1}/{2} batidas tocadas", ms, n, tot))
+        else:
+            out = (tt("ataque mediano {0:.0f} ms atrasado · {1}/{2} notas tocadas", ms, n, tot) if med > 0 else
+                   tt("ataque mediano {0:.0f} ms adiantado · {1}/{2} notas tocadas", ms, n, tot))
         if sc.extra_onsets:
-            out += f" · {len(sc.extra_onsets)} a mais"
+            out += tt(" · {0} a mais", len(sc.extra_onsets))
         return out

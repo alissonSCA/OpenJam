@@ -21,6 +21,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from typing import Optional
+from .i18n import tt
 
 _TIME = r"(\d+):(\d+(?:[.:]\d+)?)"
 _LINE_TS = re.compile(r"\[" + _TIME + r"\]")
@@ -207,7 +208,7 @@ def _packaged_lrc(song_path: str) -> Optional[tuple[str, str]]:
                     data = z.read(n)
                     for enc in ("utf-8-sig", "cp1252", "latin-1"):
                         try:
-                            return f"dentro do zip ({os.path.basename(n)})", data.decode(enc)
+                            return tt("dentro do zip ({0})", os.path.basename(n)), data.decode(enc)
                         except UnicodeDecodeError:
                             continue
         except (OSError, zipfile.BadZipFile):
@@ -227,7 +228,7 @@ def _packaged_lrc(song_path: str) -> Optional[tuple[str, str]]:
                           if f.lower().endswith(".lrc") and os.path.join(song_path, f) != own)
             cand = os.path.join(song_path, lrcs[0]) if lrcs else None
         if cand and os.path.exists(cand) and os.path.normpath(cand) != os.path.normpath(own):
-            return f"na pasta ({os.path.basename(cand)})", _read_text(cand)
+            return tt("na pasta ({0})", os.path.basename(cand)), _read_text(cand)
     return None
 
 
@@ -246,10 +247,11 @@ def lyric_status(song_path: str) -> LyricStatus:
     if os.path.exists(own):
         text = _read_text(own)
         if NO_LYRICS_TAG in text:
-            return LyricStatus(None, "nenhuma (a letra que vem com a música foi desativada)",
+            return LyricStatus(None, tt("nenhuma (a letra que vem com a música foi "
+                                        "desativada)"),
                                disabled=True)
         lines, meta = parse_lrc(text)
-        return LyricStatus(own, f"{os.path.basename(own)} (ao lado da música)",
+        return LyricStatus(own, tt("{0} (ao lado da música)", os.path.basename(own)),
                            _offset_of(meta), len(lines), any(ln.words for ln in lines))
     pk = _packaged_lrc(song_path)
     if pk:
@@ -305,10 +307,10 @@ def convert_to_lrc(path: str) -> str:
     else:
         lrc = text
     if lrc is None:
-        raise ValueError("não encontrei uma letra sincronizada nesse arquivo")
+        raise ValueError(tt("não encontrei uma letra sincronizada nesse arquivo"))
     lines, _ = parse_lrc(lrc)
     if not lines:
-        raise ValueError("o arquivo não tem linhas com tempo ([mm:ss.xx])")
+        raise ValueError(tt("o arquivo não tem linhas com tempo ([mm:ss.xx])"))
     return lrc
 
 
@@ -325,13 +327,13 @@ def _lyricsfile_to_lrc(src) -> str:
         try:
             import yaml
         except ImportError:
-            raise ValueError("para ler esse YAML do LRCLIB instale o PyYAML "
-                             "(pip install pyyaml) ou baixe o .lrc")
+            raise ValueError(tt("para ler esse YAML do LRCLIB instale o PyYAML (pip install "
+                                "pyyaml) ou baixe o .lrc"))
         d = yaml.safe_load(src)
     else:
         d = src
     if not isinstance(d, dict) or not d.get("lines"):
-        raise ValueError("não encontrei 'lines' no arquivo")
+        raise ValueError(tt("não encontrei 'lines' no arquivo"))
     md = d.get("metadata") or {}
     out = [f"[{tag}:{md[k]}]" for k, tag in (("title", "ti"), ("artist", "ar"), ("album", "al"))
            if md.get(k)]
@@ -400,7 +402,7 @@ def set_song_offset(song_path: str, offset_ms: int) -> LyricStatus:
     else:
         pk = _packaged_lrc(song_path)
         if not pk:
-            raise ValueError("esta música não tem letra")
+            raise ValueError(tt("esta música não tem letra"))
         text = pk[1]
     _write(own, _set_offset_text(text, int(offset_ms)))
     return lyric_status(song_path)
@@ -502,7 +504,7 @@ def write_offset(song, delta_ms: int) -> int:
         _write(used, _set_offset_text(text, total))
         return total
     if not song.source_path:
-        raise ValueError("música sem arquivo")
+        raise ValueError(tt("música sem arquivo"))
     total = lyric_status(song.source_path).offset_ms + int(delta_ms)
     set_song_offset(song.source_path, total)
     return total

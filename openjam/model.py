@@ -187,21 +187,23 @@ class Song:
             self.bpm *= factor
 
     def summary(self) -> str:
+        """Resumo para o terminal (em inglês)."""
+        from .i18n import tt
         lines = [f"{self.title}" + (f" — {self.artist}" if self.artist else ""),
-                 f"Duração: {self.duration:.1f}s"]
+                 f"Length: {self.duration:.1f}s"]
         extra = describe_extra(self.key, self.bpm, self.a4_hz)
         if extra:
             lines.append(extra)
         for i, v in enumerate(self.voices, 1):
             lo, hi = v.pitch_range()
             from .pitch import midi_to_name
-            lines.append(f"  [{i}] {v.name}: {len(v.notes)} notas, "
+            lines.append(f"  [{i}] {tt(v.name)}: {len(v.notes)} notes, "
                          f"{midi_to_name(lo)}–{midi_to_name(hi)}")
         if self.stems:
-            lines.append("Faixas:")
+            lines.append("Tracks:")
             for st in self.stems:
-                link = f" → voz {st.voice_idx + 1}" if st.voice_idx is not None else ""
-                lines.append(f"  - {st.name} ({st.kind}){link}  [{st.duration:.0f}s]")
+                link = f" → voice {st.voice_idx + 1}" if st.voice_idx is not None else ""
+                lines.append(f"  - {tt(st.name)} ({tt(st.kind)}){link}  [{st.duration:.0f}s]")
         return "\n".join(lines)
 
 
@@ -211,7 +213,8 @@ def describe_extra(key: str = "", bpm: float = 0.0, a4_hz: float = 0.0) -> str:
     if bpm:
         parts.append(f"{bpm:g} bpm")
     if a4_hz and abs(a4_hz - 440) >= 0.5:
-        parts.append(f"Lá = {a4_hz:g} Hz")
+        from .i18n import tt
+        parts.append(tt("Lá = {0:g} Hz", a4_hz))
     return " · ".join(parts)
 
 

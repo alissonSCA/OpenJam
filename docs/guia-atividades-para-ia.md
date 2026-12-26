@@ -56,6 +56,7 @@ Instrumentos válidos em atividades: `"voz"` (canto), `"guitarra"`, `"baixo"`, `
 | exercício novo: forma ou riff (`forma`/`notas`) | — | ✔ | — | — | — |
 | exercício novo: vocalise (`graus`/`semitons`) | ✔ | — | — | — | — |
 | música/partitura (`tipo = "musica"`) | ✔ | ✔ | ✔ | ✔ | ✔ |
+| treino de acordes (`tipo = "acordes"`) | — | ✔ | — | ✔ | — |
 
 No **baixo**, todo exercício é uma partitura (`tipo = "musica"`, ex.: um `.gp5` com a trilha
 de baixo) — ainda não há exercício pronto nem exercício novo de baixo.
@@ -186,9 +187,9 @@ O `id` precisa existir (lista completa: `python -m openjam --exercicios`). Os de
 |---|---|---|---|
 | `k-cinco-dedos-d` | iniciante | Cinco dedos, mão direita | 80 |
 | `k-cinco-dedos-e` | iniciante | Cinco dedos, mão esquerda | 80 |
-| `k-acordes-cfg` | iniciante | Acordes de Dó, Fá e Sol | 70 |
+| `k-acordes-cfg` | iniciante | Acordes C, F e G | 70 |
 | `k-escala-do` | intermediário | Escala de Dó maior | 90 |
-| `k-arpejos-cfg` | intermediário | Arpejos de Dó, Fá e Sol | 80 |
+| `k-arpejos-cfg` | intermediário | Arpejos de C, F e G | 80 |
 
 **Bateria (`d-`)**
 
@@ -295,6 +296,22 @@ bpm = 90
 - `tonalidades` em lista: até 30 valores, entre −12 e +12. Padrão de `inicio`: `"Dó4"`.
 - Opcional: `acorde = "Am7"` troca o acorde do piano (padrão: o da tônica, maior ou menor
   conforme a escala).
+
+### Tipo `acordes` — treino de troca de acordes (guitarra e teclado)
+
+O aluno acerta `quantidade` acordes em até `segundos`; o próximo só aparece quando acerta o atual.
+
+```toml
+[[item]]
+tipo = "acordes"
+acordes = ["C", "G", "Am", "Em"]    # 2 ou mais, em cifra: maior, m, 7, m7, maj7, sus4, 5, dim
+quantidade = 20                     # 1 a 200 (padrão 20)
+segundos = 30                       # 5 a 600 (padrão 30); iniciante: 60 ou mais
+ordem = "aleatoria"                 # ou "fixa"
+desenho = true                      # false = só o nome do acorde
+```
+
+Não use `meta`, `bpm` nem `exigencia` neste tipo.
 
 ### Tipo `musica` — partitura ou gravação
 

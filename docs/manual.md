@@ -106,6 +106,9 @@ a afinação (quando não é Lá = 440 Hz) aparecem na lista. Se a música tiver
 
 Durante a música, `ESC` volta para o menu.
 
+> O professor tem uma tela própria: tecla `P` na tela de alunos ou `--professor` — ver
+> [Modo Professor](professor.md), que também explica como trocar o **idioma** (`F9`).
+
 ## Estudar (exercícios)
 
 ![estudar](../exemplos/preview_estudar.png)
@@ -563,7 +566,7 @@ openjam/
   assets/avatar/  itens de avatar que vêm com o programa
   record.py       grava um canal da interface num WAV (--gravar)
 tests/            testes automáticos + renderização da interface sem janela
-ferramentas/      fora do pacote: sincronizar.py (faixas do Moises + partitura + letra), testar
+ferramentas/      fora do pacote: atalho para o sync_tool.py (faixas do Moises + partitura + letra), testar
                   microfone, medir a leitura de notas com caixa + microfone — ver ferramentas/README.md
 ```
 
@@ -622,7 +625,8 @@ criação interativa) e as telas de perfis e de atividade.
 - [ ] Exercícios: "repita a frase" (chamada e resposta) e improviso livre pontuado pela escala
 - [ ] Modo prática: repetir um trecho em loop e diminuir o andamento
 - [ ] Gráfico do histórico de progresso (os resultados já ficam no SQLite) e relatório de notas mais desafinadas
-- [ ] Atividades: editor visual para o professor dentro do programa
+- [x] Atividades: editor visual para o professor dentro do programa (ver [professor.md](professor.md))
+- [x] Idiomas: português, inglês e espanhol (América Latina)
 - [ ] Gravar a performance e exportar WAV
 
 **Outros instrumentos** — reaproveitam `Song`/`Voice` (campo `instrument`), o motor multitrack e o piano-roll:

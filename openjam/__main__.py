@@ -1,154 +1,30 @@
-"""Linha de comando do OpenJam.
-
-Exemplos:
-  python -m openjam                          # menu: escolher instrumento e música (com busca)
-  python -m openjam --biblioteca ~/Karaoke   # idem, procurando músicas também nessa pasta
-  python -m openjam --demo                   # música demo direto (Ode à Alegria, 2 vozes)
-  python -m openjam musica.txt               # UltraStar (karaokê)
-  python -m openjam coral.musicxml --voz 2   # cantar a 2ª voz
-  python -m openjam musica.mid --audio playback.mp3
-  python -m openjam pasta_de_faixas/           # faixas separadas (multitrack)
-  python -m openjam faixas.zip --voz 2         # zip com as faixas
-  python -m openjam --dispositivos           # lista microfones
-  python -m openjam musica.txt --dueto --dispositivo 3   # dueto: canal 1 e 2 da interface
-  python -m openjam --info arquivo.mxl       # só mostra as vozes encontradas
-
-Estudar (exercícios com acompanhamento; no menu: aba Estudar ou F1):
-  python -m openjam --exercicios                         # lista os exercícios e os níveis
-  python -m openjam --exercicio g-penta-la               # pentatônica de Lá com backing track
-  python -m openjam --exercicio v-cinco-notas            # vocalise de 5 notas
-
-Alunos (perfis locais — cada um com nível, recordes e atividades):
-  python -m openjam --perfil Ana                          # entra direto como Ana (cria se não existir)
-  python -m openjam --perfis                              # lista os alunos desta máquina
-
-Atividades do professor (.zip com atividade.toml — ver docs/atividades.md):
-  python -m openjam --nova-atividade                      # cria uma atividade com perguntas
-  python -m openjam --modelo-atividade PASTA              # escreve um atividade.toml comentado
-  python -m openjam --empacotar-atividade PASTA           # confere a pasta e gera o .zip
-  python -m openjam --importar atividade.zip --perfil Ana # importa para um aluno
-  python -m openjam --entregas PASTA [--csv notas.csv]    # resume as entregas dos alunos
-  python -m openjam --pacotes                             # pacotes de exercícios do OpenJam
-
-Turma (o professor cria os alunos e passa o código de cada um; em casa o aluno usa o código):
-  python -m openjam --perfil Ana --codigo K7M-Q2P         # (aluno) usa o código do professor
-  python -m openjam --receber ~/Downloads/entrega-*.html  # (professor) soma a prática de casa
-  python -m openjam --turma                               # ranking de minutos da semana
-  python -m openjam --importar openjam:guitarra-iniciante --perfil Ana
-
-Avatar (itens extras, ex.: de Natal — ver docs/avatar.md):
-  python -m openjam --instalar-itens natal.zip            # instala um pacote de itens
-
-Guitarra (etapa 1: notas soltas — melodias, riffs, escalas):
-  python -m openjam --instrumento guitarra --demo          # exercício de demonstração
-  python -m openjam musica.mid --instrumento guitarra      # toque a melodia/trilha de guitarra
-  python -m openjam --afinador                             # afinador (Mi Lá Ré Sol Si Mi)
-  python -m openjam --gravar teste.wav --segundos 20       # grava o canal 1 num WAV
-  python -m openjam --analisar teste.wav                   # notas que o OpenJam ouviu na gravação
-
-Teclado e bateria (entrada MIDI; sem instrumento, o teclado do computador):
-  python -m openjam --instrumento teclado --demo           # notas caindo, mão direita/esquerda
-  python -m openjam --instrumento bateria --demo           # pistas com o ícone de cada peça
-  python -m openjam musica.mid --instrumento bateria       # toque a trilha de bateria (canal 10)
-  python -m openjam --portas-midi                          # lista as entradas MIDI
-  python -m openjam --testar-midi --instrumento bateria    # encontrar e testar o aparelho MIDI
-  python -m openjam --instrumento teclado --demo --midi teclado   # força o teclado do computador
-"""
+"""Entrada do programa: `python -m openjam` (as opções estão em cli.py; veja --help)."""
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 
+from .cli import parser, text_only
+from .i18n import tt, using
+
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="openjam",
-                                 description="Treino de canto e guitarra com afinação em tempo real")
-    ap.add_argument("arquivo", nargs="?",
-                    help="UltraStar .txt, MIDI, MusicXML/.mxl, WAV/MP3 (melodia) ou PASTA/.zip de faixas separadas")
-    ap.add_argument("--biblioteca", action="append", metavar="PASTA", default=[],
-                    help="pasta com músicas para o menu (pode repetir; também: ~/Músicas/OpenJam "
-                         "e a variável OPENJAM_BIBLIOTECA)")
-    ap.add_argument("--instalar-atalho", action="store_true",
-                    help="(Linux) cria o atalho do OpenJam no menu de aplicativos, com o ícone")
-    ap.add_argument("--remover-atalho", action="store_true", help="(Linux) remove o atalho")
-    ap.add_argument("--demo", action="store_true", help="abre a música demo direto, sem o menu")
-    ap.add_argument("--exercicio", metavar="ID",
-                    help="abre um exercício do modo Estudar direto (ver --exercicios)")
-    ap.add_argument("--exercicios", action="store_true",
-                    help="lista os exercícios de canto e guitarra (com o nível) e sai")
-    ap.add_argument("--audio", help="arquivo de acompanhamento (mp3/ogg/wav)")
-    ap.add_argument("--letra", help="letra sincronizada .lrc (senão procura ao lado da música)")
-    ap.add_argument("--voz", type=int, default=None,
-                    help="voz/trilha que você (ou o cantor 1) vai cantar ou tocar (1, 2, ...). "
-                         "Padrão: 1 (na guitarra, a 1ª trilha de guitarra do arquivo)")
-    ap.add_argument("--instrumento", choices=["voz", "guitarra", "baixo", "teclado", "bateria"],
-                    default="voz",
-                    help="o que você vai praticar (padrão: voz)")
-    ap.add_argument("--afinador", action="store_true",
-                    help="abre o afinador (de guitarra; com --instrumento baixo, de baixo)")
-    ap.add_argument("--gravar", metavar="WAV", help="grava a entrada (canal de --canais) neste WAV e sai")
-    ap.add_argument("--segundos", type=float, default=20, help="duração da gravação (padrão 20 s)")
-    ap.add_argument("--analisar", metavar="WAV",
-                    help="lista as notas de guitarra (ou baixo, com --instrumento baixo) que o "
-                         "OpenJam ouve numa gravação e sai")
-    ap.add_argument("--dueto", action="store_true",
-                    help="dois cantores, cada um num canal da interface de áudio")
-    ap.add_argument("--voz2", type=int, default=2, help="voz do cantor 2 no dueto (padrão 2)")
-    ap.add_argument("--canais", default=None,
-                    help="canais de entrada da interface: '1' (solo) ou '1,2' (dueto). Padrão: o "
-                         "canal escolhido no menu (F8), senão 1 (dueto: 1,2)")
-    ap.add_argument("--latencia", type=float, default=None,
-                    help="compensação de latência em ms (padrão: a calibrada com --calibrar, senão 60)")
-    ap.add_argument("--calibrar", action="store_true",
-                    help="mede a latência tocando junto com cliques e salva como padrão")
-    ap.add_argument("--nivel", choices=["iniciante", "intermediario", "avancado"], default=None,
-                    help="nível de exigência (padrão: o escolhido no menu, senão intermediario)")
-    ap.add_argument("--tolerancia", type=float, default=None,
-                    help="tolerância de afinação em cents (padrão: a do nível)")
-    ap.add_argument("--transpor", type=int, default=0, help="transpor a música em semitons")
-    ap.add_argument("--dispositivo", help="microfone (número ou nome; ver --dispositivos)")
-    ap.add_argument("--midi", metavar="PORTA",
-                    help="(teclado/bateria) entrada MIDI: parte do nome da porta, ou "
-                         "'teclado' para usar o teclado do computador (ver --portas-midi)")
-    ap.add_argument("--portas-midi", action="store_true", help="lista as entradas MIDI")
-    ap.add_argument("--testar-midi", action="store_true",
-                    help="tela para encontrar e testar o teclado/bateria MIDI (com --instrumento)")
-    ap.add_argument("--dispositivos", action="store_true", help="lista dispositivos de áudio e sai")
-    ap.add_argument("--info", action="store_true", help="mostra as vozes do arquivo e sai")
-    ap.add_argument("--simular", metavar="WAV", help="usa um WAV como se fosse o microfone")
-    ap.add_argument("--simular2", metavar="WAV", help="(dueto) WAV para o cantor 2")
-    ap.add_argument("--sem-som", action="store_true", help="não toca guia nem acompanhamento")
-    ap.add_argument("--guia", choices=["0", "1", "2"], default=None,
-                    help="voz-guia: 0 desligada, 1 só sua voz, 2 todas "
-                         "(padrão: 1, ou 0 se houver faixas separadas)")
-    ap.add_argument("--saida", help="dispositivo de saída de áudio (número ou nome)")
-    ap.add_argument("--perfil", metavar="NOME",
-                    help="aluno que vai estudar (cria se não existir; sem isto o menu pergunta)")
-    ap.add_argument("--perfis", action="store_true", help="lista os alunos desta máquina e sai")
-    ap.add_argument("--importar", metavar="ZIP", help="importa uma atividade do professor e sai")
-    ap.add_argument("--nova-atividade", nargs="?", const="", metavar="ZIP",
-                    help="(professor) cria uma atividade respondendo perguntas e gera o .zip")
-    ap.add_argument("--modelo-atividade", metavar="PASTA",
-                    help="(professor) escreve um atividade.toml de exemplo, comentado")
-    ap.add_argument("--empacotar-atividade", metavar="PASTA",
-                    help="(professor) confere a atividade da pasta e gera o .zip")
-    ap.add_argument("--entregas", metavar="PASTA",
-                    help="(professor) resume as entregas (.html) dos alunos numa pasta")
-    ap.add_argument("--csv", metavar="ARQUIVO", help="com --entregas: grava também uma planilha")
-    ap.add_argument("--pacotes", action="store_true",
-                    help="lista os pacotes de exercícios do OpenJam (importe com "
-                         "--importar openjam:ID) e sai")
-    ap.add_argument("--codigo", metavar="CÓDIGO",
-                    help="com --perfil: define o código do aluno (o que o professor passou)")
-    ap.add_argument("--receber", nargs="+", metavar="ENTREGA",
-                    help="(professor) recebe entregas de alunos (.html ou pastas) e atualiza os "
-                         "perfis deles neste computador")
-    ap.add_argument("--turma", action="store_true",
-                    help="mostra o ranking de minutos de prática da semana e sai")
-    ap.add_argument("--instalar-itens", metavar="ZIP",
-                    help="instala um pacote de itens de avatar (ex.: de Natal) e sai")
-    a = ap.parse_args(argv)
+    a = parser().parse_args(argv)
+    if a.midi == "keyboard":
+        a.midi = "teclado"
+    if a.idioma:
+        from .i18n import set_language
+        set_language(a.idioma)
+    if text_only(a):
+        with using("en"):
+            return _run(a)
+    return _run(a)
+
+
+def _run(a) -> int:
+    if a.janela:
+        from . import display
+        display.force_windowed = True
 
     if a.receber:
         from .activities import ActivityError, _report_files, receive
@@ -172,26 +48,26 @@ def main(argv=None):
         st = _choose_profile(None, quiet=True)
         if st is None:
             return 1
-        for period, title in (("semana", "Esta semana"), ("mes", "Este mês")):
+        for period, title in (("semana", "This week"), ("mes", "This month")):
             print(f"{title}:")
             for i, (p, sec) in enumerate(ranking(st, period=period), 1):
                 s_ = st.streak(p.id)
-                goal = f" / meta {p.weekly_goal}" if p.weekly_goal and period == "semana" else ""
-                print(f"  {i:2d}º {p.name:24s} {fmt_code(p.code)}  {int(sec // 60):4d} min{goal}"
-                      f"  sequência {s_.days}")
+                goal = f" / goal {p.weekly_goal}" if p.weekly_goal and period == "semana" else ""
+                print(f"  {i:2d}. {p.name:24s} {fmt_code(p.code)}  {int(sec // 60):4d} min{goal}"
+                      f"  streak {s_.days}")
         return 0
     if a.pacotes:
         from .activities import builtin_packs
         for p in builtin_packs():
-            print(f"  openjam:{p['key']:24s} {p['titulo']} ({len(p['ids'])} exercícios)")
+            print(f"  openjam:{p['key']:24s} {p['titulo']} ({len(p['ids'])} exercises)")
         return 0
     if a.instalar_itens:
         from . import avatar as AV
         try:
             name, n = AV.install_pack(a.instalar_itens)
         except AV.AvatarError as e:
-            print(f"Não instalei: {e}"); return 1
-        print(f"Itens de avatar instalados: {name} ({n} itens). Use F2 na tela de alunos.")
+            print(f"Not installed: {e}"); return 1
+        print(f"Avatar items installed: {name} ({n} items). Press F2 on the student screen.")
         return 0
 
     if a.nova_atividade is not None:
@@ -199,7 +75,7 @@ def main(argv=None):
         try:
             interactive_new(a.nova_atividade or None)
         except (KeyboardInterrupt, EOFError):
-            print("\nCancelado.")
+            print("\nCanceled.")
             return 1
         return 0
     if a.modelo_atividade:
@@ -208,19 +84,19 @@ def main(argv=None):
             path = write_template(a.modelo_atividade)
         except ActivityError as e:
             print(e); return 1
-        print(f"Modelo escrito em {path}. Edite, ponha os arquivos (PDF, partituras) na pasta e "
-              f"rode: python -m openjam --empacotar-atividade {a.modelo_atividade}")
+        print(f"Template written to {path}. Edit it, put the files (PDFs, scores) in the folder and "
+              f"run: python -m openjam --pack-activity {a.modelo_atividade}")
         return 0
     if a.empacotar_atividade:
         from .activities import ActivityError, pack
         try:
             path, act = pack(a.empacotar_atividade)
         except ActivityError as e:
-            print("A atividade tem problemas:\n" + "\n".join("  - " + l for l in
+            print("The activity has problems:\n" + "\n".join("  - " + l for l in
                                                            str(e).splitlines()))
             return 1
-        print(f"Pronto: {path}  ({act.title}, {len(act.items)} itens). Mande este arquivo aos "
-              f"alunos.")
+        print(f"Done: {path}  ({act.title}, {len(act.items)} items). Send this file to your "
+              f"students.")
         return 0
     if a.entregas:
         from .activities import summarize_reports
@@ -229,7 +105,7 @@ def main(argv=None):
     if a.perfis:
         from . import store as _st
         ps = _st.get().profiles()
-        print("\n".join(f"  {p.name}" for p in ps) if ps else "Nenhum aluno ainda.")
+        print("\n".join(f"  {p.name}" for p in ps) if ps else "No students yet.")
         return 0
     if a.perfil or a.importar:
         st = _choose_profile(a.perfil)
@@ -241,7 +117,7 @@ def main(argv=None):
                 c = st.set_code(st.current.id, a.codigo)
             except ValueError as e:
                 print(e); return 1
-            print(f"Código de {st.current.name}: {fmt_code(c)}")
+            print(f"Code for {st.current.name}: {fmt_code(c)}")
             if not a.importar and not a.arquivo:
                 return 0
         if a.importar:
@@ -249,23 +125,23 @@ def main(argv=None):
             try:
                 act = import_zip(a.importar, st)
             except ActivityError as e:
-                print("Não consegui importar:\n" + "\n".join("  - " + l for l in
+                print("Could not import:\n" + "\n".join("  - " + l for l in
                                                             str(e).splitlines()))
                 return 1
-            print(f"Atividade “{act.title}” importada para {st.current.name} "
-                  f"({len(act.items)} itens). Ela aparece na aba Estudar.")
+            print(f"Activity “{act.title}” imported for {st.current.name} "
+                  f"({len(act.items)} items). It shows up in the Study tab.")
             return 0
 
     if a.instalar_atalho or a.remover_atalho:
         from . import desktop
         if a.remover_atalho:
             gone = desktop.uninstall()
-            print("Removido: " + ", ".join(gone) if gone else "Não havia atalho instalado.")
+            print("Removed: " + ", ".join(gone) if gone else "No shortcut was installed.")
         else:
             extra = " ".join(f'--biblioteca "{os.path.abspath(os.path.expanduser(b))}"'
                              for b in a.biblioteca)
-            print(f"Atalho criado: {desktop.install(extra)}")
-            print("O OpenJam agora aparece no menu de aplicativos, com o ícone.")
+            print(f"Shortcut created: {desktop.install(extra)}")
+            print("OpenJam now shows up in the applications menu, with its icon.")
         return 0
 
     if a.exercicios:
@@ -275,17 +151,17 @@ def main(argv=None):
 
     if a.portas_midi:
         from .midi_in import describe_devices, list_ports, open_port
-        print("Aparelhos MIDI que o sistema mostra (nº, tipo, nome, [interface]):")
-        print("\n".join("  " + d for d in describe_devices()) or "  (nenhum)")
+        print("MIDI devices reported by the system (no., type, name, [interface]):")
+        print("\n".join("  " + d for d in describe_devices()) or "  (none)")
         ports = list_ports()
         if not ports:
-            print("Nenhuma entrada MIDI encontrada (use --midi teclado para tocar no teclado do computador)")
+            print("No MIDI input found (use --midi keyboard to play on the computer keyboard)")
         for p in ports:                       # testa abrir cada entrada
             try:
                 open_port(p).stop()
-                print(f"  ✔ abre: {p}")
+                print(f"  ✔ opens: {p}")
             except Exception as e:
-                print(f"  ✘ não abre: {p} — {type(e).__name__}: {e}")
+                print(f"  ✘ does not open: {p} — {type(e).__name__}: {e}")
         return 0
 
     if a.testar_midi:
@@ -311,13 +187,13 @@ def main(argv=None):
             dev, chans = _input_choice(a)
             canal = int(chans.split(",")[0]) - 1
         except ValueError:
-            print("--canais deve ser algo como 1 ou 2"); return 1
+            print("--channels must be something like 1 or 2"); return 1
         except RuntimeError as e:
             print(e); return 1
         try:
             record(a.gravar, a.segundos, device=dev, channel=canal)
         except Exception as e:   # PortAudio ausente, dispositivo/canal inexistente...
-            print(f"Não consegui gravar: {e}\nVeja os dispositivos com --dispositivos.")
+            print(f"Could not record: {e}\nList the devices with --devices.")
             return 1
         return 0
 
@@ -328,7 +204,7 @@ def main(argv=None):
         except RuntimeError as e:
             print(e); return 1
         _, lat = run_calibration(inp, sr, engine=_engine(a, sr), instrument=a.instrumento)
-        print(f"Latência salva: {lat * 1000:.0f} ms" if lat is not None else "Nada salvo.")
+        print(f"Latency saved: {lat * 1000:.0f} ms" if lat is not None else "Nothing saved.")
         return 0
 
     if a.afinador:
@@ -351,7 +227,7 @@ def main(argv=None):
         from .exercises import find
         ex = find(a.exercicio)
         if ex is None:
-            print(f"Exercício desconhecido: {a.exercicio}. Veja a lista com --exercicios.")
+            print(f"Unknown exercise: {a.exercicio}. See the list with --exercises.")
             return 1
         a.instrumento = ex.instrument
         song = ex.build()
@@ -361,9 +237,9 @@ def main(argv=None):
         base = None
     if a.transpor:
         song.transpose(a.transpor)
-    print(song.summary())
+    _print_summary(song)
     if song.lyrics:
-        print(f"Letra: {len(song.lyrics)} linhas sincronizadas (.lrc)")
+        print(f"Lyrics: {len(song.lyrics)} synced lines (.lrc)")
     if a.info:
         return 0
     try:
@@ -386,6 +262,11 @@ def main(argv=None):
     return 0
 
 
+def _print_summary(song) -> None:
+    with using("en"):                    # o terminal é sempre em inglês
+        print(song.summary())
+
+
 def _choose_profile(name=None, quiet: bool = False):
     """Abre os dados locais e escolhe o aluno: `name` (cria se não existir) ou o último
     que usou o programa. Na 1ª vez, as preferências antigas viram o aluno "Padrão"."""
@@ -399,13 +280,13 @@ def _choose_profile(name=None, quiet: bool = False):
             if p is None:
                 p = st.create_profile(name)
                 if not quiet:
-                    print(f"Aluno novo: {p.name}")
+                    print(f"New student: {p.name}")
         else:
             p = st.last_used()
         st.use(p.id)
         return st
     except Exception as e:          # disco cheio, sem permissão…: o programa segue sem perfis
-        print("Aviso: sem perfis de aluno nesta sessão:", e)
+        print("Warning: no student profiles in this session:", e)
         return None
 
 
@@ -456,8 +337,8 @@ def _input_choice(a):
             from .audio_io import resolve_input
             dev = resolve_input(c["name"], c.get("hostapi", ""))
             if dev is None:
-                raise RuntimeError(f"A entrada escolhida (“{c['name']}”) não está ligada. Ligue a "
-                                   "interface ou escolha outra entrada no menu (F8).")
+                raise RuntimeError(tt("A entrada escolhida (“{0}”) não está ligada. Ligue a "
+                                       "interface ou escolha outra entrada no menu (F8).", c['name']))
         if chans is None:
             ch = int(c.get("channel", 1)) if (c.get("name") and a.dispositivo is None) else 1
             chans = f"{ch},{ch + 1}" if a.dueto else str(ch)
@@ -473,7 +354,7 @@ def _open_inputs(a, solo: bool = False):
     try:
         canais = [int(c) - 1 for c in chans.split(",") if c.strip()]
     except ValueError:
-        raise RuntimeError("--canais deve ser algo como 1 ou 1,2")
+        raise RuntimeError(tt("--canais deve ser algo como 1 ou 1,2"))
     if not a.dueto or solo:
         canais = canais[:1]
     elif len(canais) < 2:
@@ -490,11 +371,11 @@ def _open_inputs(a, solo: bool = False):
     try:
         from .audio_io import MicInput
     except OSError as e:
-        raise RuntimeError(f"Erro ao acessar o áudio (PortAudio): {e}")
+        raise RuntimeError(tt("Erro ao acessar o áudio (PortAudio): {0}", e))
     mic = MicInput(sr, device=dev, channels=tuple(canais))
     if a.dueto and not solo:
         inp, inp2 = mic.channel(canais[0]), mic.channel(canais[1])
-        print(f"Dueto: cantor 1 no canal {canais[0] + 1}, cantor 2 no canal {canais[1] + 1}")
+        print(f"Duet: singer 1 on channel {canais[0] + 1}, singer 2 on channel {canais[1] + 1}")
     else:
         inp = mic.channel(canais[0]) if canais[0] != 0 else mic
     return inp, inp2, sr, _latency_ms(a) / 1000.0
@@ -529,7 +410,7 @@ def _make_app(a, song, instrument=None, level=None, voice=None):
     inp, inp2, sr, latency = _open_inputs(a)
     engine = _engine(a, sr)
     if song.stems:
-        print("Carregando faixas...")
+        print("Loading tracks...")
     instrument = instrument or a.instrumento
     a.instrumento = instrument
     latency = _latency_ms(a, instrument) / 1000.0 if not a.simular else latency
@@ -548,7 +429,7 @@ def _make_midi_app(a, song, instrument, level=None, voice=None):
     from .midi_in import open_input
     sr = 44100
     inp = open_input(instrument, a.midi)
-    print(f"Entrada de {instrument}: {inp.name}")
+    print(f"MIDI input: {inp.name}")
     a.instrumento = instrument
     # a latência MIDI é só a da saída de som (o que você ouve): 0 por padrão, ou a calibrada
     latency = (a.latencia / 1000.0 if a.latencia is not None else
@@ -560,9 +441,9 @@ def _make_midi_app(a, song, instrument, level=None, voice=None):
               instrument=instrument)
     app.transpose = a.transpor
     if getattr(inp, "computer", False):
-        app.notify("Sem instrumento MIDI: toque no teclado do computador "
-                   + ("(Z bumbo, X caixa, C chimbal…)" if instrument == "bateria"
-                      else "(A W S E D… · Z/X oitava)"), 6)
+        app.notify(tt("Sem instrumento MIDI: toque no teclado do computador ")
+                   + (tt("(Z bumbo, X caixa, C chimbal…)") if instrument == "bateria"
+                      else tt("(A W S E D… · Z/X oitava)")), 6)
     return app
 
 
@@ -580,6 +461,95 @@ def _midi_screen(a, screen, instrument: str):
             engine.close()
 
 
+def _teacher_actions(a) -> dict:
+    """O que o Modo Professor usa e depende do áudio e da linha de comando (ver teacher.py)."""
+    def with_input(fn):
+        def run(screen, instrument):
+            try:
+                inp, _, sr, _ = _open_inputs(a, solo=True)
+            except Exception as e:            # microfone ocupado, sem PortAudio…
+                return str(e)
+            return fn(inp, sr, instrument)
+        return run
+
+    def tuner(inp, sr, instrument):
+        from .tuner import run_tuner
+        return "quit" if run_tuner(inp, sr, standalone=False, instrument=instrument) else None
+
+    def latency(inp, sr, instrument):
+        from .calibrate import run_calibration
+        closed, lat = run_calibration(inp, sr, engine=_engine(a, sr), instrument=instrument,
+                                      standalone=False)
+        return "quit" if closed else tt("Latência salva: {0:.0f} ms", lat * 1000) if lat is not None else None
+
+    def pick_input(screen, _instrument):
+        from .input_screen import run_input_picker, short_label
+        got = run_input_picker(screen, 44100)
+        return got if got == "quit" else tt("Entrada: {0}", short_label(got)) if got else None
+
+    def midi(screen, instrument):
+        got = _midi_screen(a, screen, instrument)
+        return got if got in ("quit", None) else tt("Entrada MIDI: {0}", got)
+
+    def mic(screen, _instrument):
+        from .input_screen import short_label
+        from .mic_test import MicTest
+        from .ui import run_screen
+        src, err, sr = None, "", 44100
+        try:
+            src, _, sr, _ = _open_inputs(a, solo=True)
+        except Exception as e:
+            err = str(e)
+        try:
+            got = run_screen(screen, MicTest(src, sr, err, short_label()))
+        finally:
+            m = getattr(src, "mic", None)     # um canal: quem fecha o aparelho é a MicInput
+            if m is not None:
+                m.stop()
+        return "quit" if got == "quit" else None
+
+    def drill(screen, d):
+        return _drill(a, screen, d)
+
+    return {"treino": drill, "afinador": with_input(tuner), "calibrar": with_input(latency), "entrada": pick_input,
+            "midi": midi, "microfone": mic, "motor": lambda: _engine(a, 44100)}
+
+
+def _drill(a, screen, drill, play=None, store=None):
+    """Treino de acordes. Devolve "quit" (fechou a janela), uma mensagem de erro ou None. Com
+    `play`, o resultado e a prática ficam no perfil do aluno."""
+    import time
+
+    from .drill_screen import DrillScreen
+    from .session import attach, flush_practice
+    from .ui import run_screen
+    sr, clock = 44100, time.perf_counter
+    try:
+        if drill.instrument == "teclado":
+            from .midi_in import open_input
+            src = open_input("teclado", a.midi)
+        else:
+            src, _, sr, _ = _open_inputs(a, solo=True)
+        engine = _engine(a, sr) if play is not None else None
+    except Exception as e:                    # sem PortAudio, microfone ocupado…
+        return str(e)
+    if a.simular:                             # o WAV começa quando o treino abre
+        t0 = time.perf_counter()
+        clock = lambda: time.perf_counter() - t0      # noqa: E731
+    view = DrillScreen(drill, src, sr, play.title if play else "", engine, clock)
+    if getattr(src, "computer", False):
+        view.notify(tt("Sem instrumento MIDI: toque no teclado do computador ") + tt("(A W S E D… · Z/X oitava)"), 6)
+    save = play is not None and not a.simular
+    if save:
+        attach(view, play, store)
+    try:
+        got = run_screen(screen, view, fps=60)
+    finally:
+        if save:
+            flush_practice(view, play, store)
+    return "quit" if got == "quit" else None
+
+
 def _calibrated(instrument: str) -> bool:
     from . import settings
     return settings.get(settings.latency_key(instrument)) is not None
@@ -589,17 +559,18 @@ def _menu(a) -> int:
     """Menu inicial → música → volta ao menu (ESC), até fechar a janela."""
     import pygame
 
-    from .app import H, W, set_window_icon
+    from . import display
+    from .app import set_window_icon
     from .importers import load_song
     from .library import default_dirs, scan
     from .menu import Menu
 
     from . import desktop
     if desktop.needs_shortcut():
-        print("Dica: para o ícone aparecer na dock (Wayland), rode uma vez: "
-              "python -m openjam --instalar-atalho")
+        print("Tip: to get the icon in the dock (Wayland), run once: "
+              "python -m openjam --install-shortcut")
     from .profile_screen import ProfileScreen
-    from .session import attach, flush_practice, prepare
+    from .session import Play, attach, flush_practice, prepare
     dirs = default_dirs(a.biblioteca)
     entries = scan(dirs)
     st = _choose_profile(a.perfil)
@@ -609,14 +580,21 @@ def _menu(a) -> int:
     except pygame.error:
         pass
     set_window_icon()
-    screen = pygame.display.set_mode((W, H))
+    screen = display.open_window()
 
-    def pick_profile() -> bool:
-        """Tela "Quem vai estudar?". False = fechou o programa."""
-        cur = st.current.id if st.current else None
-        return ProfileScreen(st, cur).run(screen) is not None
+    def pick_profile(teacher: bool = False) -> bool:
+        """Tela "Quem vai estudar?" (e, a partir dela, o Modo Professor). False = fechou."""
+        from .teacher import enter_teacher
+        while True:
+            cur = st.current.id if st.current else None
+            direct, teacher = teacher, False
+            got = "professor" if direct else ProfileScreen(st, cur).run(screen)
+            if got != "professor":
+                return got is not None
+            if enter_teacher(screen, st, _teacher_actions(a), direct) == "quit":
+                return False
 
-    if st is not None and not a.perfil and not pick_profile():
+    if st is not None and (a.professor or not a.perfil) and not pick_profile(a.professor):
         return 0
 
     def new_menu():
@@ -638,11 +616,11 @@ def _menu(a) -> int:
                 try:
                     inp, _, sr, _ = _open_inputs(a, solo=True)
                 except RuntimeError as e:
-                    menu.error = str(e); print(e); continue
+                    menu.error = str(e); continue
                 closed, lat = run_calibration(inp, sr, engine=_engine(a, sr),
                                               instrument=menu.instrument_id, standalone=False)
                 if lat is not None:
-                    menu.notify(f"Latência salva: {lat * 1000:.0f} ms")
+                    menu.notify(tt("Latência salva: {0:.0f} ms", lat * 1000))
                 if closed:
                     return 0
                 screen = pygame.display.get_surface()
@@ -652,7 +630,7 @@ def _menu(a) -> int:
                 if got == "quit":
                     return 0
                 if got:
-                    menu.notify(f"Entrada MIDI: {got}")
+                    menu.notify(tt("Entrada MIDI: {0}", got))
                 continue
             if entry == "entrada":
                 from .input_screen import run_input_picker, short_label
@@ -660,24 +638,35 @@ def _menu(a) -> int:
                 if got == "quit":
                     return 0
                 if isinstance(got, dict):
-                    menu.notify(f"Entrada: {short_label(got)}")
+                    menu.notify(tt("Entrada: {0}", short_label(got)))
                     if a.dispositivo or a.canais:
-                        menu.notify("Entrada salva (nesta vez vale o --dispositivo/--canais)")
+                        menu.notify(tt("Entrada salva (nesta vez vale o "
+                                       "--dispositivo/--canais)"))
                 continue
             if entry == "afinador":
                 from .tuner import run_tuner
                 try:
                     inp, _, sr, _ = _open_inputs(a, solo=True)
                 except RuntimeError as e:
-                    menu.error = str(e); print(e); continue
+                    menu.error = str(e); continue
                 if run_tuner(inp, sr, standalone=False, instrument=menu.instrument_id):
                     return 0
                 screen = pygame.display.get_surface()
                 continue
+            if getattr(entry, "drill", None) is not None:        # treino de acordes
+                base, var = entry.record_key(st)
+                got = _drill(a, screen, entry.drill,
+                             Play(None, entry.instrument, entry.level or a.nivel or menu.level, base, var,
+                                  entry.title), st)
+                if got == "quit":
+                    return 0
+                if got:
+                    menu.error = got
+                continue
             try:
                 level = a.nivel or menu.level
                 # carregar (faixas, análise de gravações) numa thread: a janela segue viva
-                play = menu.busy(f"Carregando “{entry.title}”…",
+                play = menu.busy(tt("Carregando “{0}”…", entry.title),
                                  lambda: prepare(entry, menu.instrument_id, level, st, a.audio,
                                                  a.letra, demo=_demo), screen)
                 if menu.closed:
@@ -685,11 +674,10 @@ def _menu(a) -> int:
                 song = play.song
                 if a.transpor:
                     song.transpose(a.transpor)
-                print(song.summary())
+                _print_summary(song)
                 app = _make_app(a, song, play.instrument, level=play.level, voice=play.voice)
             except Exception as e:  # arquivo ruim, microfone ocupado...
-                menu.error = f"Não consegui abrir “{entry.title}”: {e}"
-                print(menu.error)
+                menu.error = tt("Não consegui abrir “{0}”: {1}", entry.title, e)
                 continue
             if play.warning:
                 app.notify(play.warning, 5)

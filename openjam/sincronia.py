@@ -40,6 +40,7 @@ from typing import Optional
 import numpy as np
 
 from .model import Note, Song, Stem, TimeMap, Voice, apply_note_edits
+from .i18n import decimal_mark, tt
 
 SR = 22050
 SCORE_EXTS = (".gp3", ".gp4", ".gp5", ".gpx", ".gp", ".mid", ".midi", ".musicxml",
@@ -355,12 +356,11 @@ class SyncResult:
 
     def describe(self) -> str:
         pts = self.timemap.points
-        txt = (f"{len(pts)} pontos ({self.grid}), confiança {self.confidence}"
-               f" — {self.matched:.0%} dos tempos casados")
+        txt = (tt("{0} pontos ({1}), confiança {2} — {3:.0%} dos tempos casados", len(pts), tt(self.grid), tt(self.confidence), self.matched))
         if pts:
             ini = pts[0][1] - pts[0][0]
-            txt += f"; a partitura começa {abs(ini):.2f} s ".replace(".", ",")
-            txt += "depois" if ini >= 0 else "antes"
+            txt += tt("; a partitura começa {0:.2f} s ", abs(ini)).replace(".", decimal_mark())
+            txt += tt("depois") if ini >= 0 else tt("antes")
         return txt
 
 
@@ -461,10 +461,10 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
     `beats`: grade da gravação [(t, compasso?)] (None = detectar)."""
     groups = pair_groups(song.voices, stems)
     if not groups:
-        raise ValueError("não achei faixas para comparar com a partitura")
+        raise ValueError(tt("não achei faixas para comparar com a partitura"))
     notes_by_group = [[n for vi in g.voices for n in song.voices[vi].notes] for g in groups]
     if not any(notes_by_group):
-        raise ValueError("a partitura não tem notas")
+        raise ValueError(tt("a partitura não tem notas"))
 
     def mix(idx):
         xs = [_place(audio[stems[j].path], stems[j].offset) for j in idx]
@@ -474,7 +474,7 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
             out[: len(x)] += x
         return out
 
-    progress("Lendo as notas das faixas…")
+    progress(tt("Lendo as notas das faixas…"))
     feats = []
     for g in groups:
         x = mix(g.stems)
@@ -489,10 +489,10 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
         r = pa / ps
         if r >= 1.5:
             k = int(round(r)); ab = _subdivide(ab, k)
-            notes_out.append(f"tempos da gravação divididos por {k}")
+            notes_out.append(tt("tempos da gravação divididos por {0}", k))
         elif r <= 1 / 1.5:
             k = int(round(1 / r)); sb = _subdivide(sb, k)
-            notes_out.append(f"tempos da partitura divididos por {k}")
+            notes_out.append(tt("tempos da partitura divididos por {0}", k))
         s_grid, a_grid = sb, ab
         pen = 0.3
     else:
@@ -509,7 +509,7 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
         Fs, As = score_cells(notes, se)
         Fa, Aa = audio_cells(t, Cg, db, ae)
         blocks.append((Fs, As, Fa, Aa))
-    progress("Procurando o encaixe…")
+    progress(tt("Procurando o encaixe…"))
     C = cost_matrix(blocks)
     path = dtw(C, pen, pen)
     act_s = np.max([b[1] for b in blocks], axis=0)
@@ -540,16 +540,16 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
     s_pts, a_pts = _bridge_jumps(s_pts, a_pts, jumps)
     for js, extra in jumps:
         bar = _bar_number(song, js)
-        where = f"do compasso {bar}" if bar else f"de {int(js // 60)}:{int(js % 60):02d}"
+        where = tt("do compasso {0}", bar) if bar else tt("de {0}:{1:02d}", int(js // 60), int(js % 60))
         if extra > 0:
-            notes_out.append(f"a gravação tem {extra:.0f} s a mais depois {where}")
+            notes_out.append(tt("a gravação tem {0:.0f} s a mais depois {1}", extra, where))
         else:
-            notes_out.append(f"a gravação não tem {-extra:.0f} s da partitura depois {where}"
-                             " (esse trecho fica sem lugar)")
+            notes_out.append(tt("a gravação não tem {0:.0f} s da partitura depois {1} (esse "
+                                 "trecho fica sem lugar)", -extra, where))
     tm = TimeMap(zip(s_pts, a_pts))
 
     # ajuste fino pelos ataques
-    progress("Ajuste fino pelos ataques…")
+    progress(tt("Ajuste fino pelos ataques…"))
     fine = 0.0
     try:
         env = None
@@ -561,7 +561,7 @@ def align_score(song: Song, stems: list[Stem], audio: dict[str, np.ndarray],
                          if not n.legato})
         tm, fine = refine(tm, np.array(onsets), env)
     except Exception as e:   # o ajuste fino é um bônus: sem ele o mapa já serve
-        notes_out.append(f"sem ajuste fino ({e})")
+        notes_out.append(tt("sem ajuste fino ({0})", e))
     sbpm = song.bpm or (60 / float(np.median(np.diff(sb))) if len(sb) > 1 else 0.0)
     abpm = 60 / float(np.median(np.diff([t for t, _ in beats]))) if beats and len(beats) > 1 else 0.0
     return SyncResult(tm, grid_name, [g.label for g in groups], matched, cost,
@@ -649,8 +649,8 @@ def convert_musescore(path: str) -> str:
     """.mscz/.mscx → MusicXML (.mxl) com o MuseScore instalado na máquina."""
     bins = _musescore_bins()
     if not bins:
-        raise ValueError("para abrir .mscz é preciso o MuseScore instalado — ou exporte no "
-                         "MuseScore: Arquivo → Exportar → MusicXML (.mxl)")
+        raise ValueError(tt("para abrir .mscz é preciso o MuseScore instalado — ou exporte "
+                            "no MuseScore: Arquivo → Exportar → MusicXML (.mxl)"))
     out = os.path.join(tempfile.mkdtemp(prefix="openjam-mscz-"),
                        os.path.splitext(os.path.basename(path))[0] + ".mxl")
     env = dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
@@ -665,7 +665,7 @@ def convert_musescore(path: str) -> str:
             last = last[0]
         except (OSError, subprocess.TimeoutExpired) as e:
             last = str(e)
-    raise ValueError("o MuseScore não conseguiu exportar o arquivo"
+    raise ValueError(tt("o MuseScore não conseguiu exportar o arquivo")
                      + (f": {last}" if last else ""))
 
 
@@ -997,7 +997,7 @@ class Projeto:
         from .importers.stems import _beats_cached, extract_zip
         from .lyrics import _packaged_lrc, _read_text, song_lrc_path, NO_LYRICS_TAG
         path = os.path.abspath(path)
-        progress("Abrindo as faixas…")
+        progress(tt("Abrindo as faixas…"))
         folder = extract_zip(path) if path.lower().endswith(".zip") else path
         _, man = read_manifest(folder)
         # só as faixas: sem partitura (que pode estar no pacote) nem análise de voz
@@ -1020,9 +1020,9 @@ class Projeto:
         self.title = song.title + (f" — {song.artist}" if song.artist else "")
         self.audio = {}
         for i, st in enumerate(self.stems):
-            progress(f"Lendo {st.name} ({i + 1}/{len(self.stems)})…")
+            progress(tt("Lendo {0} ({1}/{2})…", st.name, i + 1, len(self.stems)))
             self.audio[st.path] = load_mono(st.path)
-        progress("Lendo o pulso da gravação…")
+        progress(tt("Lendo o pulso da gravação…"))
         self.beats = _beats_cached(self.stems)
         kinds = [stem_category(st) for st in self.stems]
         self.grid = ("metrônomo" if "metronomo" in kinds else
@@ -1040,7 +1040,7 @@ class Projeto:
                     self.auto = TimeMap(pts)
                     self.result = None
             except Exception as e:
-                progress(f"Não consegui abrir a partitura do pacote: {e}")
+                progress(tt("Não consegui abrir a partitura do pacote: {0}", e))
         if self.lyrics_src is None:
             own = song_lrc_path(path)
             text = None
@@ -1057,7 +1057,7 @@ class Projeto:
         self.dirty = False
 
     def load_score(self, path: str, progress=lambda m: None, edits=None) -> None:
-        progress("Lendo a partitura…")
+        progress(tt("Lendo a partitura…"))
         song, src = load_score(path)
         for vi, v in enumerate(song.voices):      # identidade de cada nota no arquivo
             for n in v.notes:
@@ -1145,15 +1145,15 @@ class Projeto:
         elif kind == "letra":
             self.load_lyrics(path)
         else:
-            raise ValueError(f"não sei o que fazer com {os.path.basename(path)} — arraste o zip "
-                             "ou a pasta das faixas, a partitura (.gp5, .mid, .musicxml, "
-                             ".mscz…) ou a letra (.lrc)")
+            raise ValueError(tt("não sei o que fazer com {0} — arraste o zip ou a pasta das "
+                                 "faixas, a partitura (.gp5, .mid, .musicxml, .mscz…) ou a "
+                                 "letra (.lrc)", os.path.basename(path)))
         return kind
 
     # ------------------------------------------------------------- sincronia
     def sync_score(self, progress=lambda m: None) -> SyncResult:
         if not (self.score and self.stems):
-            raise ValueError("faltam as faixas ou a partitura")
+            raise ValueError(tt("faltam as faixas ou a partitura"))
         r = align_score(self.score, self.stems, self.audio, self.beats, self.grid, progress)
         self.result, self.auto, self.pins = r, r.timemap, []
         self.dirty = True
@@ -1162,7 +1162,7 @@ class Projeto:
     def sync_lyrics(self, progress=lambda m: None):
         if not (self.lyrics_raw and self.stems):
             return None
-        progress("Ouvindo a voz para encaixar a letra…")
+        progress(tt("Ouvindo a voz para encaixar a letra…"))
         self.line_shift = [0.0] * len(self.lyrics_raw)   # o automático recomeça do arquivo
         self.line_dur = [None] * len(self.lyrics_raw)
         a = align_lyrics(self.lyric_lines(), self.stems)
@@ -1355,11 +1355,11 @@ class Projeto:
         as correções de notas, os cantores e a letra."""
         from .lyrics import _discard, _set_offset_text, _write, song_lrc_path
         if not self.stems_path:
-            raise ValueError("arraste primeiro as faixas")
+            raise ValueError(tt("arraste primeiro as faixas"))
         done = []
         tm = self.timemap
         is_zip = not os.path.isdir(self.stems_path)
-        where = "no zip" if is_zip else "na pasta"
+        where = tt("no zip") if is_zip else tt("na pasta")
         voices = self.score.voices if self.score else []
         split = any(w in (1, 2) for _, _, w in self.duet)
         duet_changed = self.duet != self.duet_saved or (split and not self.duet_files)
@@ -1371,7 +1371,7 @@ class Projeto:
         if split:
             vs = self.vocal_stem()
             if vs is None:
-                raise ValueError("não há faixa de voz para dividir")
+                raise ValueError(tt("não há faixa de voz para dividir"))
             tmpd = tempfile.mkdtemp(prefix="openjam-dueto-")
             base = os.path.splitext(os.path.basename(vs.path))[0]
             paths = split_vocal(vs.path, self.duet, tmpd, base)
@@ -1402,12 +1402,12 @@ class Projeto:
         name = save_package(self.stems_path, self.score_src if score_ok else None,
                             tm if score_ok else None, faixas, keep_sync=not score_ok, **kw)
         if score_ok:
-            done.append(f"partitura {name} e sincronia")
+            done.append(tt("partitura {0} e sincronia", name))
         if self.note_edits:
-            done.append(f"{len(self.note_edits)} nota(s) corrigida(s)")
+            done.append(tt("{0} nota(s) corrigida(s)", len(self.note_edits)))
         if duet_changed:
-            done.append("vocal dividido em Cantor 1 e Cantor 2" if split
-                        else "vocal de volta a uma faixa só")
+            done.append(tt("vocal dividido em Cantor 1 e Cantor 2") if split
+                        else tt("vocal de volta a uma faixa só"))
         if text is not None:
             own = song_lrc_path(self.stems_path)
             if is_zip:
@@ -1420,11 +1420,11 @@ class Projeto:
             self._set_lyrics_text(text)
             self.lyrics_src = None
             self.lyric_saved_ms = self.lyric_offset_ms
-            done.append(f"letra ({self.lyric_offset_ms:+d} ms"
-                        + (f", {moved} linha(s) corrigida(s))" if moved else ")"))
+            done.append(tt("letra ({0:+d} ms", self.lyric_offset_ms)
+                        + (tt(", {0} linha(s) corrigida(s))", moved) if moved else ")"))
         self.duet_saved = [list(t) for t in self.duet]
         self.dirty = False
-        return [", ".join(done) + f" — tudo {where}"] if done else []
+        return [", ".join(done) + tt(" — tudo {0}", where)] if done else []
 
 
 def _stems_only(path: str) -> Song:

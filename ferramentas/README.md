@@ -8,6 +8,9 @@ verdade. Os resultados das medições (gravações, tabelas, gráficos) vão par
 
 Rode da raiz do repositório:
 
+> A ferramenta de sincronia agora **faz parte do programa**: Modo Professor → *Preparar música*. O
+> comando abaixo continua funcionando.
+
 ## `sincronizar.py` — faixas do Moises + partitura + letra, no lugar certo
 
 ![sincronizar](../exemplos/preview_sincronizar.png)
