@@ -1156,12 +1156,24 @@ def update_zip(path: str, files: dict, remove=()) -> None:
     tmp = path + ".tmp"
     names = {n.lower() for n in files} | {os.path.basename(n).lower() for n in remove}
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w") as zout:
-        for info in zin.infolist():
+        infos = sorted(zin.infolist(), key=lambda i: i.header_offset)
+        ends = [i.header_offset for i in infos[1:]] + [zin.start_dir]
+        for info, end in zip(infos, ends):          # copia os bytes já comprimidos: rápido com faixas grandes
             if os.path.basename(info.filename).lower() in names:
                 continue
-            with zin.open(info) as src, zout.open(info, "w") as dst:
-                while chunk := src.read(1 << 20):
-                    dst.write(chunk)
+            left = end - info.header_offset
+            zin.fp.seek(info.header_offset)
+            info.header_offset = zout.fp.tell()
+            while left > 0:
+                chunk = zin.fp.read(min(left, 1 << 22))
+                if not chunk:
+                    raise zipfile.BadZipFile(path)
+                zout.fp.write(chunk)
+                left -= len(chunk)
+            zout.filelist.append(info)
+            zout.NameToInfo[info.filename] = info
+            zout.start_dir = zout.fp.tell()
+            zout._didModify = True
         for name, data in files.items():
             if isinstance(data, (bytes, bytearray)):
                 zout.writestr(zipfile.ZipInfo(name, date_time=_now()), data,
@@ -1403,26 +1415,9 @@ class Projeto:
         self.pins = []
         # o que já estava salvo no pacote
         sc = man.get("partitura")
-        pts = (man.get("sincronia") or {}).get("pontos")
         if sc and os.path.exists(os.path.join(folder, sc)) and self.score is None:
             try:
-                self.load_score(os.path.join(folder, sc), progress, man.get("nota"))
-                if pts:
-                    self.auto = TimeMap(pts)
-                    self.result = None
-                for i in self.links if manual else links_file:   # sem `partes`: completa o palpite
-                    if i in self.links:
-                        self.links[i] = links_file.get(i)
-                n = len(self.score.voices)
-                self.transpose = int((man.get("sincronia") or {}).get("transpor", 0))
-                self.merges = [{"ids": [t - 1 for t in j["trilhas"]],
-                                "prefer": j["prioridade"] - 1 if j.get("prioridade") else None}
-                               for j in man.get("juncao") or [] if all(0 < t <= n for t in j.get("trilhas", []))]
-                self.tones = {t["trilha"] - 1: t.get("timbre", "") for t in man.get("timbre") or []
-                              if 0 < t.get("trilha", 0) <= n}
-                self._rebuild_score()
-                self.links_manual = manual
-                self.links_saved = dict(self.links)
+                self._packaged_score(folder, man, links_file, manual, progress)
             except Exception as e:
                 progress(tt("Não consegui abrir a partitura do pacote: {0}", e))
         elif self.score is not None:
@@ -1441,6 +1436,53 @@ class Projeto:
                 self._set_lyrics_text(text)
                 self.lyric_saved_ms = self.lyric_offset_ms
         self.dirty = False
+
+    def _packaged_score(self, folder: str, man: dict, links_file: dict, manual: bool, progress) -> None:
+        """A partitura que está no pacote, com o que o manifesto diz dela."""
+        pts = (man.get("sincronia") or {}).get("pontos")
+        self.load_score(os.path.join(folder, man["partitura"]), progress, man.get("nota"))
+        if pts:
+            self.auto = TimeMap(pts)
+            self.result = None
+        for i in self.links if manual else links_file:   # sem `partes`: completa o palpite
+            if i in self.links:
+                self.links[i] = links_file.get(i)
+        n = len(self.score.voices)
+        self.transpose = int((man.get("sincronia") or {}).get("transpor", 0))
+        self.merges = [{"ids": [t - 1 for t in j["trilhas"]],
+                        "prefer": j["prioridade"] - 1 if j.get("prioridade") else None}
+                       for j in man.get("juncao") or [] if all(0 < t <= n for t in j.get("trilhas", []))]
+        self.tones = {t["trilha"] - 1: t.get("timbre", "") for t in man.get("timbre") or []
+                      if 0 < t.get("trilha", 0) <= n}
+        self._rebuild_score()
+        self.links_manual = manual
+        self.links_saved = dict(self.links)
+
+    def reload_score(self, progress=lambda m: None) -> None:
+        """Relê só a partitura do pacote (o editor de notas a trocou); as faixas continuam abertas."""
+        from .importers.stems import divisions
+        folder = self.stems_path
+        if not os.path.isdir(folder):
+            folder = tempfile.mkdtemp(prefix="openjam-partitura-")
+            with zipfile.ZipFile(self.stems_path) as z:
+                for info in z.infolist():
+                    name = os.path.basename(info.filename)
+                    if name.lower().endswith((*SCORE_EXTS, ".toml")):
+                        with open(os.path.join(folder, name), "wb") as f:
+                            f.write(z.read(info))
+        _, man = read_manifest(folder)
+        links: dict = {}
+        for d in divisions(man):
+            links.update({t - 1: d["origem"] for t in d["ligadas"]})
+        parts = {f for d in divisions(man) for f in d["arquivos"]}
+        for fx in man.get("faixa") or []:
+            f = os.path.basename(fx["arquivo"])
+            for p in fx.get("partes") or [fx.get("parte")]:
+                if f not in parts and isinstance(p, int) and p > 0:
+                    had = linked_files(links.get(p - 1))
+                    links[p - 1] = f if not had else had if f in had else had + (f,)
+        self._packaged_score(folder, man, links, True, progress)
+        self.history, self.dirty = [], False
 
     def load_score(self, path: str, progress=lambda m: None, edits=None) -> None:
         progress(tt("Lendo a partitura…"))

@@ -542,28 +542,48 @@ def test_corrigir_notas_da_partitura():
     assert len(P2.note_edits) == 3 and len(P2.score.voices[0].notes) == len(g) - 1
 
 
-def test_janela_editar_nota():
+def test_editar_notas_no_editor_e_voltar(monkeypatch):
+    """O botão grava, abre a mesma música no editor e, na volta, relê só a partitura."""
     import sincronizar as T
+    from openjam import partitura as Pt, ui
     song, zp, lrc = _pacote()
-    tool = T.Tool([zp, GP], headless=True, audio=False)
+    tool = T.Tool([zp, GP], headless=True, audio=False, size=(1280, 720), embedded=True)
     tool.wait()
-    n0 = tool.P.score.voices[tool.voice].notes[8]
-    a = float(tool.P.timemap(n0.start))
-    tool.view_t0 = a - 2
-    tool.set_mode("trechos")
+    tool.pick_voice(1)
+    tool.engine.seek(12.0)
     tool.draw()
-    rect, n = next((r, n) for r, n in tool._note_rects if n._orig == n0._orig)
-    x, y = rect.x + 4, rect.centery
-    tool.mouse_down((x, y), 1)                                   # clique: seleciona
-    tool.mouse_up((x, y))
-    assert tool.sel == n0._orig and not tool.P.note_edits
-    tool.mouse_down((x, y), 1)                                   # arrasta: move
-    tool.mouse_move((x + 0.1 * tool.pps, y))
-    tool.mouse_up((x + 0.1 * tool.pps, y))
-    novo = next(x for x in tool.P.score.voices[tool.voice].notes if x._orig == n0._orig)
-    assert abs(float(tool.P.timemap(novo.start)) - (a + 0.1)) < 0.01
-    tool.key(tool.pg.K_DELETE, 0)                                # DEL apaga
-    assert tool.P.note_edits[n0._orig] == {"apagar": True}
-    tool.key(tool.pg.K_z, tool.pg.KMOD_CTRL)
-    assert "apagar" not in tool.P.note_edits[n0._orig]
-    tool.draw()
+    assert tool.P.dirty and any(w == "editar_notas" for _r, w in tool.hits.items)
+    antes = [float(tool.P.timemap(n.start)) for n in tool.P.score.voices[1].notes]
+    audio, links = tool.P.audio, dict(tool.P.links)
+    seen = {}
+
+    def usar(screen, ed, fps=30):
+        ed.wait()
+        seen.update(cur=ed.cur, at=ed.score.seconds(ed.cursor))
+        Pt.retune(ed.track, Pt.BASS5_STD)
+        ed.remember()
+        ed.save()
+        ed.wait()
+        ed.close()
+        return "voltar"
+    monkeypatch.setattr(ui, "run_screen", usar)
+    tool.press("editar_notas")
+    tool.wait()
+    assert tool._edit and not tool.P.dirty                       # gravou antes de abrir
+    tool._open_editor()
+    tool.wait()
+    P = tool.P
+    assert seen["cur"] == 1 and 0 < float(P.timemap(seen["at"])) <= 12.0
+    assert tool.running and tool.voice == 1 and abs(tool.engine.now() - 12.0) < 0.01
+    assert P.score.voices[1].tuning == Pt.BASS5_STD and P.audio is audio and P.links == links and not P.dirty
+    assert np.allclose([float(P.timemap(n.start)) for n in P.score.voices[1].notes], antes, atol=2e-3)
+    P.join([0, 1], None)                                         # e continua dando para mexer e gravar
+    tool.save()
+    tool.wait()
+    P2 = S.Projeto()
+    P2.add(zp)
+    assert P2.score.voices[1].tuning == Pt.BASS5_STD and P2.merges and P2.links == links
+
+    monkeypatch.setattr(ui, "run_screen", lambda s, ed, fps=30: (ed.wait(), "quit")[1])
+    tool._open_editor()
+    assert tool.closed and not tool.running

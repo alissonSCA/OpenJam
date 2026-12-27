@@ -9,7 +9,7 @@ MuseScore) e uma letra .lrc — e grava tudo junto, pronto para o OpenJam.
 Na janela, três modos (botões no alto da linha do tempo):
   MOVER TUDO       arraste a partitura (ou a letra) inteira até o lugar; ou pare a música onde
                    a 1ª nota soa e clique em "Começa aqui"
-  AJUSTAR TRECHOS  arraste a linha amarela de um compasso, uma linha da letra ou uma nota
+  AJUSTAR TRECHOS  arraste a linha amarela de um compasso, ou uma linha da letra
   DIVIDIR FAIXA    reparte qualquer faixa entre 2 a 4 alunos
 À esquerda, as trilhas da partitura: clique para ver e editar; o botão embaixo de cada uma diz
 que faixa da gravação ela é ("isto é a voz"). F1 mostra todos os atalhos.
@@ -87,7 +87,6 @@ SHORTCUT_KEYS = TList([
     "[ ]",
     ", .",
     "botão direito no compasso",
-    "DEL",
     "borda direita",
     "1 2 3 4 · T · 0",
     "SHIFT + clique na parte",
@@ -106,8 +105,7 @@ SHORTCUTS = TList([
     "partitura 10 ms para cada lado (SHIFT: 100 ms)",
     "letra 50 ms para cada lado (SHIFT: 500 ms)",
     "soltar o compasso preso",
-    "apagar a nota selecionada",
-    "mudar onde a nota ou a linha da letra acaba",
+    "mudar onde a linha da letra acaba",
     "dividir: parte 1 a 4 · todos · apagar",
     "dividir: juntar partes no mesmo trecho",
     "som das notas · só esta faixa · metrônomo",
@@ -202,8 +200,7 @@ class Tool:
         self.help_on = False
         self.scroll = 0             # lista de trilhas
         self.paint_preview = None
-        self.sel = None             # nota selecionada (identidade no arquivo)
-        self._note_rects: list = [] # (retângulo, nota) desenhados na faixa da partitura
+        self._edit = False          # abrir o editor de notas assim que der
         self.msg, self.msg_col, self.msg_until = (
             tt("Arraste para cá o zip (ou a pasta) das faixas, a partitura e a letra."), TEXT, 0.0)
         self.busy: str | None = None
@@ -379,7 +376,7 @@ class Tool:
 
     def pick_voice(self, i: int):
         """Escolhe a trilha que se vê e edita (e a faixa ligada a ela)."""
-        self.voice, self.sel, self.picked = i, None, None
+        self.voice, self.picked = i, None
         self._ref_for_voice()
         self.map_changed()
 
@@ -672,14 +669,13 @@ class Tool:
         s, P = self.screen, self.P
         n = len(P.pins)
         x = self._row(x, y, ([(tt("Soltar os compassos ({0})", n), "soltar")] if n else []) +
-                      ([(tt("Apagar a nota"), "apagar_nota")] if self.sel is not None else []) +
                       [it for k in range(len(P.cuts()) if P.score else 0) if self._near_cut(k)
                        for it in ((tt("◂ corte 1 compasso antes"), ("corte", (k, -1))),
                                   (tt("corte 1 compasso depois ▸"), ("corte", (k, 1))))] +
                       ([(tt("Tirar {0} linhas espremidas da letra", len(P.crushed_lines())), "espremidas")]
                        if P.crushed_lines() else []))
-        ui.text(s, tt("Letra: arrastar uma linha leva junto as seguintes. Notas: arraste; a borda direita muda o "
-                      "tamanho."), (x + 4, y + 7), 13, MUTED, width=self.W - 24 - x)
+        ui.text(s, tt("Letra: arrastar uma linha leva junto as seguintes; a borda direita muda onde ela "
+                      "acaba."), (x + 4, y + 7), 13, MUTED, width=self.W - 24 - x)
 
     def _near_cut(self, k: int) -> bool:
         """O corte `k` está à vista? (Com vários, só os botões do que se vê.)"""
@@ -716,6 +712,9 @@ class Tool:
     def _draw_tracks(self):
         pg, s, P = self.pg, self.screen, self.P
         box = pg.Rect(20, 122, self.X0 - 34, self.H - 122 - 40)
+        if P.score and P.stems and self.embedded:
+            box.height -= 36
+            ui.button(s, self.hits, (20, self.H - 70, box.width, 30), tt("Editar notas"), "editar_notas", size=13)
         if P.score and len(P.score.voices) > 1:
             box.height -= 36
             ui.button(s, self.hits, (20, box.bottom + 6, box.width, 30), tt("Juntar trilhas…"), "juntar", size=13)
@@ -953,7 +952,6 @@ class Tool:
         span = max(12, hi - lo)
         t0, t1 = self.view_t0 - 1, self.t_of(r.right) + 1
         notes = [n for n in v.notes if tm.has_place(n.start)]
-        self._note_rects = []
         two = len({n.tone for n in notes if n.tone}) > 1
         if notes:
             st = np.asarray(tm(np.array([n.start for n in notes])))
@@ -967,12 +965,9 @@ class Tool:
                 if x1c <= x0c:
                     continue
                 rect = pg.Rect(x0c, y - 4, x1c - x0c, 7)
-                self._note_rects.append((rect, n))
                 col = TONE_COL.get(n.tone, NOTE) if two else NOTE
                 pg.draw.rect(s, col if n.scored else tuple(int(c * 0.6) for c in col), rect, border_radius=3)
-                if getattr(n, "_orig", None) == self.sel and self.sel is not None:
-                    pg.draw.rect(s, (255, 255, 255), rect.inflate(4, 4), 2, border_radius=4)
-                elif getattr(n, "_orig", None) in P.note_edits:   # nota corrigida
+                if getattr(n, "_orig", None) in P.note_edits:   # nota corrigida
                     pg.draw.rect(s, JAM, rect.inflate(2, 2), 1, border_radius=4)
                 if r.left <= x0 <= r.right:
                     pg.draw.line(s, (255, 255, 255), (x0, y - 6), (x0, y + 5), 2)
@@ -1174,14 +1169,6 @@ class Tool:
                 self.map_changed(); self.notify(tt("Desfeito"), MUTED, 2)
         elif k == pg.K_o and ctrl:
             self.browse("faixas")
-        elif k in (pg.K_DELETE, pg.K_BACKSPACE) and self.sel is not None and P.score:
-            n = next((n for n in P.shown(self.voice).notes
-                      if getattr(n, "_orig", None) == self.sel), None)
-            if n is not None:
-                P.edit_note(n, delete=True)
-                self.sel = None
-                self.map_changed()
-                self.notify(tt("Nota apagada (Ctrl+Z desfaz)"), MUTED, 3)
         elif k == pg.K_SPACE:
             if self.engine.running:
                 self.engine.pause()
@@ -1248,7 +1235,7 @@ class Tool:
         keys = {"voltar": (pg.K_ESCAPE, 0), "gravar": (pg.K_s, pg.KMOD_CTRL), "ouvir": (pg.K_SPACE, 0),
                 "desfazer": (pg.K_z, pg.KMOD_CTRL), "tudo": (pg.K_z, 0), "zoom+": (pg.K_PLUS, 0),
                 "zoom-": (pg.K_MINUS, 0), "clique": (pg.K_m, 0), "so": (pg.K_r, 0), "guia": (pg.K_g, 0),
-                "auto": (pg.K_a, 0), "apagar_nota": (pg.K_DELETE, 0)}
+                "auto": (pg.K_a, 0)}
         kind, v = what if isinstance(what, tuple) else (what, None)
         if kind in keys:
             self.key(*keys[kind])
@@ -1305,6 +1292,8 @@ class Tool:
             P.join(J["ids"], J["prefer"])
             self.pick_voice(min(J["ids"]))
             self.notify(tt("Trilhas juntadas em “{0}”. As cores mostram o timbre.", tt(P.shown(self.voice).name)), GOOD, 6)
+        elif kind == "editar_notas":
+            self.edit_notes()
         elif kind == "separar":
             self.joining = None
             P.separate(v)
@@ -1425,14 +1414,49 @@ class Tool:
             self._summary(rep)
         self.run_bg(job, done)
 
-    def save(self):
+    def edit_notes(self):
+        """Abre a mesma música em Editar partitura. O editor lê o pacote, então grava antes."""
+        def go():
+            self._edit = True
+        if self.P.dirty:
+            self.save(go)
+        else:
+            go()
+
+    def _open_editor(self):
+        from .score_editor import ScoreEditor
+        self._edit = False
+        self.engine.pause()
+        tm = self.P.timemap
+        ed = ScoreEditor(path=self.P.stems_path, track=self.voice,
+                         at=float(tm.inverse(self.engine.now())) if tm is not None else 0.0)
+        self.back_from_editor(ed, ui.run_screen(self.screen, ed, fps=60))
+
+    def back_from_editor(self, ed, got):
+        """De volta ao mesmo lugar; se o editor gravou, a partitura é relida (as faixas não)."""
+        self.pg.display.set_caption(tt("OpenJam — sincronizar faixas, partitura e letra"))
+        if got == "quit":
+            self.closed, self.running = True, False
+        elif ed.saved:
+            def done(_):
+                self.guide_key, self.menu, self.joining = None, None, None
+                i = ed.track.src if ed.track is not None and ed.track.src is not None else self.voice
+                self.pick_voice(self.P.group_of(min(i, len(self.P.score.voices) - 1))[0])
+                self.notify(tt("Notas atualizadas. O encaixe com a gravação continua o mesmo."), GOOD, 6)
+            self.run_bg(lambda: self.P.reload_score(self.progress), done)
+
+    def save(self, then=None):
         P = self.P
         if not P.stems:
             self.notify(tt("Arraste primeiro as faixas."), WARN); return
         self.engine.pause()
-        self.run_bg(lambda: (self.progress(tt("Gravando…")), P.save(self.progress))[1],
-                    lambda done: self.notify(tt("Salvo: ") + "; ".join(done or [tt("nada a gravar")])
-                                             + tt(". Pode abrir a música no OpenJam."), GOOD, 12))
+
+        def finish(done):
+            self.notify(tt("Salvo: ") + "; ".join(done or [tt("nada a gravar")])
+                        + tt(". Pode abrir a música no OpenJam."), GOOD, 12)
+            if then is not None:
+                then()
+        self.run_bg(lambda: (self.progress(tt("Gravando…")), P.save(self.progress))[1], finish)
 
     def browse(self, slot: str):
         exts = {"faixas": (".zip",), "partitura": S.SCORE_EXTS, "letra": S.LYRIC_EXTS}[slot]
@@ -1476,17 +1500,6 @@ class Tool:
                 self.P._remember()
                 self.drag = ("all", ([list(p) for p in self.P.pins], self.P.lyric_offset_ms, what), x, False)
                 return
-        if self.mode != "tudo" and L["Partitura"].collidepoint(pos) and button == 1:
-            hit = self._hit_note(pos)
-            if hit is not None:
-                n, edge = hit
-                self.sel = n._orig
-                tm = self.P.timemap
-                self.P._remember()
-                self.drag = ("nend" if edge else "nmove",
-                             (n, float(tm(n.start)), n.end - n.start), x, False)
-                return
-            self.sel = None
         if self.mode != "tudo" and L["régua"].top <= y <= L["Gravação"].bottom:
             sc = self._hit_bar(x)
             if sc is not None:
@@ -1528,14 +1541,6 @@ class Tool:
         what = next((w for lane, w in (("Partitura", "partitura"), ("Letra", "letra"))
                      if L[lane].collidepoint(pos) and w in ids), None)
         return "ambas" if what and self.what == "ambas" and "ambas" in ids else what
-
-    def _hit_note(self, pos):
-        """(nota, na borda direita?) sob o mouse na faixa da partitura."""
-        x, y = pos
-        for rect, n in reversed(self._note_rects):
-            if rect.inflate(2, 8).collidepoint(pos):
-                return n, rect.right - x <= 5 and rect.width >= 10
-        return None
 
     def _hit_end(self, x: float):
         """Linha cuja borda direita está sob o x (± 6 px)."""
@@ -1580,14 +1585,6 @@ class Tool:
             self.paint_preview = (self._snap(ref), self._snap(self.t_of(x)))
         elif kind == "end":
             self.P.set_line_end(ref, self.t_of(x))
-        elif kind in ("nmove", "nend"):     # só na tela; grava a correção ao soltar
-            n, a0, dur = ref
-            tm = self.P.timemap
-            if kind == "nmove":
-                n.start = float(tm.inverse(a0 + (x - x0) / self.pps))
-                n.end = n.start + dur
-            else:
-                n.end = max(n.start + 0.02, float(tm.inverse(self.t_of(x))))
         elif kind == "line":
             k, base = ref
             dt = round((x - x0) / self.pps * 100) / 100
@@ -1621,22 +1618,6 @@ class Tool:
             if not moved:                     # só um clique: vai para esse ponto
                 self.P.history.pop()
                 self.seek(self.t_of(pos[0]))
-            return
-        if kind in ("nmove", "nend"):
-            n, a0, dur = ref
-            if not moved:
-                self.P.history.pop()          # só selecionou
-                self.notify(tt("Nota selecionada: arraste para mover, a borda direita muda o "
-                               "tamanho, DEL apaga"), MUTED, 4)
-                return
-            if kind == "nmove":
-                self.P.edit_note(n, start=n.start, remember=False)
-                dt = float(self.P.timemap(n.start)) - a0
-                self.notify(tt("Nota {0:.0f} ms mais {1} (Ctrl+Z desfaz)", abs(dt) * 1000, tt("tarde") if dt > 0 else tt("cedo")), MUTED, 3)
-            else:
-                self.P.edit_note(n, end=n.end, remember=False)
-                self.notify(tt("Tamanho da nota mudado (Ctrl+Z desfaz)"), MUTED, 3)
-            self.map_changed()
             return
         if kind == "end":
             if moved:
@@ -1733,6 +1714,8 @@ class Tool:
         while self.running:
             self.frame()
             self.pg.display.flip()
+            if self._edit and not self.busy:
+                self._open_editor()
             clock.tick(60)
         self.engine.close()
         if not self.embedded:

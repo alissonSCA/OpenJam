@@ -6,7 +6,7 @@ tiver várias <voice> (ex.: Soprano e Contralto na mesma pauta), cada uma
 vira uma Voice separada. Acordes: fica a nota mais aguda da voz.
 Parte com TABLATURA (Songsterr, Guitar Pro e MuseScore exportam assim) vira guitarra ou baixo,
 com a corda e a casa de cada nota e os acordes inteiros; a pauta que repete as mesmas notas é
-ignorada. Bateria vira a voz "bateria" (no fim da lista). O timbre (guitarra limpa ou com
+ignorada. Parte de teclado (piano, órgão…) vem com os acordes e as mãos. Bateria vira a voz "bateria" (no fim da lista). O timbre (guitarra limpa ou com
 distorção) vem do instrumento de cada nota.
 Suporta ligaduras de prolongamento (tie), <backup>/<forward>, mudanças de
 andamento (<sound tempo>) e letras (<lyric>).
@@ -73,6 +73,7 @@ class _Part:
     tab: bool = False
     tones: dict = field(default_factory=dict)   # id do instrumento → timbre
     drums: dict = field(default_factory=dict)   # id do instrumento → nota General MIDI
+    strings: dict = field(default_factory=dict) # corda (1 = a mais aguda) → nota solta escrita no arquivo
 
 
 def _read_part(sp: ET.Element, part: ET.Element) -> _Part:
@@ -99,8 +100,36 @@ def _read_part(sp: ET.Element, part: ET.Element) -> _Part:
         low = " ".join([name, *names.values()]).lower()
         bass = "bass" in low or "baixo" in low or any(33 <= v <= 40 for v in progs.values())
         p.kind = "baixo" if bass and max(strings, default=6) <= 6 else "guitarra"
+        sounds = {i.findtext("instrument-sound") or "" for i in sp.findall("score-instrument")}
+        if sounds and all(x.startswith("pluck.guitar") for x in sounds):      # diz com todas as letras
+            p.kind = "guitarra"
+        p.strings = _staff_tuning(part)
+    elif _is_keyboard(sp, name, names.values()):
+        p.kind = "teclado"
     p.tones = {i: tone_of(n, progs.get(i)) for i, n in names.items()} if p.kind == "guitarra" else {}
     return p
+
+
+def _is_keyboard(sp: ET.Element, name: str, names) -> bool:
+    if re.search(r"voc|voice|voz|sopran|alto|tenor|bar[ií]ton|coro|choir", name.lower()):
+        return False
+    low = " ".join([name, *names]).lower()
+    return bool(re.search(r"\bpiano|teclad|keyboard|\bkeys\b|[oó]rg[aã]o\b|\borgan\b|\bsynth", low)) or any(
+        (i.findtext("instrument-sound") or "").startswith("keyboard.") for i in sp.findall("score-instrument"))
+
+
+def _staff_tuning(part: ET.Element) -> dict:
+    """{corda: nota solta} da afinação escrita na pauta de tablatura (linha 1 = a mais grave)."""
+    for sd in part.iter("staff-details"):
+        rows = sd.findall("staff-tuning")
+        try:
+            got = {int(r.get("line")): STEP[r.findtext("tuning-step")] + int(float(r.findtext("tuning-alter") or 0)) +
+                   12 * (int(r.findtext("tuning-octave")) + 1) for r in rows}
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(got) >= 4:
+            return {len(got) + 1 - line: m for line, m in got.items()}
+    return {}
 
 
 class _TempoMap:
@@ -141,6 +170,7 @@ def load_musicxml(path: str) -> Song:
     tempo = _TempoMap()
     # (part_id, voice) -> lista de [start_q, end_q, midi, lyric]
     raw: dict[tuple[str, str], list[list]] = {}
+    keys: dict[str, list[Note]] = {}          # teclado: notas ainda em semínimas
 
     # compassos da 1ª parte (todas compartilham os compassos): (início_q, fim_q, tempos, unidade)
     bars: list[tuple[float, float, int, int]] = []
@@ -148,7 +178,6 @@ def load_musicxml(path: str) -> Song:
     for pi, part in enumerate(root.findall("part")):
         pid = part.get("id")
         info = parts.get(pid) or _Part(pid or "")
-        hammer: dict = {}
         divisions = 1.0
         meter = (4, 4)
         pos = 0.0  # em semínimas
@@ -192,8 +221,11 @@ def load_musicxml(path: str) -> Song:
                     start = last_note_start if is_chord else pos
                     voice_id = el.findtext("voice") or "1"
                     p = el.find("pitch")
-                    if info.kind:
-                        ev = _tab_note(el, info, start, dur, tabs.setdefault(pid, []), hammer)
+                    if info.kind == "teclado":
+                        if p is not None:
+                            _key_note(el, start, dur, keys.setdefault(pid, []))
+                    elif info.kind:
+                        ev = _tab_note(el, info, start, dur, tabs.setdefault(pid, []))
                         if ev is not None:
                             tabs[pid].append(ev)
                     elif p is not None:
@@ -222,9 +254,11 @@ def load_musicxml(path: str) -> Song:
                 bars.append((measure_start, pos, *meter))
 
     song = Song(title=title, artist=artist)
+    song._grid = (list(tempo.changes), bars)   # type: ignore[attr-defined]   (para o editor)
     voices_per_part: dict[str, int] = {}
     for (pid, _vid) in raw:
         voices_per_part[pid] = voices_per_part.get(pid, 0) + 1
+    done: dict[str, list[Voice]] = {}
     for (pid, vid), notes in raw.items():
         if not notes:
             continue
@@ -235,14 +269,19 @@ def load_musicxml(path: str) -> Song:
                                     for s, e, m, l in notes])
         v.sort()
         song.voices.append(v)
-    order = list(parts)
-    done = {v.name: v for v in song.voices}
+        done.setdefault(pid, []).append(v)
     voices = []
-    for pid in order:                         # na ordem da partitura; a bateria no fim
+    for pid in parts:                         # na ordem da partitura; a bateria no fim
         if pid in tabs:
             voices.append(_tab_voice(parts[pid], tabs[pid], tempo))
-        voices += [v for n, v in done.items() if n == parts[pid].name or n.startswith(parts[pid].name + " (voz ")]
-    if tabs:
+        if pid in keys:
+            v = Voice(parts[pid].name, keys[pid], instrument="teclado")
+            for n in v.notes:
+                n.start, n.end = tempo.seconds(n.start), tempo.seconds(n.end)
+            v.sort()
+            voices.append(v)
+        voices += done.get(pid, [])
+    if tabs or keys:
         song.voices = [v for v in voices if v.notes]
         song.voices.sort(key=lambda v: v.instrument == "bateria")
     song.beats = _beat_grid(bars, tempo)
@@ -254,7 +293,20 @@ def load_musicxml(path: str) -> Song:
     return song
 
 
-def _tab_note(el, info: _Part, start: float, dur: float, notes: list, hammer: dict) -> dict | None:
+def _key_note(el, q: float, dur: float, notes: list) -> None:
+    """Uma nota de teclado (acordes inteiros; a pauta de baixo é a mão esquerda)."""
+    p = el.find("pitch")
+    midi = STEP[p.findtext("step")] + float(p.findtext("alter") or 0) + 12 * (int(p.findtext("octave")) + 1)
+    if any(t.get("type") == "stop" for t in el.findall("tie")):
+        last = next((n for n in reversed(notes) if n.midi == midi and abs(n.end - q) < 1e-6), None)
+        if last is not None:
+            last.end = q + dur
+            return
+    hand = {"1": "D", "2": "E"}.get(el.findtext("staff") or "")
+    notes.append(Note(q, q + dur, midi, hand=hand))
+
+
+def _tab_note(el, info: _Part, start: float, dur: float, notes: list) -> dict | None:
     """Uma nota de tablatura (ou batida de bateria). None = pausa, cópia da pauta ou nota abafada."""
     inst = el.find("instrument")
     iid = inst.get("id") if inst is not None else None
@@ -276,22 +328,21 @@ def _tab_note(el, info: _Part, start: float, dur: float, notes: list, hammer: di
         if last is not None and abs(last["start"] + last["dur"] - start) < 1e-3:
             last["dur"] += dur
             return None
-    legato = hammer.pop(string, False)
-    for tag in ("hammer-on", "pull-off"):
-        for h in tech.findall(tag):
-            if h.get("type") == "start":
-                hammer[string] = True
-    for h in el.findall("notations/slide"):
-        if h.get("type") == "start" and h.get("line-type") != "dashed":
-            hammer[string] = True
-    if (el.findtext("notehead") or "") == "x":
-        return None
+    hammer = any(h.get("type") == "start" for tag in ("hammer-on", "pull-off") for h in tech.findall(tag)) or any(
+        h.get("type") == "start" and h.get("line-type") != "dashed" for h in el.findall("notations/slide"))
     bends = [float(b.findtext("bend-alter") or 0) for b in tech.findall("bend")]
     return {"start": start, "dur": dur, "midi": midi, "string": string, "fret": int(tech.findtext("fret")),
-            "legato": legato, "bend": max(bends, default=0.0), "tone": info.tones.get(iid, only)}
+            "hammer": hammer, "muted": (el.findtext("notehead") or "") == "x", "bend": max(bends, default=0.0), "tone": info.tones.get(iid, only)}
 
 
 def _tab_voice(info: _Part, evs: list[dict], tempo: "_TempoMap") -> Voice:
+    if info.kind != "bateria":                # hammer-on, pull-off ou slide: a PRÓXIMA nota da corda chega ligada
+        coming: dict = {}
+        for e in sorted(evs, key=lambda e: e["start"]):
+            e["legato"] = coming.pop(e["string"], False)
+            if e["hammer"]:
+                coming[e["string"]] = True
+        evs = [e for e in evs if not e["muted"]]
     notes = [Note(tempo.seconds(e["start"]), tempo.seconds(e["start"] + e["dur"]), e["midi"],
                   string=e.get("string"), fret=e.get("fret"), legato=e.get("legato", False),
                   bend=e.get("bend", 0.0), tone=e.get("tone", "")) for e in evs]
@@ -311,6 +362,8 @@ def _tab_voice(info: _Part, evs: list[dict], tempo: "_TempoMap") -> Voice:
         drop = Counter(got[s] - std[s] for s in got if s in std).most_common(1)
         tuning = tuple(sorted(got.get(s, m + (drop[0][0] if drop else 0)) for s, m in std.items())) \
             if set(got) <= set(std) else tuple(sorted(got.values()))
+        if info.strings and all(info.strings.get(s) == m for s, m in got.items()):
+            tuning = tuple(sorted(info.strings.values()))      # a escrita no arquivo, que bate com as notas
     v = Voice(info.name, notes, instrument=info.kind, tuning=tuning)
     v.sort()
     return v

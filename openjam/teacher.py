@@ -7,6 +7,7 @@ mesmos dados: só junta num lugar o que o professor usa.
   1 Preparar música   sync_tool.py          4 Minha turma          class_screen.py
   2 Criar atividade   activity_editor.py    5 Equipamento          mic_test.py e telas do menu
   3 Entregas          InboxScreen (aqui)    6 Ferramentas de aula  classroom.py
+  7 Editar partitura  score_editor.py
 
 O PIN (opcional) só evita que o aluno entre por curiosidade: os dados do OpenJam ficam abertos
 no computador, como os perfis, que não têm senha.
@@ -457,7 +458,7 @@ class GearScreen(ui.Screen):
 
 # --------------------------------------------------------- tela inicial
 CARD_COLORS = [(150, 120, 255), (250, 200, 70), (90, 210, 120), (120, 200, 255), (255, 150, 60),
-               (255, 110, 170)]
+               (255, 110, 170), (90, 220, 210)]
 
 
 def _icon(s, name: str, c, col):
@@ -490,6 +491,12 @@ def _icon(s, name: str, c, col):
         pygame.draw.arc(s, TEXT, (x - 17, y - 21, 34, 34), 3.24, 6.18, 3)
         line(s, TEXT, (x, y + 13), (x, y + 24), 3)
         line(s, TEXT, (x - 10, y + 25), (x + 10, y + 25), 3)
+    elif name == "partitura":                  # cordas com duas notas e um lápis
+        for i in range(4):
+            line(s, TEXT, (x - 26, y - 18 + 12 * i), (x + 26, y - 18 + 12 * i), 2)
+        circle(s, col, (x - 14, y + 6), 8)
+        circle(s, col, (x + 4, y - 6), 8)
+        pygame.draw.polygon(s, col, [(x + 12, y + 24), (x + 15, y + 13), (x + 30, y - 4), (x + 37, y + 3), (x + 22, y + 21)])
     else:                                      # metrônomo
         pygame.draw.polygon(s, col, [(x - 11, y - 26), (x + 11, y - 26), (x + 22, y + 25), (x - 22, y + 25)], 4)
         line(s, TEXT, (x, y + 17), (x + 17, y - 21), 4)
@@ -522,6 +529,8 @@ class TeacherHome(ui.Screen):
              tt("1 aluno") if n == 1 else tt("{0} alunos", n)),
             ("equipamento", tt("Equipamento"), tt("Entrada, latência, MIDI e teste do microfone."), ""),
             ("aula", tt("Ferramentas de aula"), tt("Metrônomo, bases para tocar junto, treino de acordes e afinador."), ""),
+            ("partitura", tt("Editar partitura"),
+             tt("Escreva ou corrija as notas de cada instrumento e ajuste a afinação."), ""),
         ]
 
     def handle_event(self, ev):
@@ -534,12 +543,12 @@ class TeacherHome(ui.Screen):
             if k == pygame.K_F9:
                 self.set_lang(next_language())
             elif k in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_DOWN):
-                d = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1, pygame.K_UP: -3, pygame.K_DOWN: 3}[k]
-                if 0 <= self.sel + d < 6:
+                d = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1, pygame.K_UP: -4, pygame.K_DOWN: 4}[k]
+                if 0 <= self.sel + d < len(self.cards()):
                     self.sel += d
             elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 return self.cards()[self.sel][0]
-            elif pygame.K_1 <= k <= pygame.K_6:
+            elif pygame.K_1 <= k <= pygame.K_7:
                 return self.cards()[k - pygame.K_1][0]
         elif ev.type == getattr(pygame, "DROPFILE", -1):
             return ("arquivo", ev.file)
@@ -570,9 +579,9 @@ class TeacherHome(ui.Screen):
         ui.button(s, self.hits, (W - 40 - w, 30, w, 38), back, "voltar", kk)
         language_pills(s, self.hits, W - 60 - w, 34)
         ui.text(s, tt("O que vamos fazer hoje?"), (40, 106), 30, bold=True)
-        cw, ch, gap = (W - 80 - 2 * 22) / 3, 214, 22
+        cw, ch, gap = (W - 80 - 3 * 18) / 4, 214, 18
         for i, (act, title, why, state) in enumerate(self.cards()):
-            r = pygame.Rect(40 + (i % 3) * (cw + gap), 170 + (i // 3) * (ch + gap), cw, ch)
+            r = pygame.Rect(40 + (i % 4) * (cw + gap), 170 + (i // 4) * (ch + gap), cw, ch)
             on = i == self.sel
             if r.collidepoint(pygame.mouse.get_pos()):
                 on = True
@@ -584,12 +593,12 @@ class TeacherHome(ui.Screen):
             if state:
                 ui.text(s, state, (r.right - 22, r.top + 48), 15, CARD_COLORS[i], bold=True, align="right")
             ui.text(s, title, (r.left + 26, r.top + 106), 22, bold=True, width=r.width - 50)
-            ui.paragraph(s, why, (r.left + 26, r.top + 142), r.width - 52, 14, lines=3)
+            ui.paragraph(s, why, (r.left + 26, r.top + 142), r.width - 48, 14, lines=3)
             self.hits.add(r, act)
         lab = tt("PIN: ligado") if pin_set() else tt("Proteger com PIN")
         wp = ui.button_width(lab, size=13)
         ui.button(s, self.hits, (40, H - 48, wp, 30), lab, "pin", size=13)
-        ui.text(s, tt("1–6 abrir  ·  F11 tela cheia/janela") + (tt("  ·  ESC fechar") if self.direct else ""),
+        ui.text(s, tt("1–7 abrir  ·  F11 tela cheia/janela") + (tt("  ·  ESC fechar") if self.direct else ""),
                 (W - 40, H - 41), 13, MUTED, align="right")
         self.draw_message(s, H - 60)
 
@@ -637,6 +646,10 @@ def enter_teacher(screen, store: Store, actions: dict[str, Callable], direct: bo
                     home.notify(tt("PIN ligado: ele será pedido ao entrar no Modo Professor."), 5, ui.GREEN)
         elif got == "musica":
             end = _run_sync(screen)
+        elif got == "partitura":
+            from .score_editor import ScoreEditor
+            engine = actions.get("motor")
+            end = ui.run_screen(screen, ScoreEditor(engine() if engine else None), fps=60)
         elif got == "atividade":
             from .activity_editor import ActivityEditor
             end = ui.run_screen(screen, ActivityEditor(store))
