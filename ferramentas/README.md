@@ -42,7 +42,8 @@ python ferramentas/sincronizar.py musica.zip musica.gp5 letra.lrc --auto   # sem
 5. **Ajustar trechos** — quando só um pedaço escapa. Arraste a **linha amarela** do compasso, na onda, até
    o som certo. Clique antes nos compassos que já estão certos: ficam presos, e o que está fora deles não
    anda. Arrastar uma **linha da letra** leva junto as seguintes; a borda direita muda onde ela acaba.
-   **Notas**: arraste, mude o tamanho pela borda direita ou apague. O arquivo da partitura não é alterado.
+   Para corrigir **notas** ou a afinação, use **Editar notas** (no Modo Professor): abre a mesma música em
+   [Editar partitura](../docs/professor.md#editar-partitura) e volta para cá.
 6. **Dividir faixa** — reparte **qualquer** faixa entre 2 a 4 alunos. Escolha a trilha (ou uma faixa sem
    trilha) à esquerda e o número de partes. **Revezar por frase** e **A cada 4 compassos** dividem
    sozinhos; depois escolha uma parte e clique (ou arraste) na linha **DIVISÃO** para mudar um trecho.

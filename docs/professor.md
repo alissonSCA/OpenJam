@@ -31,10 +31,12 @@ atividade, um PDF ou uma partitura abrem no editor.
 
 - **Mover tudo:** arraste a partitura ou a letra inteira, ou pare a música na 1ª nota e clique em
   **Começa aqui**.
-- **Ajustar trechos:** arraste um compasso, uma linha da letra ou uma nota.
+- **Ajustar trechos:** arraste um compasso ou uma linha da letra.
 - **Dividir faixa:** reparte qualquer faixa entre 2 a 4 alunos, por frase, a cada 4 compassos ou à mão.
 - **Juntar trilhas…** (embaixo da lista): transforma a guitarra limpa e a distorcida numa trilha só, com o
   timbre de cada nota marcado na edição e no jogo.
+- **Editar notas** (embaixo da lista): grava e abre a mesma música em [Editar partitura](#editar-partitura). Ao
+  voltar, só a partitura é relida e o encaixe continua. Correções de notas de versões anteriores continuam valendo.
 
 Manual ilustrado em PDF: [português](preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) ·
 [English](preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
@@ -58,6 +60,9 @@ sincronia ficam), ou começa do zero. Cada instrumento aparece como o aluno o v�
   cordas. *O som fica igual* refaz as casas, e a tela diz antes quantas notas não cabem e mudam de oitava;
   *as casas ficam iguais* muda o som.
 - **Mudar o tom ou a oitava** (teclado e voz) e **Trocar o instrumento** (ex.: guitarra → teclado).
+
+O editor mostra as trilhas como estão na partitura, mesmo as que foram juntadas ou divididas em Preparar música;
+no jogo elas aparecem juntadas ou divididas.
 
 Grava em MusicXML, que o MuseScore também abre. Uma música nova vai para a pasta do OpenJam e aparece no menu do
 aluno. No zip, a partitura de antes fica guardada como `partitura-original`. Notas abafadas e enfeites que o OpenJam

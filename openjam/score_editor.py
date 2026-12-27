@@ -71,16 +71,19 @@ def music_dir() -> str:
 
 
 class ScoreEditor(ui.Screen):
-    def __init__(self, engine: Optional[AudioEngine] = None, path: Optional[str] = None):
+    def __init__(self, engine: Optional[AudioEngine] = None, path: Optional[str] = None,
+                 track: int = 0, at: Optional[float] = None):
+        """`track` e `at` (segundos da partitura): onde abrir, quando se vem de Preparar música."""
         super().__init__()
         self.caption = tt("OpenJam — editar partitura")
         self.engine = engine or AudioEngine(SR)
         self.score: Optional[Score] = None
         self.busy = ""
         self._done = None
+        self.saved = False
         self._reset()
         if path:
-            self.open(path)
+            self.open(path, track, at)
 
     def _reset(self):
         self.cur = 0                       # trilha mostrada
@@ -107,14 +110,19 @@ class ScoreEditor(ui.Screen):
     def track(self) -> Optional[Track]:
         return self.score.tracks[self.cur] if self.score and self.score.tracks else None
 
-    def open(self, path: str):
+    def open(self, path: str, track: int = 0, at: Optional[float] = None):
         def job():
             return P.open_score(path)
 
         def done(sc):
             self._reset()
             self.score = sc
+            self.cur = max(0, min(track, len(sc.tracks) - 1))
             self._fit_range()
+            if at is not None:
+                self.cursor = sc.bars[sc.bar_at(int(sc.ticks(at)))][0]
+                self.view = self.cursor - TPQ // 2
+                return
             first = min((n.t for n in self.track.notes), default=0) if self.track else 0
             self.view = max(0, sc.bars[sc.bar_at(first)][0] - TPQ // 2)
             self.cursor = sc.bars[sc.bar_at(first)][0]
@@ -212,7 +220,7 @@ class ScoreEditor(ui.Screen):
                 raise
 
         def done(path):
-            self.dirty = False
+            self.dirty, self.saved = False, True
             self.notify(tt("Gravado em {0}", path), 6, ui.GREEN)
             if then is not None:
                 got = self._go(then)
