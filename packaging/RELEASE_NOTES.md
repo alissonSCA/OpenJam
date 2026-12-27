@@ -18,9 +18,17 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
+- **Tela nítida.** O OpenJam desenha na resolução do seu monitor: letras sem borrão e cantos suaves.
+- **Ao cantar, só a voz aparece.** As guitarras, o baixo e o teclado da partitura saem da tela (o som
+  continua). Corais e duetos mostram todas as vozes, como antes.
+- **Na guitarra, o baixo não aparece mais como uma trilha vazia.** Para tocá-lo, escolha Baixo no menu.
+- **Preparar música:** "Som das notas" toca a bateria com som de bateria.
+
+A 0.9.0 não teve instaladores; o que ela trouxe também está aqui:
+
 **Preparar música ficou mais simples** (Modo Professor). Manual ilustrado em PDF:
-[português](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) · [English](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
-[español](https://github.com/alissonSCA/OpenJam/blob/v0.9.0/docs/preparar-musicas/OpenJam-Preparar-canciones-es.pdf).
+[português](https://github.com/alissonSCA/OpenJam/blob/v0.9.1/docs/preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) · [English](https://github.com/alissonSCA/OpenJam/blob/v0.9.1/docs/preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
+[español](https://github.com/alissonSCA/OpenJam/blob/v0.9.1/docs/preparar-musicas/OpenJam-Preparar-canciones-es.pdf).
 
 - **Mover tudo de uma vez.** Arraste a partitura ou a letra inteira, ou pare na primeira nota e
   clique em **Começa aqui**.
@@ -36,4 +44,4 @@ O encaixe com tom diferente e cortes foi conferido com uma gravação real, sem 
 Ouça sempre antes de mandar para os alunos.
 
 **Professores:** músicas preparadas nesta versão podem aparecer diferentes nas anteriores (trilhas
-juntadas ou divididas, tom). Peça aos alunos que atualizem para a 0.9.0.
+juntadas ou divididas, tom). Peça aos alunos que atualizem para a 0.9.1.
