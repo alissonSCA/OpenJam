@@ -27,7 +27,7 @@ from .store import slug
 
 ROW_H, ROW_OPEN = 50, 98
 LIST = pygame.Rect(540, 168, W - 40 - 540, H - 168 - 96)
-KIND_COLORS = {"texto": (180, 184, 205), "video": (255, 90, 90), "pdf": (255, 150, 60),
+KIND_COLORS = {"texto": (180, 184, 205), "video": (255, 90, 90), "pdf": (255, 150, 60), "html": (120, 210, 120),
                "exercicio": (250, 200, 70), "musica": (150, 120, 255), "acordes": (90, 210, 170)}
 
 
@@ -104,12 +104,12 @@ class ActivityEditor(ui.Screen):
             self.open_zip(path)
             return
         ext = os.path.splitext(path)[1].lower()
-        kind = "pdf" if ext == ".pdf" else "musica"
-        if ext not in A.SCORE_EXT + A.AUDIO_EXT + (".pdf", ".zip") and not os.path.isdir(path):
+        kind = "pdf" if ext == ".pdf" else "html" if ext in (".html", ".htm") else "musica"
+        if ext not in A.SCORE_EXT + A.AUDIO_EXT + (".pdf", ".zip", ".html", ".htm") and not os.path.isdir(path):
             self.notify(tt("O OpenJam não abre arquivos {0}.", ext or "?"), 5, ui.AMBER)
             return
         name = os.path.basename(path.rstrip("/\\"))
-        sub = "material" if kind == "pdf" else "musicas"
+        sub = "musicas" if kind == "musica" else "material"
         rel = f"{sub}/{name}"
         dest = os.path.join(self.work, sub, name)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -197,7 +197,7 @@ class ActivityEditor(ui.Screen):
             parts += [A.INSTRUMENTS[d.instrument], d.goal_text, " ".join(label(c) for c in d.chords)]
         elif it["tipo"] == "video":
             parts.append(A._short_url(it.get("url", "")))
-        elif it["tipo"] == "pdf":
+        elif it["tipo"] in ("pdf", "html"):
             parts.append(os.path.basename(it.get("arquivo", "")))
         if it["tipo"] in ("exercicio", "musica"):
             parts.append(tt("meta {0}", it.get("meta", self.goal)))
@@ -355,8 +355,10 @@ class ActivityEditor(ui.Screen):
                 self.f1.limit, self.f2.limit = (600 if v == "texto" else 300), 80
                 self.focus = "f1" if v != "exercicio" else None
             else:
-                exts = (".pdf",) if v == "pdf" else A.SCORE_EXT + (".zip",) + A.AUDIO_EXT
-                path = ui.ask_file(self, tt("PDF") if v == "pdf" else tt("Música ou partitura"), exts)
+                label, exts = {"pdf": (tt("PDF"), (".pdf",)), "html": ("HTML", (".html", ".htm")),
+                               "musica": (tt("Música ou partitura"),
+                                          A.SCORE_EXT + (".zip",) + A.AUDIO_EXT)}[v]
+                path = ui.ask_file(self, label, exts)
                 if path:
                     self.add_path(path)
         elif what == "item":
@@ -482,9 +484,9 @@ class ActivityEditor(ui.Screen):
         x = LIST.left
         ui.text(s, tt("Adicionar ao roteiro"), (x, 112), 13, MUTED)
         bx = x
-        for v, name in (("exercicio", tt("Exercício")), ("acordes", tt("Acordes")), ("musica", tt("Música")), ("pdf", "PDF"),
+        for v, name in (("exercicio", tt("Exercício")), ("acordes", tt("Acordes")), ("musica", tt("Música")), ("pdf", "PDF"), ("html", "HTML"),
                         ("video", tt("Vídeo")), ("texto", tt("Texto"))):
-            w = ui.font(14, True).size("+  " + name)[0] + 30
+            w = ui.font(14, True).size("+  " + name)[0] + 24
             r = ui.button(s, self.hits, (bx, 131, w, 32), "+  " + name, ("novo", v), size=14)
             pygame.draw.rect(s, KIND_COLORS[v], (r.left + 10, r.bottom - 4, r.width - 20, 2))
             bx += w + 8

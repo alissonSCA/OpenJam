@@ -20,8 +20,8 @@ Teclas:
   F8           escolher a entrada de áudio (interface/microfone) e o canal
 
 Atividades (aba Estudar): aparecem no topo da lista. ENTER abre o roteiro da atividade:
-  ENTER        toca o exercício/música; abre o PDF/vídeo fora do programa (e marca visto)
-  ESPAÇO       marca/desmarca PDF ou vídeo como visto
+  ENTER        toca o exercício/música; abre PDF/vídeo/página fora do programa (e marca visto)
+  ESPAÇO       marca/desmarca PDF, vídeo ou página como visto
   E            gera a entrega (página HTML com os resultados) para mandar ao professor
   ESC / ⌫      volta para a lista
   DEL          (na lista) remove a atividade, depois de confirmar
@@ -1150,8 +1150,8 @@ class Menu:
         y += 8
         body: list[tuple[str, tuple]] = []
         if it.external:
-            what = tt("o vídeo no navegador") if it.kind == "video" else tt("o PDF no leitor do "
-                                                                         "sistema")
+            what = {"video": tt("o vídeo no navegador"), "html": tt("a página no navegador"),
+                    "pdf": tt("o PDF no leitor do sistema")}[it.kind]
             body.append((tt("ENTER abre {0}.", what), TEXT))
             body.append((tt("Depois de ver, ele fica marcado como visto (ESPAÇO desmarca)."), MUTED))
             if it.kind == "video":

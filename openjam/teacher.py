@@ -292,7 +292,7 @@ class InboxScreen(ui.Screen):
                 ok = it.get("concluido")
                 ui.text(s, "✔" if ok else "·", (x + 8, y), 15, ui.GREEN if ok else MUTED, bold=True,
                         align="center")
-                if it.get("tipo") in ("video", "pdf"):
+                if it.get("tipo") in ("video", "pdf", "html"):
                     res = tt("visto") if it.get("visto_em") else tt("não visto")
                 elif it.get("melhor_nota") is None:
                     res = tt("sem resultado")

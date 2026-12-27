@@ -5,6 +5,8 @@ O professor monta um ROTEIRO de itens, na ordem em que o aluno deve fazer:
   texto       uma instrução ("Aqueça 5 min antes")
   video       um link (YouTube ou outro) — abre no navegador, o aluno marca "visto"
   pdf         um PDF dentro do zip — abre no leitor do sistema, o aluno marca "visto"
+  html        uma página interativa (um .html só) dentro do zip — abre no navegador e
+              fica "vista"; o OpenJam não recebe nota dela
   exercicio   (a) um exercício do OpenJam (`id = "g-penta-la"`), com ajustes (bpm…), ou
               (b) um exercício NOVO descrito com os mesmos parâmetros dos do OpenJam
                   (guitarra: forma/notas, tônica, acordes, estilo, figura, grupos…;
@@ -14,9 +16,10 @@ O professor monta um ROTEIRO de itens, na ordem em que o aluno deve fazer:
   acordes     treino de acordes: acertar N acordes em até S segundos (ver drill.py)
 
 Exercícios e músicas ficam concluídos quando o aluno atinge a `meta` (nota) — contando só
-os resultados depois da importação. PDF e vídeo, quando o aluno marca "visto".
+os resultados depois da importação. PDF, vídeo e página, quando o aluno marca "visto".
 
-Segurança: o zip só tem DADOS (nunca código). Na importação: nada sai da pasta de destino
+Segurança: o OpenJam nunca executa nada do zip (o .html roda só no navegador do aluno,
+isolado como qualquer página). Na importação: nada sai da pasta de destino
 (sem "../" nem caminhos absolutos), só extensões conhecidas, no máximo 300 arquivos e
 500 MB, e links só http(s).
 
@@ -50,12 +53,12 @@ from .pitch import NOTE_NAMES_PT
 from .i18n import TDict, date_short, language, tt
 
 MANIFEST = "atividade.toml"
-KINDS = ("texto", "video", "pdf", "exercicio", "musica", "acordes")
+KINDS = ("texto", "video", "pdf", "html", "exercicio", "musica", "acordes")
 SCORE_EXT = (".txt", ".mid", ".midi", ".musicxml", ".xml", ".mxl", ".gp3", ".gp4", ".gp5",
              ".gpx", ".gp")
 AUDIO_EXT = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".opus")
 ALLOWED_EXT = SCORE_EXT + AUDIO_EXT + (".pdf", ".lrc", ".toml", ".png", ".jpg", ".jpeg",
-                                       ".md", ".zip")
+                                       ".md", ".zip", ".html", ".htm")
 MAX_FILES = 300
 MAX_BYTES = 500 * 1024 * 1024
 DEFAULT_META = 70
@@ -128,6 +131,8 @@ class Item:
             return os.path.basename(self.spec.get("arquivo", "PDF"))
         if self.kind == "video":
             return tt("Vídeo")
+        if self.kind == "html":
+            return os.path.basename(self.spec.get("arquivo", "HTML"))
         if self.kind == "acordes":
             return tt("Treino de acordes")
         return self.kind
@@ -140,6 +145,8 @@ class Item:
             return tt("abre no navegador · ") + _short_url(self.spec.get("url", ""))
         if self.kind == "pdf":
             return tt("abre no leitor de PDF")
+        if self.kind == "html":
+            return tt("abre no navegador")
         parts = [INSTRUMENTS.get(self.instrument, self.instrument)]
         if self.drill is not None:
             from .chords import label
@@ -153,12 +160,12 @@ class Item:
     @property
     def kind_label(self) -> str:
         return {"texto": tt("Texto"), "video": tt("Vídeo"), "pdf": "PDF", "exercicio": tt("Exercício"),
-                "musica": tt("Música"), "acordes": tt("Acordes")}[self.kind]
+                "html": tt("Interativo"), "musica": tt("Música"), "acordes": tt("Acordes")}[self.kind]
 
     @property
     def tag_color(self):
         return {"texto": (180, 184, 205), "video": (255, 90, 90), "pdf": (255, 150, 60),
-                "exercicio": (250, 200, 70), "musica": (150, 120, 255),
+                "html": (120, 210, 120), "exercicio": (250, 200, 70), "musica": (150, 120, 255),
                 "acordes": (90, 210, 170)}[self.kind]
 
     @property
@@ -180,7 +187,7 @@ class Item:
 
     @property
     def external(self) -> bool:
-        return self.kind in ("video", "pdf")
+        return self.kind in ("video", "pdf", "html")
 
     @property
     def instrument(self) -> str:
@@ -214,7 +221,7 @@ class Item:
 
     @property
     def target(self) -> str:
-        """O que abrir fora do programa (vídeo/PDF)."""
+        """O que abrir fora do programa (vídeo/PDF/página)."""
         return self.spec.get("url") if self.kind == "video" else (self.file or "")
 
     @property
@@ -672,7 +679,7 @@ def load(folder: str, imported: float = 0.0, check_files: bool = True) -> Activi
             errors.append(tt("{0}: formato inválido", where)); continue
         kind = str(sp.get("tipo", "")).lower().replace("ú", "u").replace("í", "i")
         kind = {"exercício": "exercicio", "música": "musica", "vídeo": "video",
-                "acorde": "acordes"}.get(kind, kind)
+                "acorde": "acordes", "página": "html", "pagina": "html"}.get(kind, kind)
         if kind not in KINDS:
             errors.append(tt("{0}: tipo deve ser {1}", where, ', '.join(KINDS))); continue
         sp = dict(sp); sp["tipo"] = kind
@@ -706,13 +713,15 @@ def _check_item(item: Item, where: str, check_files: bool) -> None:
         url = str(sp.get("url", ""))
         if not re.match(r"^https?://\S+$", url):
             raise ActivityError(tt("{0}: url deve começar com https://", where))
-    elif item.kind in ("pdf", "musica"):
+    elif item.kind in ("pdf", "html", "musica"):
         rel = sp.get("arquivo")
         if not rel:
             raise ActivityError(tt("{0}: falta o arquivo", where))
         _safe_rel(rel, where)
         if item.kind == "pdf" and not rel.lower().endswith(".pdf"):
             raise ActivityError(tt("{0}: arquivo deve ser .pdf", where))
+        if item.kind == "html" and not rel.lower().endswith((".html", ".htm")):
+            raise ActivityError(tt("{0}: arquivo deve ser .html", where))
         if item.kind == "musica" and not (rel.lower().endswith(SCORE_EXT + AUDIO_EXT + (".zip",))
                                           or os.path.isdir(item.file or "")):
             raise ActivityError(tt("{0}: {1} não é um formato de música que o OpenJam abre", where, rel))
@@ -1093,13 +1102,13 @@ def export_report(act: Optional[Activity], store, folder: Optional[str] = None) 
     day = data["gerado_em"][:10]
     path = os.path.join(folder, f"entrega-{slug(data['aluno'])}-{day}.html")
     esc = html.escape
-    kinds = {"texto": tt("Texto"), "video": tt("Vídeo"), "pdf": "PDF",
+    kinds = {"texto": tt("Texto"), "video": tt("Vídeo"), "pdf": "PDF", "html": tt("Interativo"),
              "exercicio": tt("Exercício"), "musica": tt("Música"), "acordes": tt("Acordes")}
     sections = []
     for a in data["atividades"]:
         rows = []
         for it in a["itens"]:
-            if it["tipo"] in ("video", "pdf"):
+            if it["tipo"] in ("video", "pdf", "html"):
                 res = tt("visto em {0}", esc(it['visto_em'])) if it["visto_em"] else tt("não visto")
                 extra = ""
             else:
@@ -1225,7 +1234,7 @@ def summarize_reports(folder: str, csv_path: Optional[str] = None) -> str:
                      f"(created {d['gerado_em']})")
         for it in d["itens"]:
             mark = "✔" if it["concluido"] else "·"
-            if it["tipo"] in ("video", "pdf"):
+            if it["tipo"] in ("video", "pdf", "html"):
                 res = f"seen {it['visto_em']}" if it["visto_em"] else "not seen"
             else:
                 res = (f"score {it['melhor_nota']} (goal {it['meta']}), "
@@ -1316,6 +1325,12 @@ url = "https://www.youtube.com/watch?v=XXXXXXXXXXX"
 # tipo = "pdf"
 # titulo = "Apostila — capítulo 2"
 # arquivo = "material/apostila.pdf"
+
+# Atividade interativa: um .html único (abre no navegador)
+# [[item]]
+# tipo = "html"
+# titulo = "Quiz de intervalos"
+# arquivo = "material/quiz.html"
 
 # Um exercício do OpenJam (lista: python -m openjam --exercicios), mais lento
 [[item]]

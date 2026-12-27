@@ -306,6 +306,29 @@ def test_zip_perigoso_e_rejeitado(st):
     assert not os.path.exists(os.path.join(act.folder, "virus.py"))
 
 
+def test_atividade_com_pagina_interativa(st):
+    st.use(st.create_profile("Ana").id)
+    item = '[[item]]\ntipo = "html"\narquivo = "material/quiz.html"\n'
+    src = _atividade(os.path.join(tempfile.mkdtemp(), "at"), "", item)
+    with pytest.raises(A.ActivityError, match="não encontrei"):
+        A.load(src)
+    with open(os.path.join(src, "material", "quiz.html"), "w", encoding="utf-8") as f:
+        f.write("<!DOCTYPE html><title>q</title>")
+    act = A.import_zip(_zip(src), st)
+    page = act.items[0]
+    assert page.external and not page.playable and page.title == "quiz.html"
+    assert page.target.endswith("quiz.html") and os.path.exists(page.target)
+    assert act.progress(st) == (0, 1)
+    st.set_seen(act.id, page.key)
+    assert act.progress(st) == (1, 1)
+    path = A.export_report(act, st, tempfile.mkdtemp())
+    assert A.read_report_file(path)["atividades"][0]["itens"][0]["tipo"] == "html"
+    bad = _atividade(os.path.join(tempfile.mkdtemp(), "at"), "",
+                     item.replace("quiz.html", "apostila.pdf"))
+    with pytest.raises(A.ActivityError, match="deve ser .html"):
+        A.load(bad)
+
+
 def test_importar_progresso_e_entrega(st):
     ana = st.use(st.create_profile("Ana").id)
     src = _atividade(os.path.join(tempfile.mkdtemp(), "Semana 3"))

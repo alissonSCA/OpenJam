@@ -73,7 +73,7 @@ fanfarra.
 
    | Tecla | Ação |
    |---|---|
-   | `ENTER` | exercício/música: toca. PDF: abre no leitor do sistema. Vídeo: abre no navegador. Os dois ficam marcados como vistos. |
+   | `ENTER` | exercício/música: toca. PDF: abre no leitor do sistema. Vídeo e página interativa: abrem no navegador. Ficam marcados como vistos. |
    | `ESPAÇO` | marca/desmarca o PDF ou vídeo como visto |
    | `E` | gera a **entrega** |
    | `ESC` | volta para a lista |
@@ -157,6 +157,20 @@ Os itens aparecem **na ordem do arquivo**. Campos que valem para todos os itens 
 | `meta` | nota (0–100) para concluir |
 | `exigencia` | `iniciante` / `intermediario` / `avancado` — fixa a régua da pontuação |
 | `instrumento` | `voz`, `guitarra`, `baixo`, `teclado` ou `bateria` (senão o da atividade) |
+
+### Atividade interativa (`html`)
+
+```toml
+[[item]]
+tipo = "html"
+titulo = "Quiz de intervalos"
+arquivo = "material/quiz.html"
+```
+
+Uma página (quiz, jogo, material com botões) que abre no navegador do aluno e conta como vista,
+como o PDF. O OpenJam não recebe nota dela. Use **um arquivo só**, com CSS, JavaScript e imagens
+dentro dele: os arquivos ao lado não entram no pacote. O
+[guia para IA](guia-atividades-para-ia.md) traz um modelo de quiz. Precisa do OpenJam 0.11.
 
 ### Exercício do OpenJam, com ajustes
 
@@ -257,7 +271,9 @@ MIDI, UltraStar sem mp3): a banda é sintetizada das notas. Se houver áudio gra
 
 ### O que o pacote pode ter
 
-Só dados: partituras, áudio, PDF, `.lrc`, imagens, `.md`. Na importação, o OpenJam:
+Partituras, áudio, PDF, `.lrc`, imagens, `.md` e páginas `.html`. O OpenJam não executa nada do
+pacote; o JavaScript de uma página roda só no navegador, e pode acessar a internet como qualquer
+site. **Importe apenas atividades de quem você conhece.** Na importação, o OpenJam:
 
 - recusa caminhos que saem da pasta (`../`, absolutos) e links simbólicos;
 - ignora outros arquivos (um `.py` no zip nunca é extraído nem executado);

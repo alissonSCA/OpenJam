@@ -18,22 +18,14 @@ no OpenJam → *Abrir*, e autorize o microfone.
 
 ## Nesta versão
 
-**Editar partitura** (Modo Professor, cartão 7): escreva ou corrija as notas de voz, guitarra, baixo, teclado e
-bateria, cada instrumento desenhado como o aluno o vê.
+**Atividades interativas:** a atividade aceita um item `html`, uma página (quiz, jogo, material com botões) que abre
+no navegador do aluno e conta como vista. No Modo Professor, use **+ HTML** ou arraste o arquivo para o editor.
 
-- **Abre** MusicXML, Guitar Pro, MIDI ou o zip de uma música, ou começa do zero. No zip, só a partitura muda: as
-  faixas e o encaixe com a gravação ficam, e a partitura antiga é guardada.
-- **Afinação** de guitarra e baixo (padrão, ½ tom abaixo, Drop D… ou corda por corda; baixo de 4 ou 5 cordas).
-  As casas são refeitas para a música soar igual, e a tela avisa quantas notas não cabem.
-- **Tom e oitava** para teclado e voz, e **troca de instrumento** (uma trilha de guitarra vira teclado).
+- A nota de um quiz não volta para o OpenJam: o item fica concluído quando o aluno abre a página.
+- **Alunos também precisam atualizar:** versões anteriores recusam uma atividade com página. Atividades sem página
+  continuam funcionando.
+- Uma página pode executar código no navegador. Importe apenas atividades de quem você conhece.
 
-**Preparar música:** o botão **Editar notas** abre a mesma música no editor e volta para onde você estava. Mover e
-apagar notas agora se faz lá; as correções já gravadas continuam valendo. Gravar em zips grandes ficou mais rápido.
-
-**MusicXML:** partes de teclado são reconhecidas, com acordes e mãos, e a afinação escrita no arquivo é respeitada.
-
-Notas abafadas e enfeites que o OpenJam não usa não passam para a partitura gravada no editor. Se for editar um
-`.musicxml` solto, guarde uma cópia do original.
-
-Manual de Preparar música: [português](https://github.com/alissonSCA/OpenJam/blob/v0.10.0/docs/preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) · [English](https://github.com/alissonSCA/OpenJam/blob/v0.10.0/docs/preparar-musicas/OpenJam-Preparing-songs-en.pdf) ·
-[español](https://github.com/alissonSCA/OpenJam/blob/v0.10.0/docs/preparar-musicas/OpenJam-Preparar-canciones-es.pdf).
+**Guia para gerar atividades com IA** reescrito: pedido em formulário, modelos para copiar, escalas de guitarra
+prontas em todos os tons e um modelo de quiz com som.
+[Abrir o guia](https://github.com/alissonSCA/OpenJam/blob/v0.11.0/docs/guia-atividades-para-ia.md).
