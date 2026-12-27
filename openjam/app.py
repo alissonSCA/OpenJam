@@ -208,8 +208,12 @@ class App(MidiViews):
             self.hidden = set(range(len(song.voices))) - drums_i if drums_i else set()
         else:
             self.hidden = drums_i
+        if instrument == "voz":
+            self.hidden = self.hidden | self._band_voices(song, voice)
         if voice in self.hidden or voice >= len(song.voices):
             voice = next((i for i in range(len(song.voices)) if i not in self.hidden), 0)
+        if second_input is not None and voice2 in self.hidden:
+            voice2 = next((i for i in range(len(song.voices)) if i not in self.hidden and i != voice), voice)
         if self.midi_mode:
             self.octave_free = False
         self.hand_only: Optional[str] = None   # teclado: "D" ou "E" (tecla H)
@@ -238,6 +242,11 @@ class App(MidiViews):
                     for n in v.notes:
                         n.string = n.fret = None
             self._assign_frets()
+            if instrument == "guitarra":
+                # baixo que não cabe no braço da guitarra apareceria vazio: some da lista
+                self.hidden = self.hidden | {
+                    i for i, v in enumerate(song.voices) if v.instrument == "baixo" and i != voice
+                    and sum(n.fret is None for n in v.notes) * 2 > len(v.notes)}
         self.transpose = 0
         self.frame = self.profile.frame if self.profile else 2048
         self.engine = engine or AudioEngine(sample_rate, "sounddevice" if sound else "null")
@@ -275,6 +284,21 @@ class App(MidiViews):
         self._update_range()
         self._refresh_guide()
         self._apply_mix()
+
+    @staticmethod
+    def _band_voices(song: Song, asked: int) -> set[int]:
+        """Ao cantar: as trilhas de guitarra, baixo e teclado, que somem da tela (o som continua).
+        Fica o que se canta: trilha de voz, com letra ou ligada a uma faixa de voz. Sem nada
+        disso, nenhuma some (canta-se a melodia do instrumento), nem a pedida com `--voz N`."""
+        linked = {i for st in song.stems if st.kind == "voz"
+                  for i in (st.voices or (st.voice_idx,)) if i is not None}
+        sung = {i for i, v in enumerate(song.voices)
+                if v.instrument == "voz" or i in linked or any(n.lyric for n in v.notes)}
+        if not sung:
+            return set()
+        return {i for i, v in enumerate(song.voices)
+                if v.instrument in ("guitarra", "baixo", "teclado") and i not in sung
+                and not (i == asked and asked > 0)}
 
     # ------------------------------------------------- atalhos para o cantor 1
     @property
@@ -535,6 +559,8 @@ class App(MidiViews):
 
     def set_voice(self, i: int, singer: int = 0):
         if i in self.hidden:
+            if self.instrument == "guitarra" and self.song.voices[i].instrument == "baixo":
+                self.notify(tt("Esta trilha é de baixo: volte ao menu e escolha Baixo"))
             return
         if 0 <= i < len(self.song.voices) and singer < len(self.singers):
             self.singers[singer].voice_idx = i

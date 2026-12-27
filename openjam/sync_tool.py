@@ -450,6 +450,7 @@ class Tool:
             return
         self.guide_key = key
         from .engine import Track
+        from openjam.drums import OPEN_HAT, lane_of, piece_sound
         from openjam.guitar import synth_pluck
         sr = S.SR
         n = int((self.engine.duration or 1) * sr)
@@ -457,10 +458,15 @@ class Tool:
         cache: dict = {}
         notes = [nt for nt in P.shown(self.voice).notes if tm.has_place(nt.start)]
         starts = np.asarray(tm(np.array([nt.start for nt in notes])))
+        drums = P.score.voices[self.voice].instrument == "bateria"
         for nt, t in zip(notes, starts):
-            m = int(round(nt.midi)) + P.transpose
+            m = int(round(nt.midi)) + (0 if drums else P.transpose)
             if m not in cache:
-                cache[m] = synth_pluck(m, 0.35, sr, amp=0.22, decay=0.4, click=0.3)
+                if drums:                      # na bateria o número é a peça, não uma altura
+                    lane = lane_of(m)
+                    cache[m] = 0.4 * piece_sound(lane, sr, m == OPEN_HAT) if lane else np.zeros(0, np.float32)
+                else:
+                    cache[m] = synth_pluck(m, 0.35, sr, amp=0.22, decay=0.4, click=0.3)
             x = cache[m]
             i = int(round(t * sr))
             if 0 <= i < n:
