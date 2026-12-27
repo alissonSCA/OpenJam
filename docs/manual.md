@@ -175,7 +175,7 @@ Para gerar o `atividade.toml` com uma IA (o professor descreve só a música), a
 | `ESPAÇO` | tocar / pausar |
 | `R` | recomeçar |
 | `← →` | voltar / avançar 5 s |
-| `1`…`9`, `TAB` | escolher qual voz você vai cantar (no dueto: o cantor 1) |
+| `1`…`9`, `TAB` | escolher qual voz você vai cantar (no dueto: o cantor 1). Ao cantar uma música com a banda na partitura, só as trilhas de voz aparecem |
 | `SHIFT`+`1`…`9` | (dueto) escolher a voz do cantor 2 |
 | `X` | (dueto) trocar as vozes entre os dois cantores |
 | `V` | volume da **sua** faixa (faixas separadas): mudo → 20% → 100% |
