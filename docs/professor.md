@@ -36,6 +36,9 @@ atividade, um PDF ou uma partitura abrem no editor.
   timbre de cada nota marcado na edição e no jogo.
 
 - **Tom e afinação…** (embaixo da lista): leva a gravação para o Lá 440 e para o tom que quiser, numa cópia.
+- **Limpar som**: quando sobra, por exemplo, guitarra na faixa da voz, escolha a faixa, arraste na onda e passe o
+  trecho para outra faixa (ou silencie). Os arquivos só mudam ao gravar, e os originais ficam guardados.
+- **Letra**: clique numa linha para editar o texto, apagá-la ou tirar a letra toda.
 - **Só tem o MP3?** Arraste-o no lugar das faixas: o OpenJam [separa](../ferramentas/README.md#separar-a-gravação-aqui-mesmo).
 
 Manual ilustrado em PDF: [português](preparar-musicas/OpenJam-Preparar-musicas-pt.pdf) ·

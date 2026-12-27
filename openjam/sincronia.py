@@ -29,6 +29,7 @@ faixa de voz (`lyrics_align`), procurando em ±60 s (vídeos costumam ter introd
 from __future__ import annotations
 
 import copy
+import hashlib
 import os
 import re
 import shutil
@@ -1301,6 +1302,48 @@ def split_stem(src: str, segs: list, dest_dir: str, base: str, n: int = 2, names
     return out
 
 
+# ------------------------------------------------------------------ limpar som
+def move_audio(src: np.ndarray, dst: Optional[np.ndarray], sr: int, a: float, b: float, src_at: float = 0.0,
+               dst_at: float = 0.0, gain: float = 1.0, fade: float = 0.015) -> tuple:
+    """Tira o trecho [a, b] (tempo da gravação) de `src` e, se houver `dst`, soma lá (`gain` acerta a
+    diferença de volume entre as faixas). `src`, `dst`: (n, canais). Devolve cópias (src, dst)."""
+    src = src.copy()
+    i = max(0, int(round((a - src_at) * sr)))
+    j = min(len(src), int(round((b - src_at) * sr)))
+    if j <= i:
+        return src, dst
+    k = min(int(fade * sr), (j - i) // 2)
+    w = np.ones(j - i, np.float32)
+    if k:                                                    # bordas suaves, sem estalos
+        w[:k] = np.linspace(0, 1, k, endpoint=False)
+        w[-k:] = w[:k][::-1]
+    piece = src[i:j] * w[:, None]
+    src[i:j] -= piece
+    if dst is None:
+        return src, None
+    at = i + int(round((src_at - dst_at) * sr))              # o mesmo instante, na outra faixa
+    if at < 0:
+        piece, at = piece[-at:], 0
+    out = np.zeros((max(len(dst), at + len(piece)), dst.shape[1]), np.float32)
+    out[:len(dst)] = dst
+    ch = piece if piece.shape[1] == dst.shape[1] else np.repeat(piece.mean(1, keepdims=True), dst.shape[1], 1)
+    out[at:at + len(ch)] += ch * gain
+    return src, out
+
+
+def _write_stem(path: str, x: np.ndarray, sr: int) -> None:
+    """Grava uma faixa no mesmo formato em que ela estava (pelo nome)."""
+    import soundfile as sf
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".ogg", ".oga"):
+        from .afinacao import write_ogg
+        write_ogg(path, x, sr)
+    elif ext == ".opus":
+        sf.write(path, x, sr, format="OGG", subtype="OPUS")
+    else:
+        sf.write(path, x, sr)
+
+
 # ------------------------------------------------------------------ projeto
 def classify(path: str) -> str:
     """O que é um arquivo arrastado: "faixas", "partitura", "letra" ou ""."""
@@ -1346,6 +1389,10 @@ class Projeto:
         self.line_shift: list[float] = []      # correção de cada linha (s; + = mais tarde)
         self.line_dur: list = []               # duração escolhida de cada linha (None = a do .lrc)
         self.lyrics_cut = False                # linhas foram tiradas: o .lrc é reescrito
+        self.lyrics_removed = False            # a letra toda foi tirada
+        # trechos limpos: [faixa de onde sai, faixa para onde vai (None = some), início, fim]
+        self.cleans: list = []
+        self.audio_orig: dict[str, np.ndarray] = {}
         # faixas divididas entre alunos: {arquivo: {"n": partes, "segs": [[início, fim, quem]]}},
         # no tempo da gravação (`quem`: ver paint_segments)
         self.splits: dict[str, dict] = {}
@@ -1410,6 +1457,7 @@ class Projeto:
         for i, st in enumerate(self.stems):
             progress(tt("Lendo {0} ({1}/{2})…", st.name, i + 1, len(self.stems)))
             self.audio[st.path] = load_mono(st.path)
+        self.audio_orig, self.cleans = dict(self.audio), []
         progress(tt("Lendo o pulso da gravação…"))
         self.beats = _beats_cached(self.stems)
         kinds = [stem_category(st) for st in self.stems]
@@ -1639,7 +1687,99 @@ class Projeto:
         self.lyrics_raw, _ = parse_lrc(self.lyrics_text)
         self.line_shift = [0.0] * len(self.lyrics_raw)
         self.line_dur = [None] * len(self.lyrics_raw)
-        self.lyrics_cut = False
+        self.lyrics_cut = self.lyrics_removed = False
+
+    def set_line_text(self, i: int, text: str) -> None:
+        """Muda o que está escrito numa linha. Com o mesmo número de palavras, cada uma fica no seu
+        tempo; senão elas se espalham pela duração da linha, conforme o tamanho."""
+        from .lyrics import LyricLine, LyricWord
+        tokens = text.split()
+        if not tokens or not 0 <= i < len(self.lyrics_raw):
+            return
+        ln = self.lyrics_raw[i]
+        words = []
+        if ln.words:
+            parts = [t + " " for t in tokens[:-1]] + [tokens[-1]]
+            if len(parts) == len(ln.words):
+                words = [LyricWord(w.start, p) for w, p in zip(ln.words, parts)]
+            else:
+                t0, t1, total, done = ln.words[0].start, ln.end, sum(map(len, parts)), 0
+                for p in parts:
+                    words.append(LyricWord(t0 + (t1 - t0) * done / total, p))
+                    done += len(p)
+        self._remember()
+        self.lyrics_raw = list(self.lyrics_raw)
+        self.lyrics_raw[i] = LyricLine(ln.start, ln.end, " ".join(tokens), words, ln.singer)
+        self.lyrics_cut = self.dirty = True
+
+    def remove_lyrics(self) -> None:
+        self._remember()
+        self.lyrics_raw, self.line_shift, self.line_dur = [], [], []
+        self.lyrics_removed = self.dirty = True
+
+    # ---------------------------------------------------------- limpar som
+    def clean(self, src: int, dst: Optional[int], a: float, b: float) -> None:
+        """O som do trecho [a, b] sai da faixa `src` e vai para a `dst` (None = silêncio). Os arquivos
+        só mudam ao gravar."""
+        a, b = sorted((max(0.0, a), max(0.0, b)))
+        if b - a < 0.02 or src == dst:
+            return
+        self._remember()
+        name = lambda i: None if i is None else os.path.basename(self.stems[i].path)
+        self.cleans = self.cleans + [[name(src), name(dst), round(a, 3), round(b, 3)]]
+        self._apply_cleans()
+        self.dirty = True
+
+    def _clean_one(self, audio: dict, sr_of: dict, src, dst, a, b) -> None:
+        by = {os.path.basename(st.path): st for st in self.stems}
+        s, d = by.get(src), by.get(dst)
+        if s is None or (dst is not None and d is None):
+            return
+        x, y = audio[s.path], audio[d.path] if d else None
+        sr = sr_of[s.path]
+        if d and sr_of[d.path] != sr:
+            raise ValueError(tt("As duas faixas têm taxas de amostragem diferentes."))
+        x, y = move_audio(x, y, sr, a, b, s.offset, d.offset if d else 0.0, s.gain / max(d.gain, 1e-6) if d else 1.0)
+        audio[s.path] = x
+        if d:
+            audio[d.path] = y
+
+    def _apply_cleans(self) -> None:
+        """O que se ouve e se vê: o original com as limpezas."""
+        audio = {p: x[:, None] for p, x in self.audio_orig.items()}
+        for c in self.cleans:
+            self._clean_one(audio, dict.fromkeys(audio, SR), *c)
+        self.audio = {p: x[:, 0] for p, x in audio.items()}
+
+    def originals_dir(self) -> str:
+        """Onde ficam guardados os arquivos como eram antes da limpeza."""
+        from .store import data_dir
+        p = os.path.abspath(self.stems_path)
+        name = re.sub(r"[^\w.() -]+", "_", os.path.splitext(os.path.basename(p))[0])[:60]
+        return os.path.join(data_dir(), "originais", f"{name}-{hashlib.sha1(p.encode()).hexdigest()[:6]}")
+
+    def _write_cleaned(self, tmpd: str, progress) -> dict:
+        """Aplica as limpezas em qualidade total: {nome: arquivo novo}. Os originais vão para
+        originals_dir() (só a primeira versão de cada um é guardada)."""
+        from .importers.stems import read_audio_any
+        touched = {n for c in self.cleans for n in c[:2] if n}
+        stems = [st for st in self.stems if os.path.basename(st.path) in touched]
+        audio, sr_of = {}, {}
+        for st in stems:
+            progress(tt("Limpando {0}…", tt(st.name)))
+            audio[st.path], sr_of[st.path] = read_audio_any(st.path)
+        for c in self.cleans:
+            self._clean_one(audio, sr_of, *c)
+        keep = self.originals_dir()
+        os.makedirs(keep, exist_ok=True)
+        out = {}
+        for st in stems:
+            name = os.path.basename(st.path)
+            if not os.path.exists(os.path.join(keep, name)):
+                shutil.copy2(st.path, os.path.join(keep, name))
+            out[name] = os.path.join(tmpd, name)
+            _write_stem(out[name], np.clip(audio[st.path], -1, 1), sr_of[st.path])
+        return out
 
     def crushed_lines(self) -> list[int]:
         """Linhas espremidas umas sobre as outras (mais rápido do que se canta): sobras de um
@@ -1818,6 +1958,8 @@ class Projeto:
         from . import afinacao as A
         from .importers.stems import extract_zip, read_audio_any
         from .separacao import free_name
+        if self.cleans:                       # a cópia afinada parte dos arquivos já limpos
+            self.save(progress)
         semis = steps - self.tuning()
         k = 1.0 if keep_tempo else A.speed_of(semis)
         tmp = tempfile.mkdtemp(prefix="openjam-afinar-")
@@ -1882,6 +2024,7 @@ class Projeto:
         self.beats = [(b[0] / k, *b[1:]) for b in self.beats]
         self.stems_path, self.folder = out, folder
         self.audio = {st.path: load_mono(st.path) for st in self.stems}
+        self.audio_orig = dict(self.audio)
         self._tuning, self.result, self.history = None, None, []
         progress(tt("Gravando…"))
         self.save(progress)
@@ -1913,6 +2056,7 @@ class Projeto:
             "auto": self.auto, "result": self.result, "links": dict(self.links),
             "links_manual": self.links_manual, "merges": copy.deepcopy(self.merges), "tones": dict(self.tones),
             "transpose": self.transpose, "lyrics_raw": list(self.lyrics_raw), "lyrics_cut": self.lyrics_cut,
+            "cleans": list(self.cleans), "lyrics_removed": self.lyrics_removed,
             "_kinds": [st.kind for st in self.stems]})
         del self.history[:-50]
 
@@ -1923,8 +2067,11 @@ class Projeto:
         for st, kind in zip(self.stems, old.pop("_kinds")):
             st.kind = kind
         edited = old["note_edits"] != self.note_edits or old["tones"] != self.tones
+        sound = old["cleans"] != self.cleans
         for k, v in old.items():
             setattr(self, k, v)
+        if sound:
+            self._apply_cleans()
         self._shown = {}
         if edited:
             self._rebuild_score()
@@ -2103,6 +2250,9 @@ class Projeto:
         gone = [f for fs in self.split_files.values() for f in fs]
         self.split_files, extra, divs, dueto = {}, {}, [], None
         tmpd = tempfile.mkdtemp(prefix="openjam-divisao-") if live else ""
+        cleandir = tempfile.mkdtemp(prefix="openjam-limpeza-") if self.cleans else ""
+        cleaned = self._write_cleaned(cleandir, progress) if self.cleans else {}
+        extra.update(cleaned)
         for st in self.stems:
             origin = os.path.basename(st.path)
             sp = live.get(origin)
@@ -2111,7 +2261,7 @@ class Projeto:
             vocal = st.kind == "voz"
             names_k = SINGER_NAMES if vocal else PART_NAMES
             progress(tt("Dividindo {0}…", tt(st.name)))
-            paths = split_stem(st.path, sp["segs"], tmpd, os.path.splitext(origin)[0], sp["n"], names_k,
+            paths = split_stem(cleaned.get(origin, st.path), sp["segs"], tmpd, os.path.splitext(origin)[0], sp["n"], names_k,
                                st.offset)
             names = [os.path.basename(p) for p in paths]
             mine = [i for i, f in sorted(self.links.items()) if origin in linked_files(f)] if voices else []
@@ -2177,6 +2327,25 @@ class Projeto:
             self.lyric_saved_ms = self.lyric_offset_ms
             done.append(tt("letra ({0:+d} ms", self.lyric_offset_ms)
                         + (tt(", {0} linha(s) corrigida(s))", moved) if moved else ")"))
+        if self.lyrics_removed and not self.lyrics_raw:
+            from .lyrics import remove_song_lrc
+            remove_song_lrc(self.stems_path)
+            self.lyrics_src, self.lyrics_removed = None, False
+            done.append(tt("letra tirada"))
+        if cleaned:
+            done.append(tt("{0} faixa(s) limpa(s) (os originais ficaram em {1})", len(cleaned),
+                           self.originals_dir()))
+            self.cleans, self.history = [], []
+            if is_zip:                    # o zip mudou: as faixas passam a ser as de dentro do novo
+                from .importers.stems import extract_zip
+                folder = extract_zip(self.stems_path)
+                moved_to = {st.path: os.path.join(folder, os.path.basename(st.path)) for st in self.stems}
+                self.audio = {moved_to[p]: x for p, x in self.audio.items()}
+                for st in self.stems:
+                    st.path = moved_to[st.path]
+                self.folder = folder
+            self.audio_orig = dict(self.audio)
+            shutil.rmtree(cleandir, ignore_errors=True)
         self.splits_saved = copy.deepcopy(self.splits)
         self.links_saved = dict(self.links)
         self.dirty = False

@@ -54,13 +54,14 @@ LYR = (200, 150, 255)
 TONE_COL = {"limpo": (120, 200, 255), "distorcao": (255, 140, 80)}
 CONF_COL = {"alta": GOOD, "média": WARN, "baixa": BAD}
 
-MODES = TRows([("tudo", "Mover tudo"), ("trechos", "Ajustar trechos"), ("dividir", "Dividir faixa")])
+MODES = TRows([("tudo", "Mover tudo"), ("trechos", "Ajustar trechos"), ("dividir", "Dividir faixa"), ("limpar", "Limpar som")])
 HINTS = TDict({
     "tudo": "Arraste a partitura ou a letra para os lados: ela anda inteira. Ou ouça, pare onde a 1ª "
             "nota soa e clique em Começa aqui.",
     "trechos": "Arraste a linha amarela do compasso até o som certo na onda. Clique num compasso que já "
                "está certo para prendê-lo.",
     "dividir": "Escolha em quantas partes, depois quem toca, e clique ou arraste na linha DIVISÃO.",
+    "limpar": "Escolha a faixa à esquerda e arraste na onda para marcar o trecho com o som que sobrou.",
 })
 STEP_TITLES = TList([
     "Arraste os arquivos",
@@ -209,6 +210,9 @@ class Tool:
         self.scroll = 0             # lista de trilhas
         self.paint_preview = None
         self.sel = None             # nota selecionada (identidade no arquivo)
+        self.sel_line: int | None = None    # linha da letra selecionada
+        self.editing = None                 # caixa de texto da linha (ui.Field) ou None
+        self.mark: tuple | None = None      # trecho marcado em "limpar som" (início, fim)
         self._note_rects: list = [] # (retângulo, nota) desenhados na faixa da partitura
         self.msg, self.msg_col, self.msg_until = (
             tt("Arraste para cá o zip (ou a pasta) das faixas, a partitura e a letra."), TEXT, 0.0)
@@ -437,7 +441,7 @@ class Tool:
 
     def pick_voice(self, i: int):
         """Escolhe a trilha que se vê e edita (e a faixa ligada a ela)."""
-        self.voice, self.sel, self.picked = i, None, None
+        self.voice, self.sel, self.picked, self.mark = i, None, None, None
         self._ref_for_voice()
         self.map_changed()
 
@@ -446,7 +450,7 @@ class Tool:
         vs = self.P.voices_of(j) if self.P.score else []
         if vs:
             self.pick_voice(vs[0])
-        self.ref_stem, self.picked = j, None if vs else j
+        self.ref_stem, self.picked, self.mark = j, None if vs else j, None
         self._fix_brush()
         self.apply_mix()
 
@@ -482,7 +486,7 @@ class Tool:
         return " + ".join(tt(names[k + 1]) for k in range(S.MAX_PARTS) if w >> k & 1)
 
     def set_mode(self, mode: str):
-        self.mode, self.menu = mode, None
+        self.mode, self.menu, self.sel_line, self.mark = mode, None, None, None
 
     # ----------------------------------------------------------------- áudio
     def apply_mix(self):
@@ -593,6 +597,15 @@ class Tool:
         self._draw_lyrics(L["Letra"])
         self._draw_singers(L["Cantores"])
         self._draw_bars(L)
+        if self.mode == "limpar" and self.mark:
+            r = L["Gravação"]
+            a, b = (float(self.x_of(t)) for t in self.mark)
+            a, b = max(r.left, a), min(r.right, b)
+            if b > a:
+                shade = pg.Surface((int(b - a) + 1, r.height), pg.SRCALPHA)
+                shade.fill((250, 210, 80, 60))
+                s.blit(shade, (a, r.y))
+                pg.draw.rect(s, (250, 210, 80), (a, r.y, int(b - a) + 1, r.height), 2)
         now = self.engine.now()
         x = float(self.x_of(now))
         top, bot = L["régua"].top, L["Cantores"].bottom
@@ -616,6 +629,12 @@ class Tool:
             self._draw_splitting()
         if self.tuning is not None and not self.busy:
             self._draw_tuning()
+        if self.editing is not None and not self.busy:
+            box, x, y = self._panel(680, 190, tt("Editar a linha {0}", self.sel_line + 1), "fecha_texto")
+            self.editing.draw(s, self.hits, (x, y + 8, box.width - 48, 40), "nada", True, 17)
+            ui.button(s, self.hits, (box.right - 164, box.bottom - 54, 140, 36), tt("Guardar"), "texto_ok",
+                      "ENTER", primary=True, color=GOOD)
+            ui.button(s, self.hits, (box.right - 316, box.bottom - 54, 140, 36), tt("Cancelar"), "fecha_texto", "ESC")
         if self.busy:
             long = self.frac is not None
             box = pg.Rect(0, 0, 560 if long else 520, 150 if long else 70)
@@ -799,7 +818,34 @@ class Tool:
             right -= w
             ui.button(s, self.hits, (right, y, w, 30), lab, what, size=13, on=on, color=(120, 200, 255))
             right -= 6
-        {"tudo": self._tools_move, "trechos": self._tools_bars, "dividir": self._tools_split}[self.mode](self.X0, 158)
+        if self.sel_line is not None and self.sel_line < len(P.lyrics_raw):
+            self._tools_line(self.X0, 158)
+            return
+        {"tudo": self._tools_move, "trechos": self._tools_bars, "dividir": self._tools_split,
+         "limpar": self._tools_clean}[self.mode](self.X0, 158)
+
+    def _tools_line(self, x, y):
+        x = self._row(x, y, [(tt("Editar o texto"), "editar_linha", {"primary": True, "color": GOOD}),
+                             (tt("Apagar a linha"), "apagar_linha"), None, (tt("Apagar a letra toda"), "apagar_letra"),
+                             None, (tt("Pronto"), "solta_linha")])
+        text = tt("Linha {0}: {1}", self.sel_line + 1, self.P.lyrics_raw[self.sel_line].text)
+        ui.text(self.screen, text, (x + 4, y + 7), 13, MUTED, width=max(20, self.W - 24 - x))
+
+    def _tools_clean(self, x, y):
+        s, P = self.screen, self.P
+        if self.ref_stem is None:
+            return
+        name = tt(P.stems[self.ref_stem].name)
+        if self.mark is None:
+            ui.text(s, tt("Faixa {0}: arraste na onda para marcar o trecho.", name), (x + 4, y + 7), 14, MUTED,
+                    width=self.W - 24 - x)
+            return
+        others = [(tt(st.name), ("limpa", j)) for j, st in enumerate(P.stems)
+                  if j != self.ref_stem and S.stem_category(st) != "metronomo"]
+        label = tt("Passar de {0} para:", name)
+        ui.text(s, label, (x, y + 7), 13, TEXT)
+        self._row(x + ui.font(13).size(label)[0] + 10, y, others + [None, (tt("Silenciar"), ("limpa", None)),
+                                                                   (tt("Ouvir o trecho"), "ouve_trecho")])
 
     def targets(self) -> list[tuple[str, str]]:
         P = self.P
@@ -1073,7 +1119,7 @@ class Tool:
         pg, s, P = self.pg, self.screen, self.P
         name = ""
         if self.ref_stem is not None and P.stems:
-            js = self.seen_stems()
+            js = [self.ref_stem] if self.mode == "limpar" else self.seen_stems()
             name = " + ".join(tt(P.stems[j].name) for j in js)
             es = [e for e in (self.env.get(P.stems[j].path) for j in js) if e is not None and len(e)]
             env = None
@@ -1179,6 +1225,8 @@ class Tool:
                 hot = self.drag and self.drag[0] == "end" and self.drag[1] == i
                 pg.draw.line(s, (255, 255, 255) if hot else LYR,
                              (x1 - 2, box.top + 4), (x1 - 2, box.bottom - 4), 3)
+            if i == self.sel_line:
+                pg.draw.rect(s, (255, 255, 255), box, 2, border_radius=4)
             pg.draw.line(s, LYR, (x0, box.top), (x0, box.bottom), 2) if x0 >= r.left else None
             for w in ln.words:
                 xw = float(self.x_of(w.start))
@@ -1281,7 +1329,10 @@ class Tool:
             self.W, self.H = max(900, ev.w), max(600, ev.h)
             self.screen = pg.display.set_mode((self.W, self.H), pg.RESIZABLE)
         elif ev.type == pg.KEYDOWN:
-            self.key(ev.key, ev.mod)
+            if self.editing is None or not self.editing.handle_event(ev):
+                self.key(ev.key, ev.mod)
+        elif ev.type == pg.TEXTINPUT and self.editing is not None:
+            self.editing.handle_event(ev)
         elif ev.type == pg.MOUSEWHEEL:
             mods = pg.key.get_mods()
             mx, my = pg.mouse.get_pos()
@@ -1315,6 +1366,12 @@ class Tool:
             if k == pg.K_ESCAPE:
                 self.cancel.set()
             return
+        if self.editing is not None:
+            if k in (pg.K_RETURN, pg.K_KP_ENTER):
+                self.finish_edit(True)
+            elif k == pg.K_ESCAPE:
+                self.finish_edit(False)
+            return
         if self.splitting is not None or self.tuning is not None:
             if k == pg.K_ESCAPE:
                 self.splitting = self.tuning = None
@@ -1325,6 +1382,12 @@ class Tool:
             self.help_on, self.menu = True, None
         elif k == pg.K_ESCAPE and (self.menu is not None or self.joining is not None):
             self.menu = self.joining = None
+        elif k == pg.K_ESCAPE and (self.sel_line is not None or self.mark is not None):
+            self.sel_line = self.mark = None
+        elif k in (pg.K_DELETE, pg.K_BACKSPACE) and self.sel_line is not None:
+            self.delete_line()
+        elif k in (pg.K_RETURN, pg.K_KP_ENTER) and self.sel_line is not None:
+            self.edit_line()
         elif k == pg.K_ESCAPE:
             if P.dirty and time.time() - self.esc_at > 3:
                 self.esc_at = time.time()
@@ -1338,7 +1401,10 @@ class Tool:
         elif k == pg.K_z and ctrl:
             if self.busy:
                 return
+            sound, self.sel_line = list(P.cleans), None
             if P.undo():
+                if sound != P.cleans:
+                    self._reload_audio()
                 self._fix_brush()
                 self.map_changed(); self.notify(tt("Desfeito"), MUTED, 2)
         elif k == pg.K_o and ctrl:
@@ -1430,6 +1496,10 @@ class Tool:
         elif kind == "cancela":
             self.cancel.set()
             self.busy = tt("Cancelando…")
+        elif kind == "texto_ok":
+            self.finish_edit(True)
+        elif kind == "fecha_texto":
+            self.finish_edit(False)
         elif kind == "fecha_separar":
             self.splitting = None
         elif kind == "separa_ok":
@@ -1459,6 +1529,26 @@ class Tool:
             self.notify(tt("Espere terminar o que está sendo feito…"), WARN, 2)
         elif kind == "modo":
             self.set_mode(v)
+        elif kind == "editar_linha":
+            self.edit_line()
+        elif kind == "apagar_linha":
+            self.delete_line()
+        elif kind == "apagar_letra":
+            P.remove_lyrics()
+            self.sel_line = None
+            self.notify(tt("Letra apagada (Ctrl+Z desfaz). Arraste outro .lrc se quiser trocar."), GOOD, 8)
+        elif kind == "solta_linha":
+            self.sel_line = None
+        elif kind == "limpa" and self.mark:
+            src, name = self.ref_stem, tt(P.stems[self.ref_stem].name)
+            P.clean(src, v, *self.mark)
+            self._reload_audio()
+            self.notify(tt("Trecho passado de {0} para {1} (Ctrl+Z desfaz).", name, tt(P.stems[v].name))
+                        if v is not None else tt("Trecho silenciado em {0} (Ctrl+Z desfaz).", name), GOOD, 6)
+        elif kind == "ouve_trecho" and self.mark:
+            self.seek(min(self.mark))
+            if not self.engine.running:
+                self.key(pg.K_SPACE, 0)
         elif kind == "trilha":
             self.pick_voice(v)
         elif kind == "faixa":
@@ -1530,6 +1620,33 @@ class Tool:
             self.brush = (self.brush ^ v or v) if shift and v and v != self.full() else v
         elif kind == "revezar":
             self.take_turns(v)
+
+    def edit_line(self):
+        if self.sel_line is None or self.sel_line >= len(self.P.lyrics_raw):
+            return
+        self.engine.pause()
+        self.editing = ui.Field(self.P.lyrics_raw[self.sel_line].text, limit=200)
+        self.pg.key.start_text_input()
+
+    def finish_edit(self, keep: bool):
+        field, self.editing = self.editing, None
+        if keep and field and field.value.split() and field.value != self.P.lyrics_raw[self.sel_line].text:
+            self.P.set_line_text(self.sel_line, field.value)
+            self.notify(tt("Texto da linha mudado (Ctrl+Z desfaz)"), MUTED, 4)
+
+    def delete_line(self):
+        if self.sel_line is None or self.sel_line >= len(self.P.lyrics_raw):
+            return
+        self.P.drop_lines([self.sel_line])
+        self.sel_line = None
+        self.notify(tt("Linha apagada (Ctrl+Z desfaz)"), MUTED, 4)
+
+    def _reload_audio(self):
+        """Depois de mudar o som: refaz o que se ouve, sem sair do lugar."""
+        now = self.engine.now()
+        self._load_audio()
+        self.refresh_guide(force=True)
+        self.engine.seek(now)
 
     def _best_of(self, ids: list[int]) -> int | None:
         """Quando tocam juntas, o palpite: a guitarra com distorção (o solo), senão a primeira."""
@@ -1617,8 +1734,9 @@ class Tool:
             self.notify(tt("Arraste primeiro as faixas."), WARN); return
         self.engine.pause()
         self.run_bg(lambda: (self.progress(tt("Gravando…")), P.save(self.progress))[1],
-                    lambda done: self.notify(tt("Salvo: ") + "; ".join(done or [tt("nada a gravar")])
-                                             + tt(". Pode abrir a música no OpenJam."), GOOD, 12))
+                    lambda done: (self._reload_audio(),
+                                  self.notify(tt("Salvo: ") + "; ".join(done or [tt("nada a gravar")])
+                                              + tt(". Pode abrir a música no OpenJam."), GOOD, 12)))
 
     def browse(self, slot: str):
         exts = {"faixas": (".zip",) + S.AUDIO_IN, "partitura": S.SCORE_EXTS, "letra": S.LYRIC_EXTS}[slot]
@@ -1655,6 +1773,12 @@ class Tool:
                 return
         L = self.lanes()
         if self.busy or not (L["régua"].top <= y <= L["Cantores"].bottom and L["régua"].left <= x):
+            return
+        if L["Letra"].collidepoint(pos) and button == 1 and self._line_at(x) is None:
+            self.sel_line = None
+        if self.mode == "limpar" and button == 1 and L["Gravação"].collidepoint(pos):
+            self.sel_line = None
+            self.drag = ("mark", self.t_of(x), x, False)
             return
         if self.mode == "tudo" and button == 1:
             what = self._grab(L, pos)
@@ -1741,6 +1865,11 @@ class Tool:
                 return i
         return None
 
+    def _line_at(self, x: float):
+        """A linha da letra que está mesmo sob o x (None no vazio)."""
+        t = self.t_of(x)
+        return next((i for i, ln in enumerate(self.P.lyric_lines()) if ln.start <= t <= ln.end), None)
+
     def mouse_move(self, pos):
         kind, ref, x0, moved = self.drag
         x = pos[0]
@@ -1759,6 +1888,8 @@ class Tool:
                 self.P.dirty = True
             self.map_changed()
             self.notify(self._moved_text(what, dt), TEXT, 3)
+        elif kind == "mark":
+            self.mark = tuple(sorted((max(0.0, ref), max(0.0, self.t_of(x)))))
         elif kind == "bar":
             self.P.pin(ref, self.t_of(x), remember=False)
             self.map_changed()
@@ -1803,10 +1934,18 @@ class Tool:
     def mouse_up(self, pos):
         kind, ref, x0, moved = self.drag
         self.drag = None
-        if kind == "all":
-            if not moved:                     # só um clique: vai para esse ponto
-                self.P.history.pop()
+        if kind == "mark":
+            if not moved:
+                self.mark = None
                 self.seek(self.t_of(pos[0]))
+            return
+        if kind == "all":
+            if not moved:                     # só um clique: vai para esse ponto (na letra: escolhe a linha)
+                self.P.history.pop()
+                k = self._line_at(pos[0]) if self.lanes()["Letra"].collidepoint(pos) else None
+                self.sel_line = k
+                if k is None:
+                    self.seek(self.t_of(pos[0]))
             return
         if kind in ("nmove", "nend"):
             n, a0, dur = ref
@@ -1860,6 +1999,7 @@ class Tool:
         elif kind == "line":
             k, base = ref
             if not moved:
+                self.sel_line, self.sel = self._line_at(pos[0]), None
                 return
             dt = self.P.line_shift[k] - base[k]
             n = k + 1
