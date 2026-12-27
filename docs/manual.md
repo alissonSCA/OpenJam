@@ -549,6 +549,7 @@ openjam/
   demo.py         música demo, cantor sintético, exportadores UltraStar/MIDI
   guitar.py       guitarra: YIN ajustado, detector de palhetadas, pontuação por nota pinçada,
                   corda/casa sugerida, guitarrista sintético, demo
+  hidpi.py        desenho na resolução do monitor, com bordas suaves
   tuner.py        afinador de guitarra
   calibrate.py    calibração de latência (cliques × ataques)
   settings.py     preferências da máquina (latência) e, com aluno escolhido, as dele (via store)

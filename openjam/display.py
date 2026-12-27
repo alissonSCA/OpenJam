@@ -1,7 +1,7 @@
 """A janela do OpenJam: tela cheia (padrão) ou janela, sempre com as mesmas 1280 × 720 unidades.
 
-`pygame.SCALED` estica o desenho para o monitor mantendo a proporção e já converte a posição do
-mouse, então nenhuma tela precisa saber o tamanho real.
+O desenho é feito na resolução do monitor (`hidpi.py`) e `pygame.SCALED` completa o que faltar,
+mantendo a proporção; nenhuma tela precisa saber o tamanho real nem converter o mouse.
 
   F11         tela cheia ↔ janela (fica salvo na máquina, chave "tela_cheia")
   --windowed  abre em janela só desta vez
@@ -15,6 +15,8 @@ import os
 from contextlib import contextmanager
 
 import pygame
+
+from . import hidpi
 
 W, H = 1280, 720
 KEY = "tela_cheia"
@@ -31,19 +33,38 @@ def is_full() -> bool:
     return _full and pygame.display.get_surface() is not None
 
 
-def open_window() -> pygame.Surface:
-    """Abre a janela principal, já no modo escolhido."""
+def _desktop() -> tuple[int, int]:
+    try:
+        return pygame.display.get_desktop_sizes()[0]
+    except (pygame.error, IndexError, AttributeError):
+        return W, H
+
+
+def _open(full: bool, k: float) -> bool:
+    """Abre a janela com `k` pontos por unidade. Em janela, um pouco menor que o monitor."""
     global _full
-    os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "best")     # texto suave ao ampliar
-    _full = wanted()
-    for flags in ((pygame.SCALED | pygame.FULLSCREEN,) if _full else ()) + (pygame.SCALED, 0):
+    if not full:
+        k = max(1.0, k * 0.75)
+    size = (round(W * k), round(H * k))
+    for flags in ((pygame.SCALED | pygame.FULLSCREEN,) if full else ()) + (pygame.SCALED, 0):
         try:
-            screen = pygame.display.set_mode((W, H), flags)
+            pygame.display.set_mode(size, flags)
             _full = bool(flags & pygame.FULLSCREEN)
-            return screen
+            return True
         except pygame.error:                                       # sem aceleração: tenta o próximo
             continue
-    raise RuntimeError("could not open a window")
+    return False
+
+
+def open_window() -> pygame.Surface:
+    """Abre a janela principal, já no modo escolhido."""
+    os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "best")     # texto suave ao ampliar
+    if not pygame.display.get_init():
+        pygame.display.init()
+    k = hidpi.scale_for(_desktop(), W, H) if hidpi.enabled() else 1.0
+    if not _open(wanted(), k) and not _open(wanted(), 1.0):
+        raise RuntimeError("could not open a window")
+    return hidpi.install(k, (W, H)) if hidpi.enabled() else pygame.display.get_surface()
 
 
 def _set(full: bool) -> None:
@@ -51,8 +72,11 @@ def _set(full: bool) -> None:
     if pygame.display.get_surface() is None or full == _full:
         return
     try:
-        pygame.display.toggle_fullscreen()
-        _full = full
+        if hidpi.enabled():
+            _open(full, hidpi.K)
+        else:
+            pygame.display.toggle_fullscreen()
+            _full = full
     except pygame.error:
         pass
 

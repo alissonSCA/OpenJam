@@ -2,6 +2,8 @@
 
     python tests/render_telas.py PASTA [pt en es]
 
+K=1.5 na frente do comando desenha como num monitor maior (ver openjam/hidpi.py).
+
 Usa as telas de verdade (os mesmos eventos de mouse e teclado), sem janela e sem som."""
 import datetime
 import os
@@ -138,6 +140,9 @@ def main():
     os.makedirs(os.path.join(HOME, "Documentos"))
     pygame.init()
     screen = pygame.display.set_mode((W, H))
+    if os.environ.get("K"):                       # K=1.5: como num monitor de 1920 × 1080
+        from openjam import hidpi
+        screen = hidpi.install(float(os.environ["K"]))
     st = make_class()
     settings.put("professor_nome", "Alisson")
     settings.put("latencia_ms_voz", 74)

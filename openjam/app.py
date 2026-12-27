@@ -1161,7 +1161,8 @@ class App(MidiViews):
         if not tracks:
             return top
         s = self.screen
-        s.blit(self.font_small.render(tt("faixas   (V voz · B acomp. · M clique)"), True, MUTED), (px, top))
+        from .ui import text                        # menor, para caber na coluna
+        text(s, tt("faixas   (V voz · B acomp. · M clique)"), (px, top + 1), 11, MUTED, width=W - px - 8)
         y = top + 20
         for t in tracks[:8]:
             own = [vi for vi in self.sung_voices() if t.plays(vi)]
