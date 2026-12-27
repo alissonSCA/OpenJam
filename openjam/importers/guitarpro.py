@@ -193,6 +193,8 @@ def _build_song(sc: _Score) -> Song:
             beats.append((to_s(starts[k] + j * step), j == 0))
     song.beats = beats
     song.bpm = round(first_bpm)
+    song._grid = (tmap, [(q0, q0 + sc.bars[b].quarters, max(1, sc.bars[b].num),    # type: ignore[attr-defined]
+                          max(1, round(sc.bars[b].num * 4 / sc.bars[b].quarters))) for q0, b in zip(starts, order)])
     return song
 
 

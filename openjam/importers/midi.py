@@ -97,6 +97,8 @@ def load_midi(path: str) -> Song:
         v.sort()
         song.voices.append(v)
     song.beats = _beat_grid(meters, last_tick, tpb, t2s)
+    song._grid = ([(tick / tpb, 6e7 / tempo) for tick, tempo in tempo_events],     # type: ignore[attr-defined]
+                  _bars(meters, last_tick, tpb))
     return song
 
 
@@ -112,6 +114,21 @@ def _instrument(program) -> str:
     if 32 <= program <= 39:
         return "baixo"
     return "voz" if program in range(52, 55) else "outro"
+
+
+def _bars(meters, last_tick: int, tpb: int) -> list[tuple[float, float, int, int]]:
+    """Compassos em semínimas: (início, fim, tempos, unidade)."""
+    meters = sorted(meters)
+    if not meters or meters[0][0]:
+        meters.insert(0, (0, 4, 4))
+    out = []
+    for i, (start, num, den) in enumerate(meters):
+        stop = meters[i + 1][0] if i + 1 < len(meters) else last_tick
+        q, size = start / tpb, num * 4 / den
+        while q < stop / tpb - 1e-6:
+            out.append((q, q + size, num, den))
+            q += size
+    return out
 
 
 def _beat_grid(meters, last_tick: int, tpb: int, t2s) -> list[tuple[float, bool]]:

@@ -17,6 +17,7 @@ vai para a tela dos alunos.
 | 4 | **Minha turma** | Ranking, códigos, criar e editar alunos. |
 | 5 | **Equipamento** | Entrada, latência, MIDI, afinador e **teste do microfone**, por instrumento. |
 | 6 | **Ferramentas de aula** | Metrônomo, bases em repetição (7 progressões, 12 tons, 6 estilos), afinador e **[treino de acordes](#treino-de-acordes)**. |
+| 7 | **Editar partitura** | Escreve ou corrige as notas de cada instrumento e ajusta a afinação. |
 
 Arrastar um arquivo para a tela inicial também funciona: uma entrega abre em Entregas; um `.zip` de
 atividade, um PDF ou uma partitura abrem no editor.
@@ -41,6 +42,26 @@ Manual ilustrado em PDF: [português](preparar-musicas/OpenJam-Preparar-musicas-
 ferramentas/manual_musicas/gerar.py` refaz os três.
 
 Passo a passo completo: [ferramentas](../ferramentas/README.md#sincronizarpy--faixas-do-moises--partitura--letra-no-lugar-certo).
+
+## Editar partitura
+
+![editar partitura](../exemplos/preview_editor_partitura.png)
+
+Abre MusicXML, Guitar Pro, MIDI ou o **zip de uma música** (só a partitura de dentro muda; as faixas e a
+sincronia ficam), ou começa do zero. Cada instrumento aparece como o aluno o vê.
+
+- **Pôr uma nota:** clique. Arraste para mover, puxe a ponta direita para alongar, botão direito apaga.
+- **Guitarra e baixo:** com a nota escolhida, clique na **casa** no braço, embaixo (ou digite o número).
+- **Voz:** dois cliques numa nota e escreva a sílaba. `ESPAÇO` vai para a próxima; hífen continua a palavra.
+- **Repetir** (`Ctrl+D`) copia as notas escolhidas para o compasso seguinte. `SHIFT` + arrastar escolhe várias.
+- **Afinação** (guitarra e baixo): prontas (padrão, ½ tom abaixo, Drop D…) ou corda por corda; baixo de 4 ou 5
+  cordas. *O som fica igual* refaz as casas, e a tela diz antes quantas notas não cabem e mudam de oitava;
+  *as casas ficam iguais* muda o som.
+- **Mudar o tom ou a oitava** (teclado e voz) e **Trocar o instrumento** (ex.: guitarra → teclado).
+
+Grava em MusicXML, que o MuseScore também abre. Uma música nova vai para a pasta do OpenJam e aparece no menu do
+aluno. No zip, a partitura de antes fica guardada como `partitura-original`. Notas abafadas e enfeites que o OpenJam
+não usa não passam para o arquivo novo.
 
 ## Criar atividade
 
@@ -110,6 +131,8 @@ ficar sem tradução. `python tests/render_telas.py PASTA` gera as capturas nos 
 ```
 teacher.py          tela inicial, PIN, Entregas, Minha turma, Equipamento
 activity_editor.py  editor visual de atividades (grava com activities.pack)
+score_editor.py     Editar partitura (a tela)
+partitura.py        partitura editável: abrir, afinação, gravar MusicXML
 sync_tool.py        Preparar música (antes em ferramentas/sincronizar.py)
 mic_test.py         teste do microfone
 classroom.py        metrônomo e bases (AudioEngine.loop: repetição sem emenda)

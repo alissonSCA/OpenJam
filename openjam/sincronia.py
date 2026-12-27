@@ -1156,12 +1156,24 @@ def update_zip(path: str, files: dict, remove=()) -> None:
     tmp = path + ".tmp"
     names = {n.lower() for n in files} | {os.path.basename(n).lower() for n in remove}
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w") as zout:
-        for info in zin.infolist():
+        infos = sorted(zin.infolist(), key=lambda i: i.header_offset)
+        ends = [i.header_offset for i in infos[1:]] + [zin.start_dir]
+        for info, end in zip(infos, ends):          # copia os bytes já comprimidos: rápido com faixas grandes
             if os.path.basename(info.filename).lower() in names:
                 continue
-            with zin.open(info) as src, zout.open(info, "w") as dst:
-                while chunk := src.read(1 << 20):
-                    dst.write(chunk)
+            left = end - info.header_offset
+            zin.fp.seek(info.header_offset)
+            info.header_offset = zout.fp.tell()
+            while left > 0:
+                chunk = zin.fp.read(min(left, 1 << 22))
+                if not chunk:
+                    raise zipfile.BadZipFile(path)
+                zout.fp.write(chunk)
+                left -= len(chunk)
+            zout.filelist.append(info)
+            zout.NameToInfo[info.filename] = info
+            zout.start_dir = zout.fp.tell()
+            zout._didModify = True
         for name, data in files.items():
             if isinstance(data, (bytes, bytearray)):
                 zout.writestr(zipfile.ZipInfo(name, date_time=_now()), data,
